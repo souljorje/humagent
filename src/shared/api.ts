@@ -3,6 +3,8 @@ import type { WorkspaceView } from './feedback';
 
 /** The header that carries a session key. */
 export const SESSION_HEADER = 'x-humagent-session';
+/** Hono uses the full route segment as the RPC client key. */
+export const SESSION_PARAM = ':id{[\\w-]+}';
 
 /** The reply to each workspace write: the fresh session. */
 export interface WriteReply {

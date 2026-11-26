@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { getRequestListener } from '@hono/node-server';
+import { getRequestListener, RequestError } from '@hono/node-server';
 import { Failure } from '@/shared/validate';
 import { createApp } from './control/app';
 import { fail } from './control/http';
@@ -79,7 +79,12 @@ export async function createServer(options: ServerOptions) {
   const app = createApp(runtime, () => closeRuntime(runtime, server));
   const listener = getRequestListener(app.fetch, {
     overrideGlobalObjects: false,
-    errorHandler: fail,
+    errorHandler: (error) =>
+      fail(
+        error instanceof RequestError
+          ? new Failure(400, 'INVALID_INPUT', 'Invalid HTTP request')
+          : error,
+      ),
   });
   const server = http.createServer(
     (req, res) => void handle(runtime, listener, req, res),

@@ -12,6 +12,7 @@ import { digest, inject, type Decorate, type Sdk } from './documents';
 import { fail } from './failure';
 import { safeFile, serveFile } from './files';
 import { proxyApplication, upgradeApplication } from './proxy';
+import { sourceFileError } from './sources';
 
 const MAX_DOCUMENTS = 256;
 const REVISION_INTERVAL = 2000;
@@ -81,8 +82,10 @@ function createPage(store: Store, id: string, client: Client): Page {
 /** An HTTP revision follows the attached document. */
 async function checkRevision({ store, id, source, currentPath }: Page) {
   if (source.kind === 'url') return store.get(id).revision;
-  const file = await safeFile(source.root!, pathOf(currentPath));
-  const revision = digest(await fs.readFile(file));
+  const file = await safeFile(source.root!, pathOf(currentPath)).catch(
+    sourceFileError,
+  );
+  const revision = digest(await fs.readFile(file).catch(sourceFileError));
   store.setRevision(id, revision);
   return revision;
 }

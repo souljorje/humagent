@@ -1,10 +1,10 @@
-/** Routes without a credential: the health check, the workspace page, and its browser code. */
-import type { Hono } from 'hono';
+/** Public health, workspace, and browser code routes. */
+import { Hono } from 'hono';
 import fs from 'node:fs';
-import { ensure } from '@/shared/validate';
+import { Failure } from '@/shared/validate';
 import { ASSET_PREFIX, asset, noStore, WORKSPACE } from '@/server/assets';
 import { version } from '@/server/version';
-import { json } from './http';
+import { fail, JSON_HEADERS } from './http';
 
 const POLICY =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -12,23 +12,35 @@ const WORKSPACE_HEADERS = noStore('text/html; charset=utf-8', {
   'referrer-policy': 'no-referrer',
   'content-security-policy': POLICY,
 });
+const READ = 'GET, HEAD';
+const ASSET_PATH = `${ASSET_PREFIX}:asset{.*}` as const;
 
-async function assetResponse(pathname: string) {
-  const { body, headers } = await asset(pathname);
-  return new Response(body, { headers });
+function methodNotAllowed(allow: string) {
+  const response = fail(new Failure(405, 'METHOD', 'Method not allowed'));
+  response.headers.set('allow', allow);
+  return response;
 }
 
-function workspaceResponse(method: string) {
-  ensure(method === 'GET', 'Method not allowed', 'METHOD', 405);
-  return new Response(fs.readFileSync(WORKSPACE), {
-    headers: WORKSPACE_HEADERS,
-  });
-}
-
-export function registerPublicRoutes(app: Hono) {
-  app.all('/health', () =>
-    json(200, { app: 'humagent', pid: process.pid, version }),
-  );
-  app.get(`${ASSET_PREFIX}*`, ({ req }) => assetResponse(req.path));
-  app.all('/', ({ req }) => workspaceResponse(req.method));
+export function publicRoutes() {
+  // Hono uses the GET handler for HEAD and removes the body.
+  const app = new Hono()
+    .get('/health', (c) =>
+      c.json({ app: 'humagent', pid: process.pid, version }, 200, JSON_HEADERS),
+    )
+    .get(ASSET_PATH, async ({ req }) => {
+      const { body, headers } = await asset(req.path, { missingOnly: true });
+      return new Response(body, { headers });
+    })
+    .get('/', ({ req }) =>
+      req.method === 'GET'
+        ? new Response(fs.readFileSync(WORKSPACE), {
+            headers: WORKSPACE_HEADERS,
+          })
+        : methodNotAllowed('GET'),
+    );
+  // Keep method fallbacks out of the RPC schema.
+  app.all('/health', () => methodNotAllowed(READ));
+  app.all(ASSET_PATH, () => methodNotAllowed(READ));
+  app.all('/', () => methodNotAllowed('GET'));
+  return app;
 }
