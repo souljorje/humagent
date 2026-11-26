@@ -10,9 +10,6 @@ export const SESSION_PARAM = ':id{[\\w-]+}';
 export interface WriteReply {
   readonly session: WorkspaceView;
 }
-export interface SaveReply extends WriteReply {
-  readonly reviewId: string;
-}
 /** The reply to an open. */
 export interface OpenedSession {
   readonly session: string;
