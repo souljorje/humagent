@@ -46,7 +46,7 @@ button {
     background var(--ha-control-duration),
     transform var(--ha-control-duration);
 }
-button:not(.glass-surface):hover {
+button:not(.glass-surface, .primary):hover {
   background: var(--ha-bg-hover);
 }
 button:active {
@@ -92,7 +92,7 @@ button:focus-visible {
 }
 .compose {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--ha-spacing-2);
 }
 ::selection {
