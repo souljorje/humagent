@@ -19,7 +19,7 @@
   pointer-events: none;
   box-sizing: border-box;
   width: max-content;
-  max-width: calc(100vw - 24px);
+  max-width: min(var(--ha-tooltip-width), calc(100vw - 24px));
   padding: var(--ha-spacing-1-5) 9px;
   border: 0;
   border-radius: var(--ha-radius-compact);
