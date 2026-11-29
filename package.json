@@ -40,6 +40,7 @@
     "version:packages": "changeset version && bun install --lockfile-only --ignore-scripts",
     "dev": "vite",
     "build": "vite build && vite build src/examples",
+    "clean:build": "rm -rf dist",
     "hooks:install": "lefthook install pre-commit",
     "lint": "oxlint src test vite.config.ts",
     "format": "bun fmt",
@@ -51,7 +52,6 @@
     "test:fast": "bun test ./test/*.test.ts --timeout 15000 ${CI:+--bail=1}",
     "prepack": "bun run build",
     "release": "changeset publish",
-    "precheck": "mkdir -p .turbo && node --version > .turbo/node-version",
     "prepublishOnly": "playwright install --with-deps --only-shell chromium && bun run test --force"
   },
   "devDependencies": {

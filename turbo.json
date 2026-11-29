@@ -19,7 +19,13 @@
         "!test/**",
         "!tsconfig.test.json"
       ],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**"],
+      "dependsOn": ["clean:build"]
+    },
+    "clean:build": {
+      "inputs": ["package.json"],
+      "outputs": [],
+      "cache": false
     },
     "typecheck": {
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!docs/**"],
@@ -34,6 +40,5 @@
       "cache": false,
       "passThroughEnv": ["PLAYWRIGHT_*", "PWDEBUG"]
     }
-  },
-  "globalDependencies": [".turbo/node-version"]
+  }
 }
