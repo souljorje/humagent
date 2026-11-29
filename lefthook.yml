@@ -1,0 +1,14 @@
+no_auto_install: true
+glob_matcher: doublestar
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: Check formatting
+      run: bun fmt --check --staged
+    - name: Lint
+      glob:
+        - 'src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
+        - 'test/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
+        - 'vite.config.ts'
+      run: bun run oxlint {staged_files}

@@ -2,3 +2,13 @@
 singleQuote = true
 printWidth = 80
 sortPackageJson = false
+ignorePatterns = [
+  "/*",
+  "!/src/",
+  "!/test/",
+  "!/vite.config.ts",
+  "!/tsconfig*.json",
+  "!/package.json",
+  "!/turbo.json",
+  "!/lefthook.yml",
+]

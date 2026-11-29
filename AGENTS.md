@@ -41,7 +41,7 @@ Extract a function when code reuses it, when it handles an event, or when it is 
 
 ## Runtime
 
-- Use Bun 1.4.4 for installs, builds, and tests. Keep `bun.lock` frozen in CI.
+- Use the Bun version pinned in `package.json` for installs, builds, and tests. Keep `bun.lock` frozen in CI.
 - Use TypeScript everywhere. Vite builds all JavaScript and declarations. `tsrs` checks types.
 - Keep Vite out of `src/server/` and `src/cli/`.
 - Follow the [style and import rules](docs/development.md#styles).
