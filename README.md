@@ -39,7 +39,7 @@ humagent demo
 Or open your own file or local app:
 
 ```sh
-humagent open ./page.html
+humagent ./page.html --no-wait
 ```
 
 ## Agent skill
@@ -51,7 +51,7 @@ npx skills add souljorje/humagent
 Use with Agent:
 
 ```text
-/humagent ./page.html
+/humagent ./page.html --no-wait
 ```
 
 Generate an interactive page:
