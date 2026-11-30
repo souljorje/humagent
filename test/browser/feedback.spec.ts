@@ -404,6 +404,13 @@ test('a proxied app keeps its own behavior and accepts comments and SDK submissi
       response.end();
     } else if (request.url === '/api/value')
       response.setHeader('content-type', 'application/json').end('{"v":42}');
+    else if (request.url === '/app.css')
+      // Rules that match the overlay's host must not change it.
+      response
+        .setHeader('content-type', 'text/css')
+        .end(
+          'div { position: relative; opacity: 0.3 } div:empty { display: none } span { display: block; outline: 1px solid }',
+        );
     else if (request.url === '/app.js')
       response
         .setHeader('content-type', 'text/javascript')
@@ -413,10 +420,13 @@ test('a proxied app keeps its own behavior and accepts comments and SDK submissi
     else
       response
         .setHeader('content-type', 'text/html')
-        // The app allows no inline script.
-        .setHeader('content-security-policy', "script-src 'self'")
+        // The app allows no inline script and no inline style.
+        .setHeader(
+          'content-security-policy',
+          "script-src 'self'; style-src 'self'",
+        )
         .end(
-          '<!doctype html><h1 id="headline">A page that was already here.</h1><button id="blocked">Skip me</button><button id="counter">Count: 0</button><script type="module" src="/app.js"></script>',
+          '<!doctype html><link rel="stylesheet" href="/app.css"><h1 id="headline">A page that was already here.</h1><button id="blocked">Skip me</button><button id="counter">Count: 0</button><script type="module" src="/app.js"></script>',
         );
   });
   await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
@@ -447,6 +457,10 @@ test('a proxied app keeps its own behavior and accepts comments and SDK submissi
     await expect(
       humagent.frame.getByRole('dialog', { name: 'Review' }),
     ).toBeHidden();
+    await expect(humagent.frame.locator('#panel')).toHaveCSS(
+      'position',
+      'fixed',
+    );
     await humagent.replace('#counter', 'Count visitors');
     const reopen = page.getByRole('button', {
       name: 'Edit review 1',
@@ -455,6 +469,11 @@ test('a proxied app keeps its own behavior and accepts comments and SDK submissi
     await page.getByRole('group', { name: 'Text changes' }).click();
     const editor = counter.getByRole('textbox', { name: 'Edit text' });
     await expect(editor).toHaveText('Count visitors');
+    await expect(editor).toHaveCSS('display', 'inline');
+    await expect(humagent.frame.locator('html > [data-humagent-ui]')).toHaveCSS(
+      'opacity',
+      '1',
+    );
     await editor.press('Escape');
     await humagent.annotate(false);
     await counter.click();

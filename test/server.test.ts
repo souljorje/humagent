@@ -115,7 +115,7 @@ test('control routes refuse foreign origins, missing credentials, session keys o
     page.matchAll(/(?:src|href)="(\/__humagent\/[^"]+)"/g),
     ([, route]) => route!,
   );
-  assert.ok(built.length >= 2, page);
+  assert.ok(built.length >= 3, page);
   for (const route of built) assert.equal(await asset(route), 200, route);
   for (const [route, expected] of [
     ['/server/server.js', 401],
