@@ -4,6 +4,7 @@ import { errorMessage } from '@/shared/errors';
 import type { SaveResult } from '@/shared/feedback';
 import { connectPage } from '@/ui/page-bridge';
 import { prepareEdit, prepareSave } from '@/ui/reviews';
+
 import { presentation } from './draw';
 import type { BarView } from './model';
 import { reportInput, resetInput } from './page-input';

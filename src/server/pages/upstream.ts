@@ -1,7 +1,9 @@
 /** Documents of a local app, within the size limit. */
 import http, { type IncomingMessage } from 'node:http';
-import { gunzipSync, inflateSync, brotliDecompressSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
+
 import { ensure, Failure } from '@/shared/validate';
+
 import { DOCUMENT_LIMIT } from './documents';
 
 const decompressors = new Map<string, typeof gunzipSync>([

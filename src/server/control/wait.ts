@@ -1,5 +1,6 @@
 /** Stream the result of one agent wait. */
 import type { Store } from '@/server/sessions/store';
+
 import { failure, JSON_HEADERS, type JsonReply } from './http';
 
 /** A wait can last hours. Regular spaces keep idle-connection and fetch timeouts from ending it. */

@@ -1,6 +1,7 @@
 /** The page SDK: the bridge to the workspace, and the plugins of this page document. */
 import { plugins } from '@/plugins';
-import { BOOTSTRAP_ID, type Bootstrap } from '@/shared/bridge';
+import { type Bootstrap, BOOTSTRAP_ID } from '@/shared/bridge';
+
 import { createBridge, listenBridge } from './bridge';
 import { attach, handlersOf, startHost } from './host';
 

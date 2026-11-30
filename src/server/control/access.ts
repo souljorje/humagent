@@ -1,10 +1,12 @@
+import { timingSafeEqual } from 'node:crypto';
+
 /** Credentials and origin checks for the control routes. */
 import type { HonoRequest } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { timingSafeEqual } from 'node:crypto';
+
+import type { Runtime } from '@/server/runtime';
 import { SESSION_HEADER } from '@/shared/api';
 import { ensure, Failure } from '@/shared/validate';
-import type { Runtime } from '@/server/runtime';
 
 const equal = (a: string | undefined, b: string) =>
   a !== undefined &&

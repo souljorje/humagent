@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { test, expect } from './fixtures';
+
+import { expect, test } from './fixtures';
 
 test('a text edit, a comment, and form choices reach the agent as one feedback without changing source', async ({
   page,

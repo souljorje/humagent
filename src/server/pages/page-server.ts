@@ -4,11 +4,13 @@ import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import path from 'node:path';
+
+import { asset, ASSET_PREFIX } from '@/server/assets';
+import type { Store } from '@/server/sessions/store';
 import type { Source } from '@/shared/feedback';
 import { ensure } from '@/shared/validate';
-import { ASSET_PREFIX, asset } from '@/server/assets';
-import type { Store } from '@/server/sessions/store';
-import { digest, inject, type Decorate, type Sdk } from './documents';
+
+import { type Decorate, digest, inject, type Sdk } from './documents';
 import { fail } from './failure';
 import { safeFile, serveFile } from './files';
 import { proxyApplication, upgradeApplication } from './proxy';

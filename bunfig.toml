@@ -1,4 +1,14 @@
 [fmt]
 singleQuote = true
-printWidth = 80
-sortPackageJson = false
+sortPackageJson = true
+sortImports = true
+ignorePatterns = [
+  "/*",
+  "!/src/",
+  "!/test/",
+  "!/vite.config.ts",
+  "!/tsconfig*.json",
+  "!/package.json",
+  "!/turbo.json",
+  "!/lefthook.yml",
+]

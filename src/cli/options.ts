@@ -1,5 +1,6 @@
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
+
 import { ensure } from '@/shared/validate';
 
 const booleanFlags = new Set([

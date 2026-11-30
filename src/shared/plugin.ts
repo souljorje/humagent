@@ -1,9 +1,10 @@
 /** Plugin interfaces. A plugin adds one kind of feedback review. The transport names no kind. */
 import type { Annotating, Tool } from '@/sdk/annotating/types';
+
 import type {
-  SavedReview,
   NewReview,
   Review,
+  SavedReview,
   SaveResult,
   Unsaved,
 } from './feedback';

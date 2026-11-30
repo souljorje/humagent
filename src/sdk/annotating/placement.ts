@@ -1,15 +1,16 @@
 /** Where the overlay draws: markers, the highlight, and the panel. */
 import { inView, markerPoint, panelPoint, type Point } from '@/sdk/layout';
 import {
-  measurePanel,
   type MarkerModel,
+  measurePanel,
   type OverlayModel,
 } from '@/sdk/overlay';
 import { findTarget } from '@/sdk/targets';
 import type { Presentation } from '@/shared/bridge';
 import type { SavedReview } from '@/shared/feedback';
+
 import { render } from './render';
-import { report, resolve, type Annotator } from './state';
+import { type Annotator, report, resolve } from './state';
 import { findTool, layoutTools } from './tools';
 
 export interface PlacementState {

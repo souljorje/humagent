@@ -1,8 +1,10 @@
 /** A client of a running server, for the agent's commands. It holds the control token. */
 import { hc } from 'hono/client';
+
 import type { ControlApp } from '@/server/control/app';
 import { SESSION_PARAM } from '@/shared/api';
 import { readReply, rpcError } from '@/shared/rpc';
+
 import { readRecord, type ServerRecord } from './record';
 
 /** The longest time for a reply. */

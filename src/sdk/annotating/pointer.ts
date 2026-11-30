@@ -1,11 +1,12 @@
 /** Pointer input on the page. While annotating is on, a press picks a target instead of using the page. */
 import { isNativeInteractiveControl, isTarget } from '@/sdk/targets';
 import { clickPoint } from '@/shared/dom';
+
 import { pressOutside } from './capture';
 import { isChanged } from './panel';
 import { pick, pickSelection } from './picking';
 import { hover } from './placement';
-import { isEnabled, type Annotator } from './state';
+import { type Annotator, isEnabled } from './state';
 import { hitTools } from './tools';
 
 export interface PointerState {

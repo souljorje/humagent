@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 
 export function writeJson(file: string, value: unknown) {
   const temporary = `${file}.${randomUUID()}.tmp`;

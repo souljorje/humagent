@@ -1,5 +1,6 @@
 /** Draw the overlay from the state of annotating. */
 import { updateOverlay } from '@/sdk/overlay';
+
 import { panelModel } from './panel';
 import type { Annotator } from './state';
 

@@ -3,7 +3,8 @@ import { createElement } from '@/shared/dom';
 import { LIMITS } from '@/shared/feedback';
 import type { Contract, Plugin, ReviewSummary } from '@/shared/plugin';
 import { ensure, object, text } from '@/shared/validate';
-import { editOf, type EditData } from './data';
+
+import { type EditData, editOf } from './data';
 import './index.css';
 import { page } from './page';
 import { textDiff } from './text-diff';

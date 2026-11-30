@@ -3,8 +3,9 @@ import type { Point } from '@/sdk/layout';
 import { markerOf } from '@/sdk/overlay';
 import { describeTarget, isTarget } from '@/sdk/targets';
 import { LIMITS } from '@/shared/feedback';
+
 import { openCapture, prepareCapture, pressOutside } from './capture';
-import { resolve, type Annotator } from './state';
+import { type Annotator, resolve } from './state';
 import { findTool, hitTools, originalText, type RegisteredTool } from './tools';
 import type { Hit, Pick } from './types';
 

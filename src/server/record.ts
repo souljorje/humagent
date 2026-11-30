@@ -1,7 +1,9 @@
 /** The record of the server that owns a state directory. The client finds the server through it. */
 import fs from 'node:fs';
 import path from 'node:path';
+
 import { ensure } from '@/shared/validate';
+
 import { writeJson } from './storage';
 
 export interface ServerRecord {
