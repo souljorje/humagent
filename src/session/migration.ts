@@ -10,7 +10,7 @@ import { orderChanges } from './reviews';
 import type {
   Feedback,
   Receipt,
-  ReviewInput,
+  ReviewData,
   SavedReview,
   Session,
   Source,
@@ -46,7 +46,7 @@ interface LegacyFeedback {
 interface LegacySession {
   readonly id: string;
   readonly title: string;
-  readonly source: Source;
+  readonly source: Source & { readonly root?: string };
   readonly sessionKey: string;
   readonly revision: string;
   readonly pagePath?: string;
@@ -206,6 +206,8 @@ function normalizeTarget(target: Json | undefined): Target | undefined {
     point,
     coordinates,
     found,
+    elementKey: _,
+    uniqueText: __,
     ...fields
   } = target;
   const normalizedAnchor = normalizeAnchor(anchor);
@@ -230,7 +232,7 @@ function reviewInput(
   review: LegacyReview,
   revision: string,
   legacy: LegacySession,
-): ReviewInput {
+): ReviewData {
   object(review, 'Stored review');
   ensure(
     typeof review.id === 'string' && typeof review.kind === 'string',
@@ -326,23 +328,14 @@ export function migrateSession(file: unknown, lastWriteAt?: number): Session {
     'Invalid stored time',
   );
 
-  const {
-    id,
-    title,
-    source,
-    sessionKey,
-    pagePath,
-    instruction,
-    ended,
-    completed,
-  } = legacy;
+  const { id, title, source, sessionKey, instruction, ended, completed } =
+    legacy;
   const session = createSession({
     id,
     title,
     source,
     sessionKey,
     createdAt,
-    ...(pagePath === undefined ? {} : { pagePath }),
   });
   const reviews = new Map<string, SavedReview>();
   const feedback = new Map<string, Feedback>();

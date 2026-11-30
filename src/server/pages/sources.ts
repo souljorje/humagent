@@ -57,8 +57,8 @@ export async function sourceOf(
   const canonical = await fs
     .realpath(path.resolve(value))
     .catch(sourceFileError);
-  const root = sourceRoot(canonical, directory);
+  sourceRoot(canonical, directory);
   const stat = await fs.stat(canonical).catch(sourceFileError);
   ensure(stat.isFile(), 'Expected an HTML file');
-  return { kind: 'file', value: canonical, root, network };
+  return { kind: 'file', value: canonical, network };
 }

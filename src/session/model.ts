@@ -1,5 +1,4 @@
 import { LIMITS } from '@/shared/limits';
-import { isMarkerPosition } from '@/shared/marker';
 import {
   markMissingTargets,
   orderChanges,
@@ -11,7 +10,7 @@ import {
 import type {
   Feedback,
   Result,
-  ReviewInput,
+  ReviewData,
   Role,
   SavedReview,
   Session,
@@ -23,7 +22,7 @@ import { deliveryView } from './views';
 
 type Commit = Partial<Session>;
 type Operation<T extends Write['type']> = Extract<Write, { type: T }>;
-type DraftInput = ReviewInput &
+type DraftInput = ReviewData &
   Pick<SavedReview, 'id' | 'key' | 'marker' | 'local'>;
 
 const permissions: Record<Write['type'], Role | 'both'> = {
@@ -40,12 +39,22 @@ const permissions: Record<Write['type'], Role | 'both'> = {
 
 export const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
 
-export function createSession(details: SessionDetails): Session {
+export function createSession({
+  id,
+  title,
+  source: { kind, value, network },
+  sessionKey,
+  createdAt,
+}: SessionDetails): Session {
   return {
-    ...details,
+    id,
+    title,
+    source: { kind, value, network },
+    ...(sessionKey === undefined ? {} : { sessionKey }),
+    createdAt,
     ended: false,
     version: 0,
-    lastWriteAt: details.createdAt,
+    lastWriteAt: createdAt,
     reviews: [],
     instruction: '',
     feedback: [],
@@ -119,7 +128,7 @@ function saveDraft(session: Session, write: Operation<'saveDraft'>): Result {
       : drafts.find((draft) => draft.tool === review.tool && draft.key === key);
   if (key !== undefined) text(key, 'Review key', LIMITS.key);
   if (marker !== undefined)
-    ensure(review.targets.length && isMarkerPosition(marker), 'Invalid marker');
+    ensure(review.targets.length, 'A marker requires a target');
   if (!previous) {
     text(write.id, 'Review ID', LIMITS.key);
     ensure(
@@ -139,7 +148,7 @@ function saveDraft(session: Session, write: Operation<'saveDraft'>): Result {
       ...review,
       id: previous?.id ?? write.id,
       ...(key === undefined ? {} : { key }),
-      ...(marker === undefined ? {} : { marker: { x: marker.x, y: marker.y } }),
+      ...(marker === undefined ? {} : { marker }),
       ...(local === undefined ? {} : { local }),
     },
     previous,
@@ -184,11 +193,6 @@ function editDraft(session: Session, write: Operation<'editDraft'>): Result {
 }
 
 function send(session: Session, write: Operation<'send'>): Session {
-  ensure(
-    Array.isArray(write.checked),
-    'Selection must be an array',
-    'INVALID_SELECTION',
-  );
   const checked = new Set(write.checked);
   const selected = pendingReviews(session).filter(({ id }) => checked.has(id));
   ensure(

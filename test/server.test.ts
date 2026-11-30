@@ -154,6 +154,23 @@ test('each loopback listener enforces its role and validates JSON before dispatc
         ).status,
         400,
       );
+    const review = sampleReview(source);
+    for (const target of [
+      { selector: 'h1', elementKey: 'client-handle' },
+      { selector: 'h1', anchor: { quote: 'CLI test', index: 0 } },
+      { selector: 'h1', point: { x: 0, y: 'top' } },
+      { selector: 'h1', found: false },
+    ]) {
+      const response = await post(
+        first.origin,
+        'saveDraft',
+        JSON.stringify({ review: { ...review, targets: [target] } }),
+        ownerHeaders,
+      );
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error, 'INVALID_INPUT');
+    }
+    assert.deepEqual((await first.client.view({})).session.pending, []);
     for (const type of [
       'text/plain',
       'application/jsonx',
@@ -441,7 +458,7 @@ test('file delivery uses the canonical directory, inert bootstrap, and startup a
   }
 });
 
-test('Send expands matching draft lookups and leaves stale or incomplete results unknown', async () => {
+test('Send marks known misses from compact lookups and leaves stale or incomplete results unknown', async () => {
   const root = fixture('send-lookup');
   const server = cliRunner(path.join(root, 'state'));
   const source = sourceFixture(root);
@@ -502,7 +519,7 @@ test('Send expands matching draft lookups and leaves stale or incomplete results
           [unresolved]: { ...entry, unresolved: [0] },
           [edited]: { ...entry, unresolved: [0] },
           [stale]: { ...entry, revision: 'old', unresolved: [0] },
-          [outOfRange]: { ...entry, unresolved: [1] },
+          [outOfRange]: { ...entry, unresolved: [0, 1] },
           [partial]: { ...entry, partial: true, unresolved: [0] },
           [held]: entry,
           [offPageId]: { ...entry, unresolved: [0] },

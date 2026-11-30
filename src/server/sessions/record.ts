@@ -17,7 +17,7 @@ const savedReview = z.intersection(
     local: z.optional(jsonValue),
   }),
 );
-const storedSession: z.ZodMiniType<Session> = z.strictObject({
+const storedSession = z.strictObject({
   id: z.string(),
   title: z.string(),
   source: z.strictObject({
@@ -84,5 +84,10 @@ export function readSession(
   const parsed = storedSession.safeParse(value);
   ensure(parsed.success, 'Invalid stored session');
   validateReferences(parsed.data);
-  return parsed.data;
+  const {
+    pagePath: _,
+    source: { root: __, ...source },
+    ...session
+  } = parsed.data;
+  return { ...session, source };
 }

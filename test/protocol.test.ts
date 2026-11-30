@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TargetInput } from '@/session';
 import {
   createClient,
   encodeWaitFrame,
@@ -113,7 +114,7 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
   const draft = {
     review: {
       tool: 'custom-tool',
-      targets: [{ selector: 'h1', locator: 'head' }],
+      targets: [{ selector: 'h1', anchor: { quote: 'Headline' } }],
       changes: [{ id: 'a', type: 'custom', target: 0, value: null }],
       summary: { title: 'Headline', items: [] },
       context: { page: 'index.html', revision: '1' },
@@ -152,6 +153,14 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
       review: {
         ...draft.review,
         changes: [{ id: 'a', type: 'custom', target: 0 }],
+      },
+    },
+    { ...draft, review: { ...draft.review, extra: 'outside the envelope' } },
+    {
+      ...draft,
+      review: {
+        ...draft.review,
+        changes: [{ id: 'a', type: 'custom', target: 0.5, value: null }],
       },
     },
     { ...draft, marker: { x: 'left', y: 8 } },
@@ -195,16 +204,29 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     selector: { selector: 42 },
     text: { text: 42 },
     anchor: { anchor: 'Headline' },
-    'anchor.start': { anchor: { start: '0' } },
-    'anchor.end': { anchor: { end: '8' } },
-    'anchor.negative': { anchor: { start: -1 } },
-    'anchor.fractional': { anchor: { end: 1.5 } },
+    'anchor.start': { anchor: { quote: 'x', start: '0' } },
+    'anchor.end': { anchor: { quote: 'x', end: '8' } },
+    'anchor.negative': { anchor: { quote: 'x', start: -1 } },
+    'anchor.fractional': { anchor: { quote: 'x', end: 1.5 } },
     'anchor.quote': { anchor: { quote: 42 } },
-    'anchor.prefix': { anchor: { prefix: 42 } },
-    'anchor.suffix': { anchor: { suffix: 42 } },
+    'anchor.missingQuote': { anchor: { prefix: 'Before' } },
+    'anchor.prefix': { anchor: { quote: 'x', prefix: 42 } },
+    'anchor.suffix': { anchor: { quote: 'x', suffix: 42 } },
+    'anchor.extra': { anchor: { quote: 'x', offset: 1 } },
     point: { point: 'page' },
     'point.x': { point: { x: '4', y: 8 } },
     'point.y': { point: { x: 4, y: '8' } },
+    'point.extra': { point: { x: 4, y: 8, units: 'page' } },
+    locator: { selector: 'h1', locator: 'head' },
+    // @ts-expect-error Legacy indexes are excluded from model writes.
+    textNode: { selector: 'h1', textNode: 0 } satisfies TargetInput,
+    elementKey: {
+      selector: 'h1',
+      // @ts-expect-error Document handles are excluded from model writes.
+      elementKey: 'client-handle',
+    } satisfies TargetInput,
+    // @ts-expect-error The old text hint is excluded from model writes.
+    uniqueText: { selector: 'h1', uniqueText: true } satisfies TargetInput,
     found: { found: true },
   })) {
     const invalid = {
@@ -228,7 +250,6 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
       { ...entry, draftVersion: 1.5 },
       { ...entry, revision: '' },
       { ...entry, partial: false },
-      { ...entry, unresolved: [-1] },
       { ...entry, unresolved: [1.5] },
       { ...entry, unresolved: [0, 0] },
       { ...entry, unresolved: ['0'] },

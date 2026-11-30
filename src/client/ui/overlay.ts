@@ -258,11 +258,12 @@ function draw(view: Overlay) {
   const { session, active, open, page, tools, hint, panel, composer } = view;
   const owner = session.snapshot()?.session;
   const pending = owner?.pending ?? [];
-  const reviews = [...pending, ...(owner?.sent ?? [])];
-  const { points, resolution } = page.inspect(reviews);
+  const sent = owner?.sent ?? [];
+  const reviews = [...pending, ...sent];
+  const { points, missing } = page.inspect(pending, sent);
   updateMarkers(view, reviews, pending.length, points);
   const current = open();
-  updateComposer(composer, resolution, !!current && 'plugin' in current);
+  updateComposer(composer, missing, !!current && 'plugin' in current);
   const writable = canWrite(session);
   for (const [plugin, control] of tools) {
     control.disabled = !writable || !!current;

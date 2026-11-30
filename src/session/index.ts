@@ -1,6 +1,5 @@
 export { apply, createSession, expireIdle, IDLE_LIMIT } from './model';
 export { migrateSession } from './migration';
-export { draftSelection } from './reviews';
 export { agentView, deliveryView, ownerView } from './views';
 export type {
   Change,
@@ -19,5 +18,6 @@ export type {
   SessionDetails,
   Summary,
   Target,
+  TargetInput,
   Write,
 } from './types';

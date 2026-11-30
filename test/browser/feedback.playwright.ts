@@ -187,7 +187,18 @@ test('the composer sends large drafts and clears their markers after an ended re
   }));
   fs.writeFileSync(
     file,
-    JSON.stringify({ ...stored, session: { ...stored.session, reviews } }),
+    JSON.stringify({
+      ...stored,
+      session: {
+        ...stored.session,
+        pagePath: '/index.html',
+        source: { ...stored.session.source, root: path.dirname(source.value) },
+        reviews: reviews.map((review) => ({
+          ...review,
+          targets: [{ ...target, elementKey: 'old-handle', uniqueText: true }],
+        })),
+      },
+    }),
   );
   await humagent.demo();
   await expect(markers(page)).toHaveCount(LIMITS.pending);
@@ -219,6 +230,10 @@ test('the composer sends large drafts and clears their markers after an ended re
   expect(
     delivery.feedback[0].reviews.map(({ id, targets }) => ({ id, targets })),
   ).toEqual(reviews.map(({ id, targets }) => ({ id, targets })));
+  const normalized = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof stored;
+  expect(normalized.session).not.toHaveProperty('pagePath');
+  expect(normalized.session.source).not.toHaveProperty('root');
+  expect(normalized.session.reviews[0].targets).toEqual([target]);
   await humagent.run('end', session).result();
   await expect(composer(page).getByRole('alert')).toHaveText('Session ended.');
   await expect(tool(page)).toBeDisabled();
@@ -295,7 +310,7 @@ test('Send stays under the RPC body limit with many unresolved targets', async (
   expect(session.pending.map(({ id }) => id)).toEqual(missingIds);
 });
 
-test('page styles and event handlers leave the tools working and ambiguous or edited elements lose their markers', async ({
+test('tools work under source styles and events, and markers follow locator evidence', async ({
   page,
   humagent,
 }) => {
@@ -391,6 +406,10 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
   await expect(markers(page)).toHaveCount(0);
   await headlines.first().evaluate((headline) => headline.remove());
   await expect(headlines).toHaveCount(1);
+  await expect(markers(page)).toHaveCount(1);
+  await draftRow(page, original)
+    .getByRole('button', { name: 'Remove' })
+    .click();
   await expect(markers(page)).toHaveCount(0);
 
   await page.locator('main').evaluate((main) => {
@@ -404,6 +423,10 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
   await page
     .locator('main > aside')
     .evaluate((element) => element.after(element.cloneNode(true)));
+  await expect(markers(page)).toHaveCount(1);
+  await page.locator('main > aside').evaluateAll((elements) => {
+    for (const element of elements) element.remove();
+  });
   await expect(markers(page)).toHaveCount(0);
   await expect(draftRow(page, 'Selector-only comment.')).toContainText(
     'Not found on this page',
@@ -426,44 +449,136 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
   await expect(markers(page)).toHaveCount(1);
   await twins.first().evaluate((paragraph) => paragraph.remove());
   await expect(twins).toHaveCount(1);
-  await expect(markers(page)).toHaveCount(0);
-  await expect(draftRow(page, 'On the first paragraph.')).toContainText(
-    'Not found on this page',
-  );
+  await expect(markers(page)).toHaveCount(1);
+  await expect(
+    draftRow(page, 'On the first paragraph.').getByRole('checkbox'),
+  ).toBeChecked();
 
   const html = fs.readFileSync(source.value, 'utf8');
   fs.writeFileSync(
     source.value,
     html.replace(
       /<main\b[^>]*>/,
-      '$&<article id="paragraphs"><p>First paragraph</p><p>Second paragraph</p></article>',
+      '$&<article id="equal-buttons"><button>Delete</button><button>Delete</button><button>Delete</button></article><article id="paragraphs"><p>First paragraph</p><p>Second paragraph</p></article>' +
+        '<p>Before<img id="covered-image" width="12" height="12" alt="">After</p>',
     ),
   );
   await page.reload();
   await humagent.ready();
-  await expect(markers(page)).toHaveCount(1);
-  await comment(page, '#paragraphs > p:first-child', 'A distinct paragraph.');
+  await expect(markers(page)).toHaveCount(0);
+  const secondButton = '#equal-buttons > button:nth-of-type(2)';
+  await comment(page, secondButton, 'Second equal button.');
+  await field(page).press('Enter');
+  await tool(page).click();
+  await page.locator('#paragraphs > p:first-child').evaluate((paragraph) => {
+    const range = document.createRange();
+    range.setStart(paragraph.firstChild!, 0);
+    range.setEnd(paragraph.nextElementSibling!.firstChild!, 6);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    paragraph.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await expect(composer(page).getByRole('alert')).toHaveText(
+    'Selected text is unavailable in the source.',
+  );
+  await expect(panel(page)).toBeHidden();
+  await expect(composer(page).getByRole('listitem')).toHaveCount(3);
+
+  await page.locator('#paragraphs > p:first-child').evaluate((paragraph) => {
+    const text = paragraph.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(text, text.length);
+    range.setEnd(paragraph.nextElementSibling!.firstChild!, 6);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    paragraph.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await expect(field(page)).toBeFocused();
+  await field(page).fill('A distinct paragraph.');
   await field(page).press('Enter');
   await expect(markers(page)).toHaveCount(2);
+
+  await tool(page).click();
+  await page.locator('#covered-image').evaluate((image) => {
+    const range = document.createRange();
+    range.setStart(image.previousSibling!, 2);
+    range.setEnd(image.nextSibling!, 2);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    image.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await expect(composer(page).getByRole('alert')).toHaveText(
+    'Selected text is unavailable in the source.',
+  );
+  await expect(panel(page)).toBeHidden();
+  await expect(composer(page).getByRole('listitem')).toHaveCount(4);
+
   await page.reload();
   await humagent.ready();
   await expect(markers(page)).toHaveCount(2);
-  await page
-    .locator('#paragraphs > p')
-    .first()
-    .evaluate((paragraph) => {
-      paragraph.replaceWith(paragraph.cloneNode(true));
-    });
-  await expect(markers(page)).toHaveCount(1);
-  await expect(draftRow(page, 'A distinct paragraph.')).toContainText(
-    'Not found on this page',
+  await expect(
+    draftRow(page, 'Second equal button.').getByRole('checkbox'),
+  ).toBeChecked();
+  const buttonBox = (await page.locator(secondButton).boundingBox())!;
+  const markerX = await page
+    .getByRole('button', { name: /Draft .*Second equal button/ })
+    .evaluate((marker) => Number.parseFloat(marker.style.left));
+  expect(markerX).toBeGreaterThan(buttonBox.x);
+  expect(markerX).toBeLessThan(buttonBox.x + buttonBox.width);
+  const distinctMarker = page.getByRole('button', {
+    name: /Draft .*A distinct paragraph/,
+  });
+  const previousX = await distinctMarker.evaluate((marker) =>
+    Number.parseFloat(marker.style.left),
   );
+  await page.locator('#paragraphs > p:first-child').evaluate((paragraph) => {
+    const replacement = paragraph.cloneNode(true) as HTMLElement;
+    replacement.style.marginLeft = '24px';
+    paragraph.replaceWith(replacement);
+  });
+  await expect(distinctMarker).toHaveCSS('left', previousX + 24 + 'px');
+  await expect(markers(page)).toHaveCount(2);
+  await expect(
+    draftRow(page, 'A distinct paragraph.').getByRole('checkbox'),
+  ).toBeChecked();
+
+  fs.appendFileSync(source.value, '<!-- New source revision -->');
+  await page.reload();
+  await humagent.ready();
+  await expect(markers(page)).toHaveCount(2);
+  await expect(
+    draftRow(page, 'Second equal button.').getByRole('checkbox'),
+  ).toBeChecked();
+  await expect(
+    page.getByRole('button', { name: /Draft .*Second equal button/ }),
+  ).toHaveCSS('left', markerX + 'px');
 });
 
 const inline = (page: Page) =>
   page.getByRole('textbox', { name: 'Edit text', exact: true });
 const draftRow = (page: Page, text: string) =>
   composer(page).getByRole('listitem').filter({ hasText: text });
+
+async function selectWord(page: Page, word: string, last = false) {
+  const comment = tool(page);
+  if ((await comment.getAttribute('aria-pressed')) !== 'true')
+    await comment.click();
+  await page.locator('#headline').evaluate(
+    (element, { word, last }) => {
+      const node = element.firstChild!;
+      const at = last
+        ? node.textContent!.lastIndexOf(word)
+        : node.textContent!.indexOf(word);
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + word.length);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    },
+    { word, last },
+  );
+}
 
 async function textEdit(
   page: Page,
@@ -545,7 +660,24 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(draftRow(page, 'A stale edit')).toHaveCount(0);
   await editPanel.getByRole('button', { name: 'Cancel' }).click();
 
+  const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
   await textEdit(page, '#headline', first);
+  const { review } = (await draftRequest).postDataJSON() as Input<'saveDraft'>;
+  expect(review.targets).toEqual([
+    {
+      id: 'headline',
+      selector: 'h1#headline',
+      text: before,
+      anchor: {
+        start: 0,
+        end: before.length,
+        quote: before,
+        prefix: '',
+        suffix: '',
+      },
+      point: { x: expect.any(Number), y: expect.any(Number) },
+    },
+  ]);
   const firstRow = draftRow(page, 'Text: ' + before + ' → ' + first);
   await expect(firstRow.getByRole('checkbox')).toBeChecked();
   await expect(markers(page)).toHaveCount(2);
@@ -563,26 +695,45 @@ test('the built demo previews text, preserves checked drafts across source chang
     )
     .toContain(first);
 
-  await tool(page).click();
-  await headline.evaluate((element) => {
-    const node = element.firstChild!;
-    const at = node.textContent!.indexOf('agent');
-    const range = document.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, at + 'agent'.length);
-    document.getSelection()!.removeAllRanges();
-    document.getSelection()!.addRange(range);
-    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
+  await selectWord(page, 'feedback');
+  await expect(composer(page).getByRole('alert')).toHaveText(
+    'Selected text is unavailable in the source.',
+  );
+  await expect(panel(page)).toBeHidden();
+  await expect(composer(page).getByRole('listitem')).toHaveCount(2);
+
+  await selectWord(page, 'agent');
   await field(page).fill('Explain this word.');
   await field(page).press('Enter');
+  const commentRow = draftRow(page, 'Explain this word.');
+  await expect(commentRow.getByRole('checkbox')).toBeChecked();
+  expect(
+    await page.evaluate(() =>
+      [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+    ),
+  ).toEqual([first]);
+
+  await headline.evaluate((element, original) => {
+    element.replaceChildren(
+      document.createTextNode(original.slice(0, 12)),
+      document.createTextNode(original.slice(12)),
+    );
+  }, before);
+  await expect(headline).toHaveText(before);
+  await expect(firstRow.getByRole('checkbox')).not.toBeChecked();
+  await expect(commentRow.getByRole('checkbox')).toBeChecked();
   await expect
     .poll(() =>
       page.evaluate(() =>
         [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
       ),
     )
-    .toContain('agent');
+    .toEqual([before, 'agent']);
+  await headline.evaluate((element, original) => {
+    element.textContent = original;
+  }, before);
+  await expect(headline).toHaveText(first);
+  await expect(firstRow.getByRole('checkbox')).toBeChecked();
 
   await textEdit(page, '#headline', 'A later headline', true);
   await expect(headline).toHaveText('A later headline');
@@ -627,6 +778,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(page.locator('#edits > p:last-child')).toHaveText(
     'Revised stable copy',
   );
+  await expect(page.locator('#edits > p:first-child')).toHaveText('Added copy');
   await expect(markers(page)).toHaveCount(4);
   const missing = draftRow(page, 'Review this deleted target.');
   const warning = missing.getByText('Not found on this page', { exact: true });
@@ -640,6 +792,9 @@ test('the built demo previews text, preserves checked drafts across source chang
     .evaluate((p) => p.before(document.createElement('p')));
   await expect(page.locator('#edits > p')).toHaveCount(3);
   await expect(stable).not.toBeChecked();
+  await expect(page.locator('#edits > p:last-child')).toHaveText(
+    'Revised stable copy',
+  );
   await stable.check();
 
   const receive = await humagent.wait(source);
@@ -735,6 +890,129 @@ test('the built demo previews text, preserves checked drafts across source chang
   await inline(page).press('Escape');
   await emptyEdit.getByRole('button', { name: 'Remove' }).click();
   await expect(headline).toHaveText(before);
+
+  await headline.evaluate((element) => {
+    element.textContent = 'cat dog';
+  });
+  await textEdit(page, '#headline', 'cat dog cat');
+  await tool(page).click();
+  await headline.evaluate((element) => {
+    document.body.prepend(element);
+    const range = document.createRange();
+    range.selectNode(element);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await expect(composer(page).getByRole('alert')).toHaveText(
+    'Selected text is unavailable in the source.',
+  );
+  await expect(panel(page)).toBeHidden();
+  await expect(composer(page).getByRole('listitem')).toHaveCount(2);
+
+  await selectWord(page, 'cat', true);
+  await expect(composer(page).getByRole('alert')).toHaveText(
+    'Selected text is unavailable in the source.',
+  );
+  await expect(panel(page)).toBeHidden();
+  await expect(composer(page).getByRole('listitem')).toHaveCount(2);
+
+  await draftRow(page, 'Text: cat dog → cat dog cat')
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await expect(headline).toHaveText('cat dog');
+
+  await headline.evaluate((element) => {
+    element.textContent = 'cat then dog';
+  });
+  await selectWord(page, 'cat');
+  await field(page).fill('Review the original cat.');
+  await field(page).press('Enter');
+  const originalCat = draftRow(page, 'Review the original cat.');
+  await expect(originalCat.getByRole('checkbox')).toBeChecked();
+  await textEdit(page, '#headline', 'cat then cat then fox');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+      ),
+    )
+    .toEqual(['cat then cat then fox']);
+  await draftRow(page, 'Text: cat then dog → cat then cat then fox')
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await originalCat.getByRole('button', { name: 'Remove' }).click();
+
+  await headline.evaluate((element) => {
+    const emphasis = document.createElement('em');
+    emphasis.textContent = 'copy';
+    element.replaceChildren('Split ', emphasis);
+  });
+  const mixedTitle = 'Split text with independent changes';
+  const { reviewId } = await client.saveDraft({
+    review: {
+      ...review,
+      targets: [
+        { id: 'headline', text: 'Split copy', anchor: { quote: 'Split copy' } },
+      ],
+      changes: [
+        {
+          id: 'earlier-style',
+          type: 'style',
+          target: 0,
+          value: { color: 'red', 'font-weight': '500' },
+        },
+        { id: 'text', type: 'text', target: 0, value: 'Skipped text' },
+        {
+          id: 'later-style',
+          type: 'style',
+          target: 0,
+          value: { color: 'blue' },
+        },
+        {
+          id: 'title',
+          type: 'attribute',
+          target: 0,
+          value: { name: 'title', value: 'Independent title' },
+        },
+      ],
+      summary: { title: mixedTitle, items: [] },
+    },
+  });
+  const mixed = draftRow(page, mixedTitle);
+  await expect(mixed.getByText('Not found on this page')).toBeVisible();
+  await expect(mixed.getByRole('checkbox')).not.toBeChecked();
+  await expect(headline).toHaveText('Split copy');
+  await expect(headline).toHaveCSS('color', 'rgb(0, 0, 255)');
+  await expect(headline).toHaveCSS('font-weight', '500');
+  await expect(headline).toHaveAttribute('title', 'Independent title');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+      ),
+    )
+    .toEqual(['Split copy']);
+  await markers(page).click();
+  await expect(editPanel).toBeVisible();
+  await expect(
+    editPanel.getByRole('button', { name: 'Edit', exact: true }),
+  ).toBeHidden();
+  await editPanel.getByRole('button', { name: 'Close' }).click();
+
+  const receiveMixed = await humagent.wait(source, '--done', second.receipt);
+  await mixed.getByRole('checkbox').check();
+  const mixedSend = page.waitForRequest(`**${RPC_PATH}/send`);
+  await send.click();
+  const sentMixed = (await mixedSend).postDataJSON() as Input<'send'>;
+  expect(sentMixed.resolution?.reviews[reviewId]?.unresolved).toEqual([0]);
+  const deliveredMixed = await receiveMixed();
+  if (!('receipt' in deliveredMixed)) throw new Error('Missing receipt');
+  expect(deliveredMixed.feedback[0].reviews).toMatchObject([
+    { id: reviewId, targets: [{ found: false }] },
+  ]);
+  await humagent.wait(source, '--done', deliveredMixed.receipt);
+  await expect(headline).not.toHaveAttribute('title');
 });
 
 test('a migrated text edit restores its summary and the indexed text node', async ({

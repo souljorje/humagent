@@ -4,12 +4,13 @@ import type {
   Change,
   ChangeInput,
   PageResolution,
-  Review,
+  ReviewData,
   ReviewInput,
   SavedReview,
   Session,
+  Target,
 } from './types';
-import { ensure, isAnchorOffset, object, text } from './validate';
+import { ensure, text } from './validate';
 
 export function readJson<T>(value: T): T {
   try {
@@ -19,102 +20,56 @@ export function readJson<T>(value: T): T {
   }
 }
 
-export function fields(value: unknown, allowed: string, name: string) {
-  object(value, name);
-  const names = allowed.split(' ');
-  ensure(
-    Object.keys(value).every((key) => names.includes(key)),
-    `Unsupported ${name.toLowerCase()} field`,
-  );
-}
-
-function validateTarget(target: ReviewInput['targets'][number]) {
-  object(target, 'Target');
+function validateTarget(target: Target) {
   ensure(target.found === undefined, 'Target resolution belongs to Send');
   for (const field of ['id', 'selector', 'text'] as const)
     if (target[field] !== undefined)
       text(target[field], 'Target ' + field, LIMITS.text, true);
-  if (target.anchor !== undefined) {
-    object(target.anchor, 'Text anchor');
-    text(target.anchor.quote, 'Anchor quote', LIMITS.text, true);
-    for (const field of ['prefix', 'suffix'] as const)
-      if (target.anchor[field] !== undefined)
-        text(target.anchor[field], 'Anchor ' + field, LIMITS.text, true);
-    for (const field of ['start', 'end'] as const) {
+  if (target.anchor) {
+    ensure(target.anchor.quote?.length, 'Text anchor needs a quote');
+    for (const field of ['quote', 'prefix', 'suffix'] as const) {
       const value = target.anchor[field];
-      ensure(
-        value === undefined || isAnchorOffset(value),
-        'Invalid text anchor offset',
-      );
+      if (value !== undefined)
+        text(value, 'Anchor ' + field, LIMITS.text, true);
     }
-  }
-  if (target.point !== undefined) {
-    object(target.point, 'Target point');
-    ensure(
-      Number.isFinite(target.point.x) && Number.isFinite(target.point.y),
-      'Invalid target point',
-    );
-  }
-}
-
-function validateSummary(summary: ReviewInput['summary']) {
-  fields(summary, 'title items comment', 'Summary');
-  text(summary.title, 'Summary title', LIMITS.text);
-  if (summary.comment !== undefined)
-    text(summary.comment, 'Comment', LIMITS.comment, true);
-  ensure(Array.isArray(summary.items), 'Summary items must be an array');
-  for (const item of summary.items) {
-    fields(item, 'label value oldValue', 'Summary item');
-    text(item.label, 'Summary label', LIMITS.text);
-    ensure(Object.hasOwn(item, 'value'), 'Summary item requires a value');
   }
 }
 
 function validateReview(
-  review: ReviewInput,
-  recordedTargets?: ReviewInput['targets'],
+  review: ReviewData,
+  recordedTargets?: ReviewData['targets'],
 ) {
   ensure(
-    typeof review.tool === 'string' &&
-      review.tool.length <= LIMITS.key &&
-      /^[a-z][a-z0-9-]*$/.test(review.tool),
+    review.tool.length <= LIMITS.key && /^[a-z][a-z0-9-]*$/.test(review.tool),
     'Invalid tool',
   );
   const { targets, changes, summary, context, data } = review;
-  ensure(Array.isArray(targets), 'Targets must be an array');
   // A retained target can contain locator data from a legacy tool.
   if (targets !== recordedTargets) targets.forEach(validateTarget);
-  ensure(Array.isArray(changes), 'Changes must be an array');
   const ids = new Set<string>();
   for (const change of changes) {
-    fields(change, 'id type target value oldValue', 'Change');
     text(change.id, 'Change ID', LIMITS.key);
     text(change.type, 'Change type', LIMITS.key);
     ensure(
-      Number.isSafeInteger(change.target) &&
-        change.target >= 0 &&
-        change.target < targets.length,
+      change.target >= 0 && change.target < targets.length,
       'Change target must index a target',
     );
-    ensure(Object.hasOwn(change, 'value'), 'Change requires a value');
     ensure(!ids.has(change.id), 'Duplicate change ID');
     ids.add(change.id);
   }
-  validateSummary(summary);
-  fields(context, 'page revision title viewport sourceHints', 'Context');
+  text(summary.title, 'Summary title', LIMITS.text);
+  if (summary.comment !== undefined)
+    text(summary.comment, 'Comment', LIMITS.comment, true);
+  for (const item of summary.items)
+    text(item.label, 'Summary label', LIMITS.text);
   text(context.page, 'Page', LIMITS.text);
   text(context.revision, 'Revision', LIMITS.key);
   if (context.title !== undefined)
     text(context.title, 'Page title', LIMITS.text, true);
-  if (context.viewport !== undefined) {
-    fields(context.viewport, 'width height zoom', 'Viewport');
+  if (context.viewport) {
     const { width, height, zoom } = context.viewport;
     ensure(
-      Number.isFinite(width) &&
-        width >= 0 &&
-        Number.isFinite(height) &&
-        height >= 0 &&
-        (zoom === undefined || (Number.isFinite(zoom) && zoom > 0)),
+      width >= 0 && height >= 0 && (zoom === undefined || zoom > 0),
       'Invalid viewport',
     );
   }
@@ -129,17 +84,15 @@ function validateReview(
 
 export function readReview(review: ReviewInput): ReviewInput {
   const copy = readJson(review);
-  fields(copy, 'tool targets changes summary context data', 'Review');
   validateReview(copy);
   return copy;
 }
 
 export function readReviewEdit(
-  previous: ReviewInput,
+  previous: ReviewData,
   input: Partial<Omit<ReviewInput, 'tool'>>,
-): ReviewInput {
+): ReviewData {
   const patch = readJson(input);
-  fields(patch, 'targets changes summary context data', 'Draft edit');
   ensure(Object.keys(patch).length, 'Draft edit requires a field');
   const review = { ...previous, ...patch };
   validateReview(review, previous.targets);
@@ -198,52 +151,36 @@ export function pendingReviews(session: Session) {
   return session.reviews.filter(({ id }) => !sent.has(id));
 }
 
-function resolutionFor(
-  review: Review,
-  resolution?: PageResolution,
-  revision = resolution?.revision,
-) {
-  if (resolution?.page !== review.context.page) return undefined;
-  const result =
-    resolution.revision === revision &&
-    Object.hasOwn(resolution.reviews, review.id)
-      ? resolution.reviews[review.id]
-      : undefined;
-  return review.targets.map((target, index) => {
-    const match = result?.targets[index];
-    if (
-      result?.revision === review.context.revision &&
-      match &&
-      equalJson(target, match.target)
-    )
-      return match.found;
-  });
-}
-
-/** The caller keeps explicit checkbox choices and supplies the resolution of each target. */
-export function draftSelection(
-  review: Review,
-  resolution?: PageResolution,
-  checked?: boolean,
-) {
-  const missing =
-    resolutionFor(review, resolution)?.some((found) => found !== true) ?? false;
-  return { checked: checked ?? !missing, missing };
-}
-
 export function markMissingTargets(
   review: SavedReview,
   revision: string,
   resolution?: PageResolution,
 ) {
-  const found = resolutionFor(review, resolution, revision);
-  if (!found?.includes(false)) return review;
+  if (
+    resolution?.revision !== revision ||
+    resolution.page !== review.context.page
+  )
+    return review;
+  if (!Object.hasOwn(resolution.reviews, review.id)) return review;
+  const entry = resolution.reviews[review.id];
+  if (
+    !entry ||
+    entry.draftVersion !== review.draftVersion ||
+    entry.revision !== review.context.revision ||
+    !entry.unresolved.length ||
+    entry.unresolved.some(
+      (index) => index < 0 || index >= review.targets.length,
+    )
+  )
+    return review;
+
+  // Unlisted indexes are found in a complete lookup and unknown in a partial one.
+  // Only explicit misses need a stored flag in either case.
+  const missing = new Set(entry.unresolved);
   return {
     ...review,
-    targets: review.targets.map((target, index): TargetWithResolution =>
-      found[index] === false ? { ...target, found: false } : target,
+    targets: review.targets.map((target, index) =>
+      missing.has(index) ? { ...target, found: false as const } : target,
     ),
   };
 }
-
-type TargetWithResolution = Review['targets'][number];

@@ -3,20 +3,32 @@ import type { MarkerPosition } from '@/shared/marker';
 
 export type Role = 'owner' | 'agent';
 
-export interface Target {
+type TextAnchor = {
+  readonly start?: number;
+  readonly end?: number;
+  readonly quote?: string;
+  readonly prefix?: string;
+  readonly suffix?: string;
+};
+
+type TargetLocator = {
   readonly id?: string;
   readonly selector?: string;
   readonly text?: string;
-  readonly anchor?: {
-    readonly start?: number;
-    readonly end?: number;
-    readonly quote?: string;
-    readonly prefix?: string;
-    readonly suffix?: string;
-  } & ObjectValue;
   readonly point?: MarkerPosition;
   /** Only missing targets are marked at Send. */
   readonly found?: false;
+};
+
+export type TargetInput = TargetLocator & {
+  readonly anchor?: TextAnchor & { readonly quote: string };
+  readonly elementKey?: never;
+  readonly uniqueText?: never;
+  readonly textNode?: never;
+};
+
+export interface Target extends TargetLocator {
+  readonly anchor?: TextAnchor & ObjectValue;
   /** Keep locator details such as a migrated text-node index. */
   readonly [field: string]: Json | undefined;
 }
@@ -59,14 +71,18 @@ export interface Summary {
 
 export interface ReviewInput {
   readonly tool: string;
-  readonly targets: readonly Target[];
+  readonly targets: readonly TargetInput[];
   readonly changes: readonly ChangeInput[];
   readonly summary: Summary;
   readonly context: Context;
   readonly data?: Json;
 }
 
-export interface Review extends Omit<ReviewInput, 'changes'> {
+export interface ReviewData extends Omit<ReviewInput, 'targets'> {
+  readonly targets: readonly Target[];
+}
+
+export interface Review extends Omit<ReviewData, 'changes'> {
   readonly id: string;
   readonly changes: readonly Change[];
 }
@@ -95,7 +111,6 @@ export interface Receipt {
 export interface Source {
   readonly kind: 'file' | 'url';
   readonly value: string;
-  readonly root?: string;
   readonly network: boolean;
 }
 
@@ -105,7 +120,6 @@ export interface SessionDetails {
   readonly source: Source;
   /** Retained when migrating an owner's existing link. */
   readonly sessionKey?: string;
-  readonly pagePath?: string;
   /** Milliseconds since the Unix epoch. */
   readonly createdAt: number;
 }
@@ -133,10 +147,10 @@ export interface PageResolution {
       {
         /** The draft's recorded revision when the caller resolved its targets. */
         readonly revision: string;
-        /** Results by target index. A missing or stale result is unresolved. */
-        readonly targets: readonly (
-          { readonly target: Target; readonly found: boolean } | undefined
-        )[];
+        readonly draftVersion: number;
+        /** Unlisted target indexes are unknown when the lookup is partial. */
+        readonly partial?: true;
+        readonly unresolved: readonly number[];
       }
     >
   >;

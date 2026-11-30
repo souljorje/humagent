@@ -9,11 +9,13 @@ export {
   anchorOffsets,
   captureAnchor,
   resolveAnchor,
+  restoreRange,
+  restoreSelection,
   textRuns,
 } from '../../src/client/page/anchors';
 export { pluginApi } from '../../src/client/page/changes';
 export { applyPreviews, undoPreviews } from '../../src/client/page/previews';
-export { findTarget, resolveTextNode } from '../../src/client/page/targets';
+export { findTarget, resolveTargetText } from '../../src/client/page/targets';
 
 const bootstrap = readBootstrap<OwnerBootstrap>();
 if (bootstrap?.page) start(bootstrap, [fields, title]);

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type { Input, Name, Output, Streamed } from '@/protocol';
-import type { PageResolution, SavedReview } from '@/session';
 import { ensure } from '@/shared/validate';
 import {
   agentStatus,
@@ -25,42 +24,6 @@ type Handler<K extends Name> = (
 function ownerSession(runtime: Runtime, access: Access) {
   ensure(access.role === 'owner', 'Owner access required', 'FORBIDDEN', 403);
   return getSession(runtime.store, access.session);
-}
-
-function expandLookup(
-  { revision, resolution }: Input<'send'>,
-  drafts: readonly SavedReview[],
-): PageResolution | undefined {
-  if (resolution?.revision !== revision) return;
-  const reviews: [string, PageResolution['reviews'][string]][] = [];
-  for (const draft of drafts) {
-    const entry = resolution.reviews[draft.id];
-    if (
-      !Object.hasOwn(resolution.reviews, draft.id) ||
-      !entry ||
-      draft.context.page !== resolution.page ||
-      draft.context.revision !== entry.revision ||
-      draft.draftVersion !== entry.draftVersion ||
-      entry.unresolved.some((index) => index >= draft.targets.length)
-    )
-      continue;
-    const unresolved = new Set(entry.unresolved);
-    reviews.push([
-      draft.id,
-      {
-        revision: entry.revision,
-        targets: draft.targets.map((target, index) => {
-          if (unresolved.has(index)) return { target, found: false };
-          if (!entry.partial) return { target, found: true };
-        }),
-      },
-    ]);
-  }
-  return {
-    page: resolution.page,
-    revision,
-    reviews: Object.fromEntries(reviews),
-  };
 }
 
 export const handlers: { [K in Name]: Handler<K> } = {
@@ -151,18 +114,11 @@ export const handlers: { [K in Name]: Handler<K> } = {
       'AGENT_UNAVAILABLE',
       409,
     );
-    const ids = new Set(input.checked);
-    const pending = ownerSnapshot(session).session.pending.filter(({ id }) =>
-      ids.has(id),
-    );
-    const lookup = expandLookup(input, pending);
     const { session: sent } = change(runtime, session, {
+      ...input,
       type: 'send',
       role: 'owner',
       id: randomUUID(),
-      checked: input.checked,
-      revision: input.revision,
-      resolution: lookup,
     });
     const feedback = sent!.feedback.at(-1)!;
     deliver(runtime, sent!);

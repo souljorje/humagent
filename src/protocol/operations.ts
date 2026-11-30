@@ -50,7 +50,7 @@ const pageLookup = z.strictObject({
       partial: z.optional(z.literal(true)),
       unresolved: z.readonly(
         z
-          .array(z.int().check(z.gte(0)))
+          .array(z.int())
           .check(
             z.refine((indexes) => new Set(indexes).size === indexes.length),
           ),

@@ -15,11 +15,7 @@ export function textRuns(
     : Array.from(root.childNodes).flatMap((child) => textRuns(child, editors));
 }
 
-export function captureAnchor(
-  text: string,
-  start: number,
-  end: number,
-): Anchor {
+export function captureAnchor(text: string, start: number, end: number) {
   return {
     start,
     end,
@@ -29,24 +25,11 @@ export function captureAnchor(
   };
 }
 
-export function anchorOffsets(
-  text: string,
-  { start, end, quote, prefix, suffix }: Anchor,
-) {
+export function anchorOffsets(text: string, { quote, prefix, suffix }: Anchor) {
   if (!quote) return;
   const matches = (at: number) =>
     (!prefix || text.slice(at - prefix.length, at) === prefix) &&
     (!suffix || text.startsWith(suffix, at + quote.length));
-  if (
-    start !== undefined &&
-    Number.isSafeInteger(start) &&
-    start >= 0 &&
-    end === start + quote.length &&
-    text.startsWith(quote, start) &&
-    matches(start)
-  )
-    return { start, end };
-
   let offset = text.indexOf(quote);
   let found: number | undefined;
   while (offset !== -1) {
@@ -62,55 +45,176 @@ export function anchorOffsets(
 export function resolveAnchor(
   runs: readonly Text[],
   anchor: Anchor,
-): Range | undefined {
+): RangeSnapshot<Text> | undefined {
+  if (!anchor.quote) return;
   const offsets = anchorOffsets(runs.map((node) => node.data).join(''), anchor);
   if (!offsets) return;
   let start = offsets.start;
   let end = offsets.end;
-  const range = document.createRange();
-  let started = false;
+  let first: Endpoint<Text> | undefined;
   for (const run of runs) {
-    if (!started && start < run.length) {
-      if (!run.isConnected) return;
-      range.setStart(run, start);
-      started = true;
-    }
-    if (started && end <= run.length) {
-      if (!run.isConnected) return;
-      range.setEnd(run, end);
-      return range;
-    }
+    if (!first && start < run.length) first = endpoint(run, start);
+    if (first && end <= run.length)
+      return {
+        start: first,
+        end: endpoint(run, end),
+        quote: anchor.quote,
+      };
     start -= run.length;
     end -= run.length;
   }
 }
 
-export function snapshotRange(range: Range) {
+interface Endpoint<T extends Node> {
+  readonly node: T;
+  readonly offset: number;
+  readonly text?: string;
+}
+
+export interface RangeSnapshot<T extends Node = Node> {
+  readonly start: Endpoint<T>;
+  readonly end: Endpoint<T>;
+  readonly quote: string;
+}
+
+function endpoint<T extends Node>(node: T, offset: number): Endpoint<T> {
+  return { node, offset, text: node instanceof Text ? node.data : undefined };
+}
+
+export function snapshotRange(range: Range): RangeSnapshot {
   return {
-    start: { node: range.startContainer, offset: range.startOffset },
-    end: { node: range.endContainer, offset: range.endOffset },
+    start: endpoint(range.startContainer, range.startOffset),
+    end: endpoint(range.endContainer, range.endOffset),
     quote: range.toString(),
   };
 }
 
-export type RangeSnapshot = ReturnType<typeof snapshotRange>;
+function alignedOffset(
+  shorter: string,
+  longer: string,
+  at: number,
+  direction: 1 | -1,
+) {
+  let index = direction === 1 ? 0 : shorter.length - 1;
+  for (
+    let offset = direction === 1 ? 0 : longer.length - 1;
+    offset >= 0 && offset < longer.length;
+    offset += direction
+  ) {
+    if (shorter[index] !== longer[offset]) continue;
+    if (index === at) return offset;
+    index += direction;
+  }
+}
 
-export function restoreRange(
+function unchangedStart(
+  before: string,
+  after: string,
+  start: number,
+  end: number,
+) {
+  if (before === after) return start;
+  const size = Math.min(before.length, after.length);
+  let prefix = 0;
+  while (prefix < size && before[prefix] === after[prefix]) prefix++;
+  let suffix = 0;
+  while (
+    suffix < size &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  )
+    suffix++;
+  // A rewritten middle can leave an inserted copy at a matching edge.
+  if (prefix + suffix < size) return;
+  const shift = after.length - before.length;
+  const retained =
+    end <= prefix
+      ? start
+      : start >= before.length - suffix
+        ? start + shift
+        : undefined;
+  if (retained === undefined || !size) return;
+
+  const [shorter, longer] = shift > 0 ? [before, after] : [after, before];
+  const [shortStart, longStart] =
+    shift > 0 ? [start, retained] : [retained, start];
+  const first = Math.min(shortStart, size - 1);
+  const last = Math.max(first, shortStart + end - start - 1);
+  const difference = longStart - shortStart;
+  // All alignments must keep the span between the same two offsets.
+  if (
+    alignedOffset(shorter, longer, first, 1) === first + difference &&
+    alignedOffset(shorter, longer, last, -1) === last + difference
+  )
+    return retained;
+}
+
+function rangeAtOffsets(
   element: Element,
   { start, end, quote }: RangeSnapshot,
+  from: number,
+  to: number,
 ) {
   if (!quote || !element.contains(start.node) || !element.contains(end.node))
     return;
   const length = (node: Node) =>
     node instanceof CharacterData ? node.length : node.childNodes.length;
-  if (start.offset <= length(start.node) && end.offset <= length(end.node)) {
-    const range = document.createRange();
-    range.setStart(start.node, start.offset);
-    range.setEnd(end.node, end.offset);
-    if (range.toString() === quote) return range;
+  if (from > length(start.node) || to > length(end.node)) return;
+  const range = document.createRange();
+  range.setStart(start.node, from);
+  range.setEnd(end.node, to);
+  if (range.toString() === quote) return range;
+}
+
+function retainedOffset(
+  { node, offset, text }: Endpoint<Node>,
+  start: number,
+  end: number,
+) {
+  if (!(node instanceof Text) || text === undefined) return offset;
+  const retained = unchangedStart(text, node.data, start, end);
+  if (retained !== undefined) return offset + retained - start;
+}
+
+export function restoreRange(element: Element, bounds: RangeSnapshot) {
+  const { start, end } = bounds;
+  if (start.node === end.node) {
+    const from = retainedOffset(start, start.offset, end.offset);
+    if (from !== undefined)
+      return rangeAtOffsets(
+        element,
+        bounds,
+        from,
+        from + end.offset - start.offset,
+      );
+    return;
   }
-  if (start.node === end.node && start.node instanceof Text)
-    return resolveAnchor([start.node], { quote });
+  const from = retainedOffset(
+    start,
+    start.offset,
+    start.text?.length ?? start.offset,
+  );
+  const to = retainedOffset(end, 0, end.offset);
+  if (from !== undefined && to !== undefined)
+    return rangeAtOffsets(element, bounds, from, to);
+}
+
+export function restoreSelection(element: Element, bounds: RangeSnapshot) {
+  const retained = restoreRange(element, bounds);
+  if (retained) return retained;
+  const { start, end, quote } = bounds;
+  if (
+    start.node !== end.node ||
+    !(start.node instanceof Text) ||
+    start.text === undefined ||
+    !element.contains(start.node)
+  )
+    return;
+  // A new selection has no source anchor yet. Map an excerpt unique in both.
+  const anchor = { quote };
+  if (anchorOffsets(start.text, anchor)?.start !== start.offset) return;
+  const offsets = anchorOffsets(start.node.data, anchor);
+  if (offsets)
+    return rangeAtOffsets(element, bounds, offsets.start, offsets.end);
 }
 
 export function anchorFromRange(element: Element, range: Range, text: string) {

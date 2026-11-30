@@ -367,9 +367,11 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       anchorFromRange,
       anchorOffsets,
       resolveAnchor,
+      restoreRange,
+      restoreSelection,
       textRuns,
       findTarget,
-      resolveTextNode,
+      resolveTargetText,
     }: Fixture = await import(url);
     const paragraph = document.createElement('p');
     paragraph.id = 'anchor';
@@ -387,55 +389,139 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       selected,
       paragraph.textContent!,
     )!;
-    const original = resolveAnchor(runs, anchor)?.toString();
+    const originalRange = resolveAnchor(runs, anchor)!;
+    const original = restoreRange(paragraph, originalRange)?.toString();
     paragraph.prepend('Intro. ');
-    const shifted = resolveAnchor(textRuns(paragraph), anchor)?.toString();
+    const shiftedRange = resolveAnchor(textRuns(paragraph), anchor)!;
+    const shifted = restoreRange(paragraph, shiftedRange)?.toString();
     const fallback = anchorOffsets(paragraph.textContent!, {
       ...anchor,
       start: -1,
       end: 99,
     });
+    runs[1].data = 'A quoted';
+    const shiftedEndpoint = restoreRange(paragraph, shiftedRange);
+    const repeated = document.createElement('p');
+    const originalCopy = 'A quick brown fox jumps';
+    const run = document.createTextNode(originalCopy);
+    repeated.append(run);
+    document.body.append(repeated);
+    const excerpt = { quote: 'quick brown fox' };
+    const sourceExcerpt = resolveAnchor([run], excerpt)!;
+    run.data = 'The quick brown fox sleeps';
+    const previewOffset =
+      restoreRange(repeated, sourceExcerpt)?.startOffset ?? null;
+    const previewExcerpt = resolveAnchor([run], excerpt)!;
+    run.data = originalCopy;
+    const sourceOffset = restoreSelection(
+      repeated,
+      previewExcerpt,
+    )?.startOffset;
+    run.data = 'a cat. b cat!';
+    const firstCat = resolveAnchor([run], { quote: 'cat', prefix: 'a ' })!;
+    const secondCat = resolveAnchor([run], { quote: 'cat', prefix: 'b ' })!;
+    run.data = 'Intro. a cat. b cat!';
+    const shiftedCopies = [firstCat, secondCat].map(
+      (bounds) => restoreRange(repeated, bounds)?.startOffset,
+    );
+    run.data = 'b cat!';
+    const afterPreview = [firstCat, secondCat].map(
+      (bounds) => restoreRange(repeated, bounds)?.startOffset ?? null,
+    );
+    run.data = 'cat cat';
+    const sameEnds = resolveAnchor([run], { quote: 'cat', prefix: 'cat ' })!;
+    run.data = 'cat';
+    const mergedCopies = restoreRange(repeated, sameEnds)?.startOffset ?? null;
+    run.data = 'cat A cat BC';
+    const removedFirst = resolveAnchor([run], { quote: 'cat', suffix: ' A ' })!;
+    run.data = 'cat C';
+    const ambiguousDeletion =
+      restoreRange(repeated, removedFirst)?.startOffset ?? null;
     const siblings = document.createElement('section');
     siblings.id = 'siblings';
     siblings.innerHTML = '<p>Same text</p><p>Same text</p>';
     document.body.append(siblings);
-    const positional = ['nth-child(1)', 'last-child', 'only-of-type'].map(
-      (position) =>
-        !!findTarget({
-          selector: '#siblings > p:' + position,
-          text: 'Same text',
-        }),
+    const positional = [
+      'nth-child(1)',
+      'nth-of-type(1)',
+      'only-of-type',
+      'nth-child(1 of :not(.hidden))',
+    ].map((position) => ({
+      selector: '#siblings > p:' + position,
+      text: 'Same text',
+    }));
+    const equalTexts = positional.map((locator) => !!findTarget(locator));
+    const sameRevision =
+      findTarget(positional[0]!, true) === siblings.firstElementChild;
+    siblings.firstElementChild!.textContent = 'Different text';
+    const moved = positional.map(
+      (locator) => findTarget(locator) === siblings.lastElementChild,
     );
+    const locator = { selector: '#siblings > p', text: 'Same text' };
+    const ambiguousSelector = !!findTarget(locator);
     siblings.firstElementChild?.remove();
-    positional.push(
-      !!findTarget({
-        selector: '#siblings > p:only-of-type',
-        text: 'Same text',
-      }),
-    );
+    const singleSelector = !!findTarget(locator);
+    siblings.innerHTML =
+      '<p>Same text</p><p>Same text</p><p>Different text</p>';
+    const multiPosition = {
+      ...locator,
+      selector: locator.selector + ':nth-child(odd)',
+    };
+    const revisionDisambiguates = [
+      findTarget(multiPosition) === undefined,
+      findTarget(multiPosition, true) === siblings.firstElementChild,
+    ];
     return {
       anchor,
       original,
       shifted,
+      shiftedEndpoint: [
+        shiftedEndpoint?.startOffset,
+        shiftedEndpoint?.toString(),
+      ],
       fallback,
+      previewOffset,
+      sourceOffset,
+      shiftedCopies,
+      afterPreview,
+      mergedCopies,
+      ambiguousDeletion,
       missing: anchorOffsets('Wrong context quoted text here', anchor) ?? null,
       ambiguous:
         anchorOffsets('quote twice: quote', { quote: 'quote' }) ?? null,
+      ambiguousContext:
+        anchorOffsets('a quote. a quote.', {
+          start: 2,
+          end: 7,
+          quote: 'quote',
+          prefix: 'a ',
+          suffix: '.',
+        }) ?? null,
       context: anchorOffsets('a quote. b quote!', {
         quote: 'quote',
         prefix: 'b ',
         suffix: '!',
       }),
-      wrongId: !!findTarget({
-        id: 'missing',
-        selector: '#anchor',
-        text: paragraph.textContent!,
-      }),
-      positional,
-      legacy: resolveTextNode(paragraph, {
-        textNode: 3,
-        anchor: { quote: ' text after.' },
-      })?.node.data,
+      selectorFallback:
+        findTarget({
+          id: 'missing',
+          selector: '#anchor',
+          text: paragraph.textContent!,
+        }) === paragraph,
+      ambiguousSelector,
+      singleSelector,
+      equalTexts,
+      sameRevision,
+      moved,
+      revisionDisambiguates,
+      legacy: resolveTargetText(
+        paragraph,
+        {
+          textNode: 3,
+          anchor: { quote: ' text after.' },
+        },
+        new Map(),
+      )?.text?.node.data,
     };
   }, fixtureUrl);
   expect(anchors).toEqual({
@@ -448,12 +534,25 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     },
     original: 'quoted text',
     shifted: 'quoted text',
+    shiftedEndpoint: [2, 'quoted text'],
     fallback: { start: 14, end: 25 },
+    previewOffset: null,
+    sourceOffset: 2,
+    shiftedCopies: [9, 16],
+    afterPreview: [null, 2],
+    mergedCopies: null,
+    ambiguousDeletion: null,
     missing: null,
     ambiguous: null,
+    ambiguousContext: null,
     context: { start: 11, end: 16 },
-    wrongId: false,
-    positional: [false, false, false, false],
+    selectorFallback: true,
+    ambiguousSelector: false,
+    singleSelector: true,
+    equalTexts: [true, true, false, true],
+    sameRevision: true,
+    moved: [true, true, true, true],
+    revisionDisambiguates: [true, true],
     legacy: ' text after.',
   });
 });

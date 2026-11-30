@@ -5,7 +5,6 @@ import {
   apply,
   createSession,
   deliveryView,
-  draftSelection,
   expireIdle,
   migrateSession,
   ownerView,
@@ -376,7 +375,7 @@ test('advance only the change whose value changed and deliver changes in that or
   assert.equal(Object.hasOwn(delivery, 'changeOrder'), false);
 });
 
-test('default missing targets off only on their own page and honor explicit checks across revisions', () => {
+test('mark only known misses from the current compact lookup', () => {
   let session = save(start(), 'missing', {
     ...edit,
     targets: [target, { selector: 'h2' }, { selector: 'h3' }],
@@ -392,53 +391,21 @@ test('default missing targets off only on their own page and honor explicit chec
     review: edit,
   } as const;
   session = save(update(save(session, 'off-page', remote), keyed), 'general');
-  const [missing, offPage, resolved, general] = ownerView(session).pending;
+  const [missing, , resolved] = ownerView(session).pending;
+  const entry = {
+    draftVersion: 1,
+    revision: context.revision,
+    unresolved: [0],
+  };
   const resolution: PageResolution = {
     page: context.page,
     revision: 'r6',
     reviews: {
-      missing: {
-        revision: context.revision,
-        targets: [
-          { target: { ...target }, found: true },
-          { target: { selector: 'h2' }, found: false },
-        ],
-      },
-      'off-page': { revision: 'old', targets: [{ target, found: false }] },
-      resolved: {
-        revision: context.revision,
-        targets: [{ target, found: true }],
-      },
+      missing: { ...entry, unresolved: [1], partial: true },
+      'off-page': { ...entry, revision: 'old' },
+      resolved: entry,
     },
   };
-  assert.deepEqual(draftSelection(missing, resolution), {
-    checked: false,
-    missing: true,
-  });
-  assert.deepEqual(draftSelection(missing, resolution, true), {
-    checked: true,
-    missing: true,
-  });
-  assert.deepEqual(draftSelection(offPage, resolution), {
-    checked: true,
-    missing: false,
-  });
-  assert.deepEqual(draftSelection(offPage, resolution, false), {
-    checked: false,
-    missing: false,
-  });
-  assert.deepEqual(draftSelection(resolved, resolution), {
-    checked: true,
-    missing: false,
-  });
-  assert.deepEqual(draftSelection(general, resolution), {
-    checked: true,
-    missing: false,
-  });
-  assert.deepEqual(draftSelection(resolved, { ...resolution, reviews: {} }), {
-    checked: false,
-    missing: true,
-  });
   const newTarget = { selector: 'h2' };
   const newContext = { ...context, revision: 'r5' };
   session = update(session, {
@@ -449,24 +416,17 @@ test('default missing targets off only on their own page and honor explicit chec
   const replacement = ownerView(session).pending[2];
   assert.equal(replacement.id, resolved.id);
   const current = {
+    ...entry,
+    draftVersion: replacement.draftVersion,
     revision: newContext.revision,
-    targets: [{ target: newTarget, found: true }],
   };
   for (const stale of [
-    resolution.reviews.resolved,
-    {
-      revision: context.revision,
-      targets: [{ target: newTarget, found: false }],
-    },
-    { ...current, targets: [{ target, found: false }] },
+    { ...current, draftVersion: resolved.draftVersion },
+    { ...current, revision: context.revision },
+    // Even the in-bounds index is unknown when the lookup no longer fits.
+    { ...current, unresolved: [0, 1] },
+    { ...current, unresolved: [-1, 0] },
   ]) {
-    assert.deepEqual(
-      draftSelection(replacement, {
-        ...resolution,
-        reviews: { resolved: stale },
-      }),
-      { checked: false, missing: true },
-    );
     const sent = update(session, {
       type: 'send',
       id: 'stale-draft-lookup',
@@ -476,15 +436,6 @@ test('default missing targets off only on their own page and honor explicit chec
     });
     assert.deepEqual(ownerView(sent).sent[0].targets, [newTarget]);
   }
-  assert.deepEqual(
-    draftSelection(replacement, {
-      ...resolution,
-      reviews: { resolved: current },
-    }),
-    { checked: true, missing: false },
-  );
-  const choice = draftSelection(replacement, resolution, true);
-  assert.deepEqual(choice, { checked: true, missing: true });
 
   const staleSend = update(session, {
     type: 'send',
@@ -890,7 +841,8 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
     assert.equal(session.id, id);
     assert.equal(session.version, 0);
     assert.equal(session.sessionKey, 'legacy-secret');
-    assert.equal(session.pagePath, pagePath);
+    assert.equal(Object.hasOwn(session, 'pagePath'), false);
+    assert.equal(Object.hasOwn(session.source, 'root'), false);
     assert.equal(
       session.lastWriteAt,
       format === 4 ? externalTime : Date.parse(createdAt),
@@ -932,10 +884,6 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
     const comment = owner.pending[2];
     assert.deepEqual(comment.context, detailsContext);
     assert.deepEqual(comment.targets, []);
-    assert.deepEqual(
-      draftSelection(comment, { ...detailsContext, reviews: {} }),
-      { checked: true, missing: false },
-    );
     if (format === 4) {
       assert.deepEqual(owner.pending[1].marker, marker);
       assert.equal(owner.pending[1].local, undefined);
@@ -1024,7 +972,12 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
     } as const;
     refusal(
       session,
-      { ...editDraft, patch: { targets: [customTarget] } },
+      {
+        ...editDraft,
+        patch: {
+          targets: [{ selector: customTarget.selector, anchor: { quote: '' } }],
+        },
+      },
       'INVALID_INPUT',
     );
     session = update(session, { ...editDraft, patch: { summary } });
@@ -1114,10 +1067,9 @@ test('apply is deterministic, preserves its inputs, and refuses writes outside r
     refusal(session, operation, 'FORBIDDEN');
 });
 
-test('refuse invalid envelopes and enforce draft and feedback counts', () => {
+test('enforce draft meaning, field lengths, and draft and feedback counts', () => {
   for (const review of [
     { ...comment, tool: 'Not a Tool' },
-    { ...comment, extra: 'outside the envelope' },
     {
       ...comment,
       summary: { ...comment.summary, comment: 'x'.repeat(LIMITS.comment + 1) },

@@ -1,8 +1,4 @@
-import {
-  draftSelection,
-  type PageResolution,
-  type SavedReview,
-} from '@/session';
+import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
 import { canWrite, type OwnerState } from '../core/session';
@@ -15,6 +11,10 @@ interface DraftRow {
   readonly summary: HTMLSpanElement;
   readonly missing: HTMLElement;
   readonly remove: HTMLButtonElement;
+  draftVersion?: number;
+  label: string;
+  checked: boolean;
+  choice?: boolean;
 }
 
 export interface ComposerActions {
@@ -37,48 +37,55 @@ interface Composer {
   readonly save: HTMLButtonElement;
   readonly send: HTMLButtonElement;
   readonly rows: Map<string, DraftRow>;
-  readonly choices: Map<string, boolean>;
   readonly on: ControlEvents;
   readonly remove: (id: string) => void;
   sessionId?: string;
   dirty: boolean;
+  writable?: boolean;
 }
 
 const selectionKey = (id: string) => 'humagent.draft-selection.' + id;
 
-function loadChoices(view: Composer, sessionId: string) {
-  if (view.sessionId === sessionId) return;
-  view.sessionId = sessionId;
-  view.choices.clear();
+function loadChoices(sessionId: string) {
+  const choices = new Map<string, boolean>();
   try {
     const stored = JSON.parse(
       sessionStorage.getItem(selectionKey(sessionId)) ?? '{}',
     ) as Record<string, unknown>;
     for (const [id, value] of Object.entries(stored))
-      if (typeof value === 'boolean') view.choices.set(id, value);
+      if (typeof value === 'boolean') choices.set(id, value);
   } catch {
     // The current document still keeps choices if storage is unavailable.
   }
+  return choices;
 }
 
-function saveChoices({ sessionId, choices }: Composer) {
+function saveChoices({ sessionId, rows }: Composer) {
   if (!sessionId) return;
+  const entries = [...rows].flatMap(([id, row]) =>
+    row.choice === undefined ? [] : [[id, row.choice] as const],
+  );
   try {
     const key = selectionKey(sessionId);
-    if (choices.size)
-      sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(choices)));
+    if (entries.length)
+      sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
     else sessionStorage.removeItem(key);
   } catch {
     // Keep in-memory choices.
   }
 }
 
-function checkedIds({ rows }: Composer) {
-  return [...rows].filter(([, row]) => row.check.checked).map(([id]) => id);
+export function isDraftSelected(missing: boolean, choice?: boolean) {
+  return choice ?? !missing;
+}
+
+function hasSelectedDraft({ rows }: Composer) {
+  for (const row of rows.values()) if (row.checked) return true;
+  return false;
 }
 
 function createRow(view: Composer, id: string): DraftRow {
-  const element = createElement('li', { dataset: { draftId: id } });
+  const element = createElement('li');
   const check = createElement('input', { type: 'checkbox' });
   const summary = createElement('span', { className: 'draft-summary' });
   const label = createElement('label', { className: 'draft-choice' });
@@ -89,45 +96,67 @@ function createRow(view: Composer, id: string): DraftRow {
   });
   missing.id = 'missing-' + id;
   const remove = button('Remove');
+  remove.disabled = !view.writable;
   element.append(label, remove, missing);
+  const row: DraftRow = {
+    element,
+    check,
+    summary,
+    missing,
+    remove,
+    label: '',
+    checked: false,
+  };
   view.on('click', check, () => {
-    view.choices.set(id, check.checked);
+    row.choice = row.checked = check.checked;
     saveChoices(view);
     syncActions(view);
   });
   view.on('click', remove, () => view.remove(id));
-  return { element, check, summary, missing, remove };
+  return row;
 }
 
 function showDrafts(
   view: Composer,
   drafts: readonly SavedReview[],
-  resolution: PageResolution,
+  missing: ReadonlySet<string>,
+  sessionId?: string,
 ) {
-  const { rows, choices, list } = view;
+  const { rows, list } = view;
+  const restored =
+    sessionId && sessionId !== view.sessionId
+      ? loadChoices(sessionId)
+      : undefined;
+  if (sessionId) view.sessionId = sessionId;
   const ids = new Set(drafts.map(({ id }) => id));
-  const previousCount = choices.size;
-  for (const id of choices.keys()) if (!ids.has(id)) choices.delete(id);
-  if (previousCount !== choices.size) saveChoices(view);
+  let pruneChoices =
+    !!restored && [...restored.keys()].some((id) => !ids.has(id));
   for (const [id, row] of rows) {
     if (ids.has(id)) continue;
     row.element.remove();
     rows.delete(id);
+    pruneChoices ||= row.choice !== undefined;
   }
   for (const [index, draft] of drafts.entries()) {
-    const { id } = draft;
+    const { id, draftVersion } = draft;
     const row = rows.get(id) ?? createRow(view, id);
     rows.set(id, row);
     if (list.children[index] !== row.element)
       list.insertBefore(row.element, list.children[index] ?? null);
-    const choice = draftSelection(draft, resolution, choices.get(id));
-    row.check.checked = choice.checked;
-    if (choice.missing)
-      row.check.setAttribute('aria-describedby', row.missing.id);
+    if (restored) row.choice = restored.get(id);
+    if (row.draftVersion !== draftVersion) {
+      row.draftVersion = draftVersion;
+      row.label = summaryText(draft.summary);
+      setText(row.summary, row.label);
+    }
+    const unavailable = missing.has(id);
+    row.checked = isDraftSelected(unavailable, row.choice);
+    row.check.checked = row.checked;
+    if (unavailable) row.check.setAttribute('aria-describedby', row.missing.id);
     else row.check.removeAttribute('aria-describedby');
-    row.missing.hidden = !choice.missing;
-    setText(row.summary, summaryText(draft.summary));
+    row.missing.hidden = !unavailable;
   }
+  if (pruneChoices) saveChoices(view);
 }
 
 function syncActions(view: Composer) {
@@ -135,10 +164,13 @@ function syncActions(view: Composer) {
   const writable = canWrite(session);
   save.disabled = !writable || !dirty;
   send.disabled =
-    !writable || (!checkedIds(view).length && !instruction.value.trim());
+    !writable || (!hasSelectedDraft(view) && !instruction.value.trim());
   instruction.disabled =
     session.connection() === 'stopped' || !!session.snapshot()?.session.ended;
-  for (const { remove } of rows.values()) remove.disabled = !writable;
+  if (view.writable !== writable) {
+    view.writable = writable;
+    for (const { remove } of rows.values()) remove.disabled = !writable;
+  }
 }
 
 function instructionInput(view: Composer) {
@@ -212,14 +244,13 @@ export function createComposer(
     save,
     send,
     rows: new Map(),
-    choices: new Map(),
     remove: actions.remove,
     dirty: false,
   };
   on('click', save, () => actions.setInstruction(instruction.value));
   on('click', send, () => {
     const choices = new Map(
-      Array.from(view.rows.keys(), (id) => [id, view.choices.get(id)]),
+      Array.from(view.rows, ([id, row]) => [id, row.choice]),
     );
     actions.send(choices, view.dirty ? instruction.value : undefined);
   });
@@ -230,7 +261,7 @@ export function createComposer(
 
 export function updateComposer(
   view: Composer,
-  resolution: PageResolution,
+  missing: ReadonlySet<string>,
   panelOpen: boolean,
 ) {
   const { session, connection, list, empty, instruction, error } = view;
@@ -247,8 +278,7 @@ export function updateComposer(
   );
   const snapshot = session.snapshot()?.session;
   const drafts = snapshot?.pending ?? [];
-  if (snapshot) loadChoices(view, snapshot.id);
-  showDrafts(view, drafts, resolution);
+  showDrafts(view, drafts, missing, snapshot?.id);
   list.hidden = drafts.length === 0;
   empty.hidden = drafts.length > 0;
   const saved = snapshot?.instruction ?? '';

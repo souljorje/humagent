@@ -1,25 +1,23 @@
 /** Capture and find a locator on the source page. */
 import type { Plugin } from '@/plugin-api';
-import type { Target } from '@/session';
+import type { Target, TargetInput } from '@/session';
 import { clickPoint } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
 import {
   anchorFromRange,
-  anchorOffsets,
   captureAnchor,
-  restoreRange,
+  resolveAnchor,
+  restoreSelection,
   snapshotRange,
   textRuns,
 } from './anchors';
 
 const UI_HOST = '[data-humagent-ui]';
-const POSITIONAL =
-  /(?<!\\):(?:nth-(?:last-)?|first-|last-|only-)(?:child|of-type)\b/i;
-const GENERATED_POSITION = /(?<!\\):nth-of-type\(\d+\)/g;
+const SELECTOR_TOKEN =
+  /\\[\s\S]|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\/\*[\s\S]*?\*\/|(:nth-(?:last-)?(?:child|of-type)\()|(:(?:first|last|only)-(?:child|of-type)(?![\w-]))|[[\]()]/gi;
 const EDITOR_BLOCK =
   '[contenteditable]:not([contenteditable="false"]),input,textarea,select,option';
-const bindings = new Map<string, WeakRef<Element>>();
 
 export function isTarget(
   value: EventTarget | null | undefined,
@@ -42,14 +40,18 @@ function selector(element: Element) {
       parts.unshift(tag + '#' + CSS.escape(node.id));
       break;
     }
-    const siblings = [...(node.parentElement?.children ?? [])].filter(
-      (sibling) => sibling.localName === localName,
-    );
-    parts.unshift(
-      siblings.length > 1
-        ? tag + ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')'
-        : tag,
-    );
+    let position = 1;
+    for (
+      let sibling = node.previousElementSibling;
+      sibling;
+      sibling = sibling.previousElementSibling
+    )
+      if (
+        sibling.localName === localName &&
+        sibling.namespaceURI === node.namespaceURI
+      )
+        position++;
+    parts.unshift(tag + ':nth-of-type(' + position + ')');
   }
   return parts.join(' > ');
 }
@@ -61,141 +63,119 @@ function matches(selector: string) {
   try {
     return [...document.querySelectorAll(selector)].filter(isTarget);
   } catch {
-    return [];
+    return undefined;
   }
 }
 
-function textMatches(
-  selector: string,
-  text: string | undefined,
-  read: ReadText,
-) {
-  return matches(selector.replace(GENERATED_POSITION, '')).filter(
-    (element) => normalizeText(read(element)) === text,
-  );
-}
+function withoutPositions(selector: string) {
+  let depth = 0;
+  let attribute = false;
+  let stripping = false;
+  let keepFrom = 0;
+  let path = '';
+  for (const match of selector.matchAll(SELECTOR_TOKEN)) {
+    const [token, nth, position] = match;
+    if (token === '[') attribute = true;
+    else if (token === ']') attribute = false;
+    if (attribute) continue;
 
-function captureLocator(
-  element: Element,
-  path: string,
-  text: string,
-  read: ReadText,
-) {
-  const elementKey = crypto.randomUUID();
-  bindings.set(elementKey, new WeakRef(element));
-  return { elementKey, uniqueText: textMatches(path, text, read).length === 1 };
+    if (!depth && (nth || position)) {
+      path += selector.slice(keepFrom, match.index);
+      if (nth) stripping = true;
+      else keepFrom = match.index + token.length;
+    }
+    if (nth || token === '(') depth++;
+    else if (token === ')' && --depth === 0 && stripping) {
+      keepFrom = match.index + 1;
+      stripping = false;
+    }
+  }
+  return path + selector.slice(keepFrom);
 }
 
 type ReadText = (element: Element) => string;
 const domText: ReadText = (element) => element.textContent ?? '';
 
-function selectTarget(
-  target: Target,
-  bound: Element | undefined,
-  read: ReadText,
+export function findTarget(
+  { id, selector, text }: Target,
+  equalRevision = false,
+  read: ReadText = domText,
 ) {
-  const { id, selector, text, uniqueText } = target;
+  const matchesText = (element: Element) =>
+    text === undefined || normalizeText(read(element)) === text;
   if (id) {
     const escaped = CSS.escape(id);
     const ids = matches(
       '#' + escaped + ',[data-humagent-id="' + escaped + '"]',
     );
-    return ids.length === 1 ? ids[0] : undefined;
+    if (ids?.length === 1 && matchesText(ids[0]!)) return ids[0];
   }
   if (!selector) return;
+
   const exact = matches(selector);
-  if (!POSITIONAL.test(selector)) {
-    const candidates =
-      exact.length > 1 && text
-        ? exact.filter((element) => normalizeText(read(element)) === text)
-        : exact;
-    return candidates.length === 1 ? candidates[0] : undefined;
+  if (!exact) return;
+  if (exact.length === 1 && matchesText(exact[0]!)) return exact[0];
+  const unpositioned = withoutPositions(selector);
+  if (unpositioned === selector || text === undefined) return;
+
+  const candidates = matches(unpositioned)?.filter(matchesText);
+  if (candidates?.length === 1) return candidates[0];
+  if (equalRevision && candidates) {
+    const positional = candidates.filter((element) => exact.includes(element));
+    if (positional.length === 1) return positional[0];
   }
-  if (bound && exact.length === 1 && exact[0] === bound) return bound;
-  if (!text || POSITIONAL.test(selector.replace(GENERATED_POSITION, '')))
-    return;
-  const candidates = textMatches(selector, text, read);
-  if (candidates.length !== 1) return;
-  if (uniqueText === true) return candidates[0];
-  // Legacy edits also require the saved child index and exact original run.
-  const legacy =
-    uniqueText === undefined &&
-    target.elementKey === undefined &&
-    typeof target.textNode === 'number' &&
-    target.anchor?.start === undefined &&
-    !!target.anchor?.quote;
-  if (legacy && exact.length === 1 && exact[0] === candidates[0])
-    return exact[0];
 }
 
-export function findTarget(target: Target, read: ReadText = domText) {
-  const { text, elementKey } = target;
-  const key = typeof elementKey === 'string' ? elementKey : undefined;
-  const binding = key ? bindings.get(key) : undefined;
-  const element = selectTarget(target, binding?.deref(), read);
-  if (
-    !element ||
-    (binding && binding.deref() !== element) ||
-    (text !== undefined && text !== normalizeText(read(element)))
-  )
-    return;
-  if (key && !binding) bindings.set(key, new WeakRef(element));
-  return element;
-}
-
-export function resolveTextNode(
+export function resolveTargetText(
   element: Element,
   target: Target,
-  editors?: ReadonlyMap<Node, Text>,
+  editors: ReadonlyMap<Node, Text>,
 ) {
   const direct = Array.from(
     element.childNodes,
-    (node) => editors?.get(node) ?? node,
+    (node) => editors.get(node) ?? node,
   );
   const index = target.textNode;
-  if (typeof index === 'number' && !Number.isSafeInteger(index)) return;
   const anchor = target.anchor;
-  // Legacy edits record the direct child index and its original text.
+  // Legacy edits identify a direct child by index and exact original text.
   if (typeof index === 'number' && anchor?.start === undefined) {
     const node = direct[index];
     if (node instanceof Text && (!anchor?.quote || node.data === anchor.quote))
-      return { node, index };
+      return { text: { node, index } };
     return;
   }
 
   if (anchor?.quote) {
-    const runs = textRuns(element, editors);
-    const offsets = anchorOffsets(
-      runs.map((node) => node.data).join(''),
-      anchor,
-    );
-    if (!offsets) return;
-    let start = offsets.start;
-    let end = offsets.end;
-    for (const node of runs) {
-      if (start === 0 && end === node.length) {
-        const index = direct.indexOf(node);
-        if (index >= 0) return { node, index };
-      }
-      start -= node.length;
-      end -= node.length;
+    const range = resolveAnchor(textRuns(element, editors), anchor);
+    if (!range) return;
+    const { node, offset } = range.start;
+    if (
+      offset === 0 &&
+      range.end.node === node &&
+      range.end.offset === node.length
+    ) {
+      const index = direct.indexOf(node);
+      if (index >= 0) return { text: { node, index }, range };
     }
-    return;
+    return { range };
   }
 
   const candidates = direct.filter(
     (node): node is Text => node instanceof Text && !!node.data.trim(),
   );
-  if (candidates.length === 1 && candidates[0])
-    return { node: candidates[0], index: direct.indexOf(candidates[0]) };
+  const node = candidates.length === 1 ? candidates[0] : undefined;
+  if (anchor && !node) return;
+  return { text: node && { node, index: direct.indexOf(node) } };
 }
 
-export interface Selection {
+export type Selection = {
   readonly element: Element;
-  readonly target: Target;
   readonly anchor: MarkerPosition;
   readonly textNode?: Text;
-}
+} & (
+  | { readonly captured: true; readonly target: TargetInput }
+  | { readonly captured?: false; readonly target: Target }
+);
 
 function capture(
   event: MouseEvent,
@@ -203,15 +183,9 @@ function capture(
   editors: ReadonlyMap<Node, Text>,
   textNode?: Text,
   range?: Range,
-): Selection {
+): Selection | undefined {
   const runs = textRuns(element, editors);
   const raw = runs.map((node) => node.data).join('');
-  const read = (candidate: Element) =>
-    candidate === element
-      ? raw
-      : textRuns(candidate, editors)
-          .map((node) => node.data)
-          .join('');
   const text = normalizeText(raw);
   const id = element.id || element.getAttribute('data-humagent-id');
   const path = selector(element);
@@ -220,15 +194,18 @@ function capture(
     x: left + width / 2,
     y: top + height / 2,
   };
-  const start = textNode
-    ? runs
-        .slice(0, runs.indexOf(textNode))
-        .reduce((sum, node) => sum + node.length, 0)
-    : 0;
+  const index = textNode ? runs.indexOf(textNode) : -1;
+  if (textNode && index < 0) return;
+  const start =
+    index < 0
+      ? 0
+      : runs.slice(0, index).reduce((sum, node) => sum + node.length, 0);
   const anchor = textNode
     ? captureAnchor(raw, start, start + textNode.length)
     : range && anchorFromRange(element, range, raw);
+  if (range && !anchor) return;
   return {
+    captured: true,
     element,
     textNode,
     anchor: { x: point.x, y: top + height },
@@ -236,11 +213,7 @@ function capture(
       ...(id ? { id } : {}),
       selector: path,
       text,
-      ...captureLocator(element, path, text, read),
       ...(anchor ? { anchor } : {}),
-      ...(textNode
-        ? { textNode: [...element.childNodes].indexOf(textNode) }
-        : {}),
       point: { x: Math.round(point.x - left), y: Math.round(point.y - top) },
     },
   };
@@ -273,6 +246,24 @@ function caretText(event: MouseEvent, element: Element) {
     return node;
 }
 
+function selectsTarget(range: Range, element: Element) {
+  if (range.collapsed || !range.intersectsNode(element)) return false;
+  const overlap = document.createRange();
+  overlap.selectNodeContents(element);
+  if (range.compareBoundaryPoints(Range.START_TO_START, overlap) > 0)
+    overlap.setStart(range.startContainer, range.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, overlap) < 0)
+    overlap.setEnd(range.endContainer, range.endOffset);
+  if (overlap.toString()) return true;
+  // A selection can cover a replaced element such as an image without text.
+  overlap.selectNode(element);
+  return (
+    range.compareBoundaryPoints(Range.START_TO_START, overlap) <= 0 &&
+    range.compareBoundaryPoints(Range.END_TO_END, overlap) >= 0 &&
+    !!range.toString()
+  );
+}
+
 export function pickTarget(
   event: MouseEvent,
   plugin: Plugin,
@@ -283,9 +274,6 @@ export function pickTarget(
   const element = event.target;
   const selection = document.getSelection();
   const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
-  const container = range?.commonAncestorContainer;
-  const common =
-    container instanceof Element ? container : container?.parentElement;
   const direct = [...element.childNodes].filter(editableText);
   const node =
     plugin.trigger === 'dblclick'
@@ -293,22 +281,22 @@ export function pickTarget(
         (direct.length === 1 ? direct[0] : undefined))
       : undefined;
   if (plugin.onPick?.({ element, textNode: node }) === false) return;
-  const rangeTarget =
-    range && !range.collapsed && isTarget(common) && common.contains(element)
-      ? common
-      : element;
-  const bounds = range && !range.collapsed ? snapshotRange(range) : undefined;
+  const bounds =
+    !node && range && selectsTarget(range, element)
+      ? snapshotRange(range)
+      : undefined;
   const target = withSource(() => {
     if (node)
       return editableText(node)
         ? capture(event, node.parentElement!, editors, node)
         : undefined;
-    const sourceRange = bounds && restoreRange(rangeTarget, bounds);
-    return capture(event, rangeTarget, editors, undefined, sourceRange);
+    if (!isTarget(element)) return;
+    const sourceRange = bounds && restoreSelection(element, bounds);
+    if (bounds && !sourceRange) return;
+    return capture(event, element, editors, undefined, sourceRange);
   });
-  if (!target) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   selection?.removeAllRanges();
-  return target;
+  return target ?? 'unavailable';
 }

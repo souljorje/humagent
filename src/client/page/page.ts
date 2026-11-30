@@ -1,16 +1,9 @@
 import type { ChangeContext, ChangeType, Plugin } from '@/plugin-api';
-import type { Input, OwnerBootstrap } from '@/protocol';
+import type { OwnerBootstrap } from '@/protocol';
 import type { Context, PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
-import {
-  anchorOffsets,
-  resolveAnchor,
-  restoreRange,
-  snapshotRange,
-  textRuns,
-  type RangeSnapshot,
-} from './anchors';
+import { restoreRange, textRuns } from './anchors';
 import { builtInChanges } from './changes';
 import css from './page.css?inline';
 import { applyPreviews, undoPreviews, type PreviewChange } from './previews';
@@ -18,11 +11,9 @@ import {
   findTarget,
   isTarget,
   pickTarget,
-  resolveTextNode,
+  resolveTargetText,
   type Selection,
 } from './targets';
-
-type PageLookup = NonNullable<Input<'send'>['resolution']>;
 
 // Bound each draft's contribution to Send independently of its target count.
 const LOOKUP_INDEX_LIMIT = 16;
@@ -30,12 +21,17 @@ const HIGHLIGHT = 'humagent-draft';
 
 interface LocatedTarget {
   readonly element: Element;
-  readonly text?: ReturnType<typeof resolveTextNode>;
-  readonly range?: RangeSnapshot;
+  readonly content: ReturnType<typeof resolveTargetText>;
+}
+
+interface ResolutionReport {
+  readonly missing: ReadonlySet<string>;
+  readonly resolution: PageResolution;
 }
 
 interface LocatedReview {
   readonly targets: readonly (LocatedTarget | undefined)[];
+  readonly textTargets: ReadonlySet<number>;
   /** Marker position in document coordinates before previews. */
   readonly sourcePoint?: MarkerPosition;
 }
@@ -45,7 +41,9 @@ interface PageState {
   readonly plugins: ReadonlyMap<string, Plugin>;
   readonly observer: MutationObserver;
   readonly editors: Map<Node, Text>;
-  reviews: readonly SavedReview[];
+  pending: readonly SavedReview[];
+  sent: readonly SavedReview[];
+  report: ResolutionReport;
   located: Map<string, LocatedReview>;
   undos: readonly (() => void)[];
   dirty: boolean;
@@ -113,7 +111,7 @@ function visiblePoint(
   { targets: [first], sourcePoint }: LocatedReview,
   offset?: MarkerPosition,
 ) {
-  const element = first?.element;
+  const element = first?.content && first.element;
   if (!element?.isConnected) return;
   const rect = element.getBoundingClientRect();
   const point =
@@ -153,16 +151,20 @@ function readText(editors: ReadonlyMap<Node, Text>, element: Element) {
 function locate(
   state: PageState,
   target: Target,
+  equalRevision: boolean,
   read: (element: Element) => string,
 ): LocatedTarget | undefined {
-  const element = findTarget(target, read);
+  const element = findTarget(target, equalRevision, read);
   if (!element) return;
-  const text = resolveTextNode(element, target, state.editors);
-  if (typeof target.textNode === 'number' && !text) return;
-  if (!target.anchor || text) return { element, text };
-  if (!anchorOffsets(read(element), target.anchor)) return;
-  const range = resolveAnchor(textRuns(element, state.editors), target.anchor);
-  return { element, range: range && snapshotRange(range) };
+  return {
+    element,
+    content: resolveTargetText(element, target, state.editors),
+  };
+}
+
+function draftContent(match: LocatedTarget | undefined, requiresText: boolean) {
+  const content = match?.content;
+  if (!requiresText || content?.text) return content;
 }
 
 function collectChanges(
@@ -179,8 +181,8 @@ function collectChanges(
     const context: ChangeContext = {
       element: match.element,
       target,
-      textNode: match.text?.node,
-      textNodeIndex: match.text?.index,
+      textNode: match.content?.text?.node,
+      textNodeIndex: match.content?.text?.index,
       value: change.value,
       oldValue: change.oldValue,
     };
@@ -189,11 +191,12 @@ function collectChanges(
 }
 
 function highlightRange(
-  { element, text, range: bounds }: LocatedTarget,
-  target: Target,
+  { element, content }: LocatedTarget,
+  textEdit: boolean,
 ) {
-  if (!target.anchor) return;
-  if (text?.node.isConnected) {
+  if (!content) return;
+  const { text, range: bounds } = content;
+  if (textEdit && text?.node.isConnected && element.contains(text.node)) {
     const range = document.createRange();
     range.selectNodeContents(text.node);
     return range;
@@ -211,8 +214,11 @@ function showHighlights(
     const match = located.get(review.id);
     if (!match) continue;
     for (const [index, target] of review.targets.entries()) {
+      if (!target.anchor) continue;
       const locatedTarget = match.targets[index];
-      const range = locatedTarget && highlightRange(locatedTarget, target);
+      const range =
+        locatedTarget &&
+        highlightRange(locatedTarget, match.textTargets.has(index));
       if (range) highlight.add(range);
     }
   }
@@ -220,22 +226,44 @@ function showHighlights(
 }
 
 function drawSource(state: PageState) {
+  const { page, revision } = state.bootstrap;
   const read = (element: Element) => readText(state.editors, element);
   const located: PageState['located'] = new Map();
+  const missing = new Set<string>();
+  const entries: [string, PageResolution['reviews'][string]][] = [];
   const previews: PreviewChange[] = [];
-  for (const review of state.reviews) {
-    if (review.context.page !== state.bootstrap.page) continue;
-    const targets = review.targets.map((target) => locate(state, target, read));
+  const reviews = [...state.pending, ...state.sent];
+  for (const [index, review] of reviews.entries()) {
+    if (review.context.page !== page) continue;
+    const equalRevision = review.context.revision === revision;
+    const textTargets = new Set(
+      review.changes.flatMap((change) =>
+        change.type === 'text' ? [change.target] : [],
+      ),
+    );
+    const targets = review.targets.map((target) =>
+      locate(state, target, equalRevision, read),
+    );
     const first = targets[0];
     const sourcePoint =
-      first && pointOnSource(first.element, markerOffset(review));
-    located.set(review.id, { targets, sourcePoint });
+      first?.content && pointOnSource(first.element, markerOffset(review));
+    const match = { targets, textTargets, sourcePoint };
+    located.set(review.id, match);
+    if (index < state.pending.length) {
+      const entry = lookupDraft(review, match);
+      if (entry.unresolved.length) missing.add(review.id);
+      entries.push([review.id, entry]);
+    }
     for (const preview of collectChanges(state, review, targets))
       previews.push(preview);
   }
   state.located = located;
+  state.report = {
+    missing,
+    resolution: { page, revision, reviews: Object.fromEntries(entries) },
+  };
   state.undos = applyPreviews(previews);
-  showHighlights(state.reviews, located);
+  showHighlights(reviews, located);
 }
 
 function withSource<T>(state: PageState, read: () => T) {
@@ -264,41 +292,43 @@ function sameReviews(
   );
 }
 
-function refresh(state: PageState, reviews: readonly SavedReview[]) {
+function refresh(
+  state: PageState,
+  pending: readonly SavedReview[],
+  sent: readonly SavedReview[],
+) {
   noteMutations(state, state.observer.takeRecords());
-  if (!state.dirty && sameReviews(state.reviews, reviews)) return;
-  state.reviews = reviews;
+  if (
+    !state.dirty &&
+    sameReviews(state.pending, pending) &&
+    sameReviews(state.sent, sent)
+  )
+    return;
+  state.pending = pending;
+  state.sent = sent;
   withSource(state, () => {});
 }
 
-function inspectPage(state: PageState, reviews: readonly SavedReview[]) {
-  refresh(state, reviews);
-  const { page, revision } = state.bootstrap;
+function inspectPage(
+  state: PageState,
+  pending: readonly SavedReview[],
+  sent: readonly SavedReview[],
+) {
+  refresh(state, pending, sent);
   const points = new Map<string, MarkerPosition>();
-  const results: [string, PageResolution['reviews'][string]][] = [];
-  for (const review of reviews) {
+  for (const review of [...pending, ...sent]) {
     const located = state.located.get(review.id);
     if (!located) continue;
     const point = visiblePoint(located, markerOffset(review));
     if (point) points.set(review.id, point);
-    const targets = review.targets.map((target, index) => ({
-      target,
-      found: !!located.targets[index],
-    }));
-    results.push([review.id, { revision: review.context.revision, targets }]);
   }
-  const resolution: PageResolution = {
-    page,
-    revision,
-    reviews: Object.fromEntries(results),
-  };
-  return { resolution, points };
+  return { points, missing: state.report.missing };
 }
 
 function lookupDraft(
   draft: SavedReview,
-  targets: readonly (LocatedTarget | undefined)[],
-): PageLookup['reviews'][string] {
+  { targets, textTargets }: LocatedReview,
+): PageResolution['reviews'][string] {
   const unresolved: number[] = [];
   const entry = {
     draftVersion: draft.draftVersion,
@@ -306,7 +336,7 @@ function lookupDraft(
     unresolved,
   };
   for (const [index, target] of targets.entries()) {
-    if (target) continue;
+    if (draftContent(target, textTargets.has(index))) continue;
     if (unresolved.length === LOOKUP_INDEX_LIMIT)
       return { ...entry, partial: true };
     unresolved.push(index);
@@ -314,47 +344,43 @@ function lookupDraft(
   return entry;
 }
 
-function lookupPage(
-  state: PageState,
-  drafts: readonly SavedReview[],
-  sent: readonly SavedReview[],
-): PageLookup {
-  refresh(state, [...drafts, ...sent]);
-  const { page, revision } = state.bootstrap;
-  const reviews = drafts.flatMap((draft) => {
-    const match = state.located.get(draft.id);
-    return match
-      ? [[draft.id, lookupDraft(draft, match.targets)] as const]
-      : [];
-  });
-  return { page, revision, reviews: Object.fromEntries(reviews) };
-}
-
 function savedSelection(
   state: PageState,
   draft: SavedReview,
 ): Selection | undefined {
   const [target] = draft.targets;
-  const match = state.located.get(draft.id)?.targets[0];
+  const located = state.located.get(draft.id);
+  if (!located) return;
+  const match = located.targets[0];
   if (!target || !match?.element.isConnected) return;
-  const { element, text } = match;
+  const content = draftContent(match, located.textTargets.has(0));
+  if (!content) return;
+  const { element } = match;
   const { left, top, width, height } = element.getBoundingClientRect();
   return {
     element,
     target,
-    textNode: text?.node,
+    textNode: content.text?.node,
     anchor: { x: left + width / 2, y: top + height },
   };
 }
 
-function matchesSelection(state: PageState, selection: Selection) {
+function matchesSelection(
+  state: PageState,
+  selection: Selection,
+  revision: string,
+) {
   return withSource(state, () => {
-    const match = locate(state, selection.target, (element) =>
-      readText(state.editors, element),
+    const match = locate(
+      state,
+      selection.target,
+      revision === state.bootstrap.revision,
+      (element) => readText(state.editors, element),
     );
     return (
       match?.element === selection.element &&
-      (!selection.textNode || match.text?.node === selection.textNode)
+      !!match.content &&
+      (!selection.textNode || match.content.text?.node === selection.textNode)
     );
   });
 }
@@ -381,6 +407,7 @@ function listenForTools(
   state: PageState,
   pluginFor: (event: MouseEvent) => Plugin | undefined,
   open: (plugin: Plugin, selection: Selection) => void,
+  refuse: () => void,
 ) {
   for (const type of ['click', 'dblclick'] as const)
     window.addEventListener(
@@ -391,7 +418,8 @@ function listenForTools(
         const selection = pickTarget(event, plugin, state.editors, (read) =>
           withSource(state, read),
         );
-        if (selection) open(plugin, selection);
+        if (selection === 'unavailable') refuse();
+        else if (selection) open(plugin, selection);
       },
       true,
     );
@@ -419,7 +447,16 @@ export function createPage(
     plugins,
     observer,
     editors: new Map(),
-    reviews: [],
+    pending: [],
+    sent: [],
+    report: {
+      missing: new Set(),
+      resolution: {
+        page: bootstrap.page,
+        revision: bootstrap.revision,
+        reviews: {},
+      },
+    },
     located: new Map(),
     undos: [],
     dirty: true,
@@ -437,20 +474,23 @@ export function createPage(
   window.addEventListener('resize', schedule);
   if (document.body) new ResizeObserver(schedule).observe(document.body);
   return {
-    inspect: (reviews: readonly SavedReview[]) => inspectPage(state, reviews),
+    inspect: (pending: readonly SavedReview[], sent: readonly SavedReview[]) =>
+      inspectPage(state, pending, sent),
     lookup(drafts: readonly SavedReview[], sent: readonly SavedReview[]) {
       schedule();
-      return lookupPage(state, drafts, sent);
+      refresh(state, drafts, sent);
+      return state.report;
     },
-    matchesSelection: (selection: Selection) =>
-      matchesSelection(state, selection),
+    matchesSelection: (selection: Selection, revision: string) =>
+      matchesSelection(state, selection, revision),
     selection: (draft: SavedReview) => savedSelection(state, draft),
     inline: (node: Text, editor: HTMLElement) =>
       mountInline(state, node, editor),
     listen: (
       pluginFor: Parameters<typeof listenForTools>[1],
       open: Parameters<typeof listenForTools>[2],
-    ) => listenForTools(state, pluginFor, open),
+      refuse: Parameters<typeof listenForTools>[3],
+    ) => listenForTools(state, pluginFor, open, refuse),
   };
 }
 

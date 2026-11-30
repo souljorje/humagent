@@ -17,8 +17,11 @@ import {
   type Page,
 } from './page/page';
 import type { Selection } from './page/targets';
+import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
 import css from './ui/styles.css?inline';
+
+const TEXT_UNAVAILABLE = 'Selected text is unavailable in the source.';
 
 function ownerKey() {
   try {
@@ -60,7 +63,12 @@ async function saveDraft(
   input: DraftInput,
   draft?: SavedReview,
 ) {
-  if (!page.matchesSelection(selection)) {
+  if (
+    !page.matchesSelection(
+      selection,
+      draft?.context.revision ?? bootstrap.revision,
+    )
+  ) {
     session.error.set(
       'Target unavailable. Cancel this edit and inspect the page.',
     );
@@ -85,6 +93,7 @@ async function saveDraft(
         ...(input.changes ? { changes: input.changes } : {}),
       },
     });
+  if (!selection.captured) return false;
   return session.saveDraft({
     review: {
       ...fields,
@@ -106,10 +115,9 @@ async function sendFeedback(
     return;
   const view = session.snapshot()?.session;
   if (!view) return;
-  const resolution = page.lookup(view.pending, view.sent);
+  const { resolution, missing } = page.lookup(view.pending, view.sent);
   const checked = view.pending.flatMap(({ id }) =>
-    choices.has(id) &&
-    (choices.get(id) ?? !resolution.reviews[id]?.unresolved.length)
+    choices.has(id) && isDraftSelected(missing.has(id), choices.get(id))
       ? [id]
       : [],
   );
@@ -141,6 +149,13 @@ export function start(
       void sendFeedback(session, page, choices, instruction),
     remove: (id) => void session.removeDraft(id),
   });
-  page.listen(overlay.pluginFor, overlay.open);
+  page.listen(
+    overlay.pluginFor,
+    (plugin, selection) => {
+      if (session.error() === TEXT_UNAVAILABLE) session.error.set('');
+      overlay.open(plugin, selection);
+    },
+    () => session.error.set(TEXT_UNAVAILABLE),
+  );
   for (const plugin of plugins.values()) plugin.onMount?.({ document });
 }

@@ -33,15 +33,13 @@ export function isAnchorOffset(value: unknown): value is number {
 }
 
 export function text(
-  value: unknown,
+  value: string,
   name: string,
   limit: number,
   allowEmpty = false,
 ): string {
   ensure(
-    typeof value === 'string' &&
-      (allowEmpty || value.trim().length > 0) &&
-      value.length <= limit,
+    (allowEmpty || value.trim().length > 0) && value.length <= limit,
     `${name} must be ${allowEmpty ? 0 : 1}–${limit} characters`,
   );
   return value;
