@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "lib": ["ESNext"],
+    "types": [],
+    "noUncheckedSideEffectImports": true
+  },
+  "include": ["src/session"]
+}

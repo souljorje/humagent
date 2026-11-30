@@ -58,7 +58,7 @@
     "lint": "oxlint src test vite.config.ts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "typecheck": "tsrs && tsrs -p tsconfig.test.json",
+    "typecheck": "tsrs && tsrs -p tsconfig.test.json && tsrs -p tsconfig.session.json",
     "test": "bun run check test:browser:built",
     "test:browser:built": "playwright test --config test/playwright.config.ts",
     "check": "turbo run format:check lint build typecheck test:fast --continue=$([ -n \"$CI\" ] && echo never || echo dependencies-successful)",
