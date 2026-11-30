@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { test, expect } from './fixtures.ts';
+import { test, expect } from './fixtures';
 
 test('a text edit, a comment, and form choices reach the agent as one feedback without changing source', async ({
   page,
@@ -423,19 +423,21 @@ test('a proxied app keeps its own behavior and accepts comments and SDK submissi
   try {
     const source = `http://127.0.0.1:${(app.address() as AddressInfo).port}/`;
     // The first tool blocks a button whose text the edit tool would accept.
-    await page.route('**/__humagent/plugins/index.js', (route) =>
-      route.fulfill({
+    await page.route('**/__humagent/assets/plugins-*.js', (route) => {
+      const builtins = `${route.request().url()}?builtins`;
+      return route.fulfill({
         contentType: 'text/javascript',
         body: `
-          import { plugins as builtins } from './index.js?builtins';
+          import { plugins as builtins } from '${builtins}';
+          export * from '${builtins}';
           const tool = {
             name: 'Block',
             hit: ({ el }) => el.id === 'blocked' ? 'blocked' : undefined,
           };
           export const plugins = new Map([['block', { page: () => ({ tool }) }], ...builtins]);
         `,
-      }),
-    );
+      });
+    });
     await humagent.open(source);
     const counter = humagent.frame.locator('#counter');
     await humagent.annotate();

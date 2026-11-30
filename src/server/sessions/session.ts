@@ -4,10 +4,10 @@ import type {
   SavedReview,
   SessionView,
   Source,
-} from '../../shared/feedback.js';
-import { ensure, object } from '../../shared/validate.js';
-import { isMarkerPosition } from '../../shared/marker.js';
-import { localUrl } from '../validate.js';
+} from '@/shared/feedback';
+import { ensure, object } from '@/shared/validate';
+import { isMarkerPosition } from '@/shared/marker';
+import { localUrl } from '@/server/validate';
 
 export const FORMAT = 5;
 
