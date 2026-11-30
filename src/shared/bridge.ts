@@ -5,8 +5,8 @@ import type {
   NewReview,
   SaveResult,
   Unsaved,
-} from './feedback.js';
-import type { Json } from './json.js';
+} from './feedback';
+import type { Json } from './json';
 
 /** The element of the page HTML that holds the bootstrap as JSON. */
 export const BOOTSTRAP_ID = '__humagent-bootstrap';

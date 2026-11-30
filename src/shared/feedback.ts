@@ -1,6 +1,6 @@
 /** Feedback contracts shared by the server, the workspace, the page SDK, and agents. */
-import type { Json } from './json.js';
-import type { MarkerPosition } from './marker.js';
+import type { Json } from './json';
+import type { MarkerPosition } from './marker';
 
 export const LIMITS = {
   bodyBytes: 256 * 1024,
