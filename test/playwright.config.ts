@@ -4,6 +4,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: fileURLToPath(new URL('./browser/', import.meta.url)),
+  testMatch: '**/*.playwright.ts',
   fullyParallel: true,
   workers: 2,
   forbidOnly: !!process.env.CI,

@@ -158,27 +158,23 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     revision: '1',
   });
   const page = { page: 'index.html', revision: '1' };
-  const target = {
-    id: 'headline',
-    selector: 'h1',
-    text: 'Headline',
-    anchor: { start: 0, end: 8, quote: 'Headline', prefix: '', suffix: '' },
-    point: { x: 4, y: 8 },
-    locator: { path: ['main', 0] },
-  };
+  const entry = { draftVersion: 1, revision: '1', unresolved: [0] } as const;
   const send = {
     revision: '1',
     resolution: {
       ...page,
-      reviews: {
-        'draft-1': {
-          revision: '1',
-          targets: [{ target, found: true }],
-        },
-      },
+      reviews: { 'draft-1': entry },
     },
   } as const satisfies Input<'send'>;
   assert.deepEqual(operations.send.input.parse(send), send);
+  const partial = {
+    ...send,
+    resolution: {
+      ...page,
+      reviews: { 'draft-1': { ...entry, partial: true } },
+    },
+  } as const satisfies Input<'send'>;
+  assert.deepEqual(operations.send.input.parse(partial), partial);
   for (const [field, invalidTarget] of Object.entries({
     id: { id: 42 },
     selector: { selector: 42 },
@@ -186,6 +182,8 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     anchor: { anchor: 'Headline' },
     'anchor.start': { anchor: { start: '0' } },
     'anchor.end': { anchor: { end: '8' } },
+    'anchor.negative': { anchor: { start: -1 } },
+    'anchor.fractional': { anchor: { end: 1.5 } },
     'anchor.quote': { anchor: { quote: 42 } },
     'anchor.prefix': { anchor: { prefix: 42 } },
     'anchor.suffix': { anchor: { suffix: 42 } },
@@ -195,19 +193,11 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     found: { found: true },
   })) {
     const invalid = {
-      ...send,
-      resolution: {
-        ...page,
-        reviews: {
-          'draft-1': {
-            revision: '1',
-            targets: [{ target: invalidTarget, found: true }],
-          },
-        },
-      },
+      ...draft,
+      review: { ...draft.review, targets: [invalidTarget] },
     };
     assert.equal(
-      operations.send.input.safeParse(invalid).success,
+      operations.saveDraft.input.safeParse(invalid).success,
       false,
       field,
     );
@@ -215,17 +205,23 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
   for (const resolution of [
     page,
     { ...page, reviews: [] },
-    { ...page, reviews: { 'draft-1': { revision: '1' } } },
-    { ...page, reviews: { 'draft-1': { revision: '1', targets: [null] } } },
-    {
+    { ...page, reviews: { '': entry } },
+    ...[
+      { revision: '1', unresolved: [] },
+      { draftVersion: 1, revision: '1' },
+      { ...entry, draftVersion: 0 },
+      { ...entry, draftVersion: 1.5 },
+      { ...entry, revision: '' },
+      { ...entry, partial: false },
+      { ...entry, unresolved: [-1] },
+      { ...entry, unresolved: [1.5] },
+      { ...entry, unresolved: [0, 0] },
+      { ...entry, unresolved: ['0'] },
+      { ...entry, targets: [{ target: { selector: 'h1' }, found: true }] },
+    ].map((invalid) => ({
       ...page,
-      reviews: {
-        'draft-1': {
-          revision: '1',
-          targets: [{ target: { selector: 'h1' }, found: 'yes' }],
-        },
-      },
-    },
+      reviews: { 'draft-1': invalid },
+    })),
   ]) {
     assert.equal(
       operations.send.input.safeParse({ revision: '1', resolution }).success,

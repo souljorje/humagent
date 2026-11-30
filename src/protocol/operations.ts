@@ -1,13 +1,13 @@
 /** The inputs, results, and allowed callers for each RPC operation. */
 import * as z from 'zod/mini';
-import type { Feedback, PageResolution, Role } from '@/session';
+import type { Feedback, Role } from '@/session';
 import type {
   AgentView,
   OwnerSnapshot,
   StatusResult,
   WaitEvent,
 } from './contracts';
-import { jsonValue, marker, reviewInput, target } from './schemas';
+import { jsonValue, marker, reviewInput } from './schemas';
 
 export interface CliArgument {
   readonly field: string;
@@ -37,18 +37,26 @@ const output = <T>() => undefined as T;
 const nonempty = () => z.string().check(z.minLength(1));
 const sessionId = () => z.string().check(z.regex(/^[\w-]+$/));
 
-const pageResolution: z.ZodMiniType<PageResolution, PageResolution> =
-  z.strictObject({
-    page: nonempty(),
-    revision: nonempty(),
-    reviews: z.record(
-      z.string(),
-      z.strictObject({
-        revision: nonempty(),
-        targets: z.array(z.strictObject({ target, found: z.boolean() })),
-      }),
-    ),
-  });
+const pageLookup = z.strictObject({
+  page: nonempty(),
+  revision: nonempty(),
+  reviews: z.record(
+    nonempty(),
+    z.strictObject({
+      draftVersion: z.int().check(z.gt(0)),
+      revision: nonempty(),
+      // Unlisted targets in a partial lookup have unknown results.
+      partial: z.optional(z.literal(true)),
+      unresolved: z.readonly(
+        z
+          .array(z.int().check(z.gte(0)))
+          .check(
+            z.refine((indexes) => new Set(indexes).size === indexes.length),
+          ),
+      ),
+    }),
+  ),
+});
 
 export const operations = {
   wait: {
@@ -159,7 +167,7 @@ export const operations = {
     description: 'Send the default selection and instruction to the agent.',
     input: z.strictObject({
       revision: nonempty(),
-      resolution: z.optional(pageResolution),
+      resolution: z.optional(pageLookup),
     }),
     roles: ['owner'],
     output: output<OwnerSnapshot & { readonly feedback: Feedback }>(),

@@ -17,6 +17,7 @@ import {
   type Write,
 } from '@/session/index';
 import { LIMITS } from '@/shared/limits';
+import { legacyFile } from './fixtures.ts';
 
 const source = {
   kind: 'file',
@@ -869,109 +870,19 @@ test('show active input and preview data to the owner and status to the agent', 
 });
 
 test('migrate format 5 and 4 with legacy edits, pending data, and receipt membership intact', () => {
-  const legacyTarget = {
-    id: 'title',
-    selector: 'h1',
-    text: 'Original',
-    textNode: 2,
-    url: context.page,
-    anchor: { quote: 'Original', prefix: 'A' },
-    coordinates: { x: 4, y: 8, space: 'element' },
-  };
-  const legacyEdit = {
-    kind: 'edit',
-    data: { before: 'Original', after: 'Replacement', extra: 'Unused' },
-    target: legacyTarget,
-    comment: 'Change wording',
-  };
-  const targetlessEdit = { kind: 'edit', data: legacyEdit.data };
-  const createdAt = '2026-11-30T10:00:00.000Z';
-  const marker = { x: 0, y: 13 };
-  const local = { caption: 'Private marker caption' };
-  const pendingId = 'a67f9a81-b1a9-4130-9ca9-a7839deb3f13';
-  const legacyData = { note: null, answers: [true, 2] };
-  const customTarget = { selector: 'p', anchor: { offset: 1 } };
-  const pagePath = '/details.html?preview=1';
-  const legacyComment = { kind: 'comment', comment: 'Comment on details' };
   for (const format of [5, 4] as const) {
     const id = format === 5 ? start().id : 'c26c5466e3f2';
-    const file = JSON.parse(
-      JSON.stringify({
-        format,
-        session: {
-          id,
-          title: 'Index',
-          source,
-          sessionKey: 'legacy-secret',
-          revision: 'r8',
-          pagePath,
-          ended: false,
-          createdAt,
-          pending: [
-            {
-              review: { ...legacyEdit, id: pendingId },
-              revision: 'r6',
-              key: 'edit-form',
-              ...(format === 5
-                ? { marker, local }
-                : { local: { marker, ...local } }),
-            },
-            {
-              review: {
-                id: 'legacy-form',
-                kind: 'unknown-tool',
-                data: legacyData,
-                target: customTarget,
-              },
-              revision: 'r7',
-              ...(format === 4 ? { local: { marker } } : {}),
-            },
-            {
-              review: { ...legacyComment, id: 'pending-comment' },
-              revision: 'r8',
-            },
-            {
-              review: { ...targetlessEdit, id: 'pending-targetless-edit' },
-              revision: 'r8',
-            },
-          ],
-          instruction: 'Saved instruction',
-          feedback: [
-            {
-              id: 'old-feedback',
-              status: 'completed',
-              deliveries: 1,
-              revision: 'r1',
-              reviews: [
-                {
-                  ...legacyEdit,
-                  id: 'cleared-review',
-                  comment: 'Already completed',
-                },
-              ],
-            },
-            {
-              id: 'sent-feedback',
-              status: 'delivered',
-              deliveries: 1,
-              revision: 'r8',
-              instruction: 'Outstanding instruction',
-              reviews: [
-                { ...legacyEdit, id: 'sent-edit' },
-                { ...legacyComment, id: 'sent-comment' },
-                { ...targetlessEdit, id: 'sent-targetless-edit' },
-              ],
-            },
-          ],
-          delivery: {
-            receipt: 'outstanding',
-            feedbackIds: ['sent-feedback'],
-            started: true,
-          },
-          completed: ['already-completed'],
-        },
-      }),
-    );
+    const {
+      file,
+      legacyTarget,
+      createdAt,
+      marker,
+      local,
+      pendingId,
+      legacyData,
+      customTarget,
+      pagePath,
+    } = legacyFile(format, source, id);
     const before = structuredClone(file);
     const externalTime = Date.parse(createdAt) + 400;
     let session = migrateSession(file, format === 4 ? externalTime : undefined);
@@ -1018,7 +929,13 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
       revision: 'r7',
     });
     const detailsContext = { page: '/site/details.html', revision: 'r8' };
-    assert.deepEqual(owner.pending[2].context, detailsContext);
+    const comment = owner.pending[2];
+    assert.deepEqual(comment.context, detailsContext);
+    assert.deepEqual(comment.targets, []);
+    assert.deepEqual(
+      draftSelection(comment, { ...detailsContext, reviews: {} }),
+      { checked: true, missing: false },
+    );
     if (format === 4) {
       assert.deepEqual(owner.pending[1].marker, marker);
       assert.equal(owner.pending[1].local, undefined);
@@ -1027,6 +944,7 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
     assert.ok(delivery);
     const sent = delivery.feedback[0].reviews[0];
     assert.deepEqual(delivery.feedback[0].reviews[1].context, detailsContext);
+    assert.deepEqual(delivery.feedback[0].reviews[1].targets, []);
     const app = migrateSession({
       ...file,
       session: {

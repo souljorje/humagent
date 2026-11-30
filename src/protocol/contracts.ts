@@ -6,6 +6,7 @@ export const RPC_PATH = `${RESERVED_PATH}/rpc`;
 export const RPC_ROUTE = `${RPC_PATH}/:operation`;
 export const OPEN_PATH = `${RESERVED_PATH}/open`;
 export const LIVE_PATH = `${RESERVED_PATH}/live`;
+export const LIVE_HEARTBEAT_MS = 5000;
 
 export const OWNER_KEY_STORAGE = 'humagent.sessionKey';
 export const OWNER_KEY_HEADER = 'x-humagent-session';

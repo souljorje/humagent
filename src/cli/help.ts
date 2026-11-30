@@ -1,32 +1,56 @@
+import type { CliOptions, Operation } from '@/protocol';
 import { version } from '@/server/version';
+import { commandFlags, local } from './commands';
 
-export const HELP = `Humagent ${version}
-Work with your agent through a page, prototype, or local application.
+type HelpFlag = { name: string; value?: string; description: string };
 
-Agent loop:
-  humagent ./page.html                   Open the page and wait for feedback
-  humagent http://localhost:3000         The same for a trusted local app
-  humagent ./page.html --done RECEIPT    Complete a receipt, then wait again
+function helpCommand(
+  name: string,
+  description: string,
+  flags: readonly HelpFlag[],
+  arg?: CliOptions['positional'],
+) {
+  const position = arg
+    ? arg.required
+      ? ` <${arg.field}>`
+      : ` [${arg.field}]`
+    : '';
+  return [
+    `  humagent ${name}${position}`,
+    `    ${description}`,
+    ...flags.map(
+      (flag) =>
+        `    --${flag.name}${flag.value ? ` <${flag.value}>` : ''}  ${flag.description}`,
+    ),
+  ].join('\n');
+}
 
-Other commands:
-  humagent demo                          Open the interactive plan guide
-  humagent status [session]              Show the server, sessions, or one session
-  humagent end <session>                 End a session
-  humagent stop                          Stop the server and retain saved data
+export function help(agent: ReadonlyMap<string, Operation>) {
+  const commands = [
+    ...Array.from(agent, ([name, op]) =>
+      helpCommand(
+        name,
+        op.description,
+        [...(op.cli?.flags ?? []), ...commandFlags(name)],
+        op.cli?.positional,
+      ),
+    ),
+    ...Object.entries(local).map(([name, op]) =>
+      helpCommand(name, op.description, [...op.flags, ...commandFlags(name)]),
+    ),
+  ];
+  return `Humagent ${version}
+Work with your agent through a local page.
 
-Options:
-  --no-wait                             Open the page or complete a receipt, then exit
-  --no-open                             Print the browser URL without opening it
-  --network                             Allow external resources in trusted HTML
-  --home <directory>                    Choose a private data directory
-  --json                                Print machine-readable output
-  -h, --help                            Show this help
-  -v, --version                         Show the installed version
+  humagent SOURCE is short for humagent wait SOURCE.
 
-Also:
-  humagent server [--port number]
+${commands.join('\n\n')}
 
-Run with Node.js 24+ or Bun 1.4.4+. Bun is not required for npm/npx use.
-Humagent does not run a model or change source files.
-Install the agent skill separately: npx skills add souljorje/humagent
-`;
+Options
+  --home <directory>  Choose a private data directory.
+  --json              Print machine-readable output.
+  -h, --help          Show this help.
+  -v, --version       Show the installed version.
+
+Run with Node.js 24+ or Bun 1.4.4+.`;
+}

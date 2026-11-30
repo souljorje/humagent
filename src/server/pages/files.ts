@@ -1,13 +1,11 @@
+/** Read-only serving of an HTML source and the assets beside it. */
 import fs from 'node:fs/promises';
-/** Read-only serving of an HTML file and the assets beside it. */
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-
-import { noStore } from '@/server/assets';
-import type { Source } from '@/shared/feedback';
-import { ensure, Failure } from '@/shared/validate';
-
-import { type Decorate, DOCUMENT_LIMIT } from './documents';
+import type { Session } from '@/session';
+import { ensure } from '@/shared/validate';
+import { noStore, type DocumentAssets } from '@/server/assets';
+import { digest, DOCUMENT_LIMIT, inject, sourcePolicy } from './documents';
+import { isHtml, sourceFileError, within } from './sources';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -28,88 +26,68 @@ const MIME: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.txt': 'text/plain',
 };
-async function canonicalPath(file: string) {
-  try {
-    return await fs.realpath(file);
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
-    throw new Failure(404, 'NOT_FOUND', 'File not found');
-  }
-}
-export async function safeFile(root: string, requestPath: string) {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(requestPath);
-  } catch {
-    throw new Failure(400, 'INVALID_PATH', 'Invalid URL encoding');
-  }
+
+export const sourcePath = (source: Session['source']) =>
+  '/' + encodeURIComponent(path.basename(source.value));
+
+async function safeFile(root: string, rawPath: string) {
+  const decoded = decodeURIComponent(rawPath);
+  const file = await fs
+    .realpath(path.resolve(root, `.${decoded}`))
+    .catch(sourceFileError);
   ensure(
-    !decoded.includes('\\') &&
-      !decoded.includes('\0') &&
-      !decoded.split('/').some((part) => part.startsWith('.')),
-    'Hidden files and traversal are not shared',
-    'FORBIDDEN',
-    403,
-  );
-  const canonical = await canonicalPath(path.resolve(root, `.${decoded}`));
-  const relative = path.relative(root, canonical);
-  ensure(
-    relative !== '' &&
-      !relative.startsWith('..') &&
-      !path.isAbsolute(relative) &&
-      !relative.split(path.sep).some((part) => part.startsWith('.')),
+    file !== root &&
+      within(root, file) &&
+      !path
+        .relative(root, file)
+        .split(path.sep)
+        .some((part) => part.startsWith('.')),
     'Path escapes the shared directory',
     'FORBIDDEN',
     403,
   );
-  ensure(
-    MIME[path.extname(canonical).toLowerCase()],
-    'This file type is not shared',
-    'FORBIDDEN',
-    403,
-  );
-  ensure((await fs.stat(canonical)).isFile(), 'Not a file', 'FORBIDDEN', 403);
-  return canonical;
+  return file;
 }
+
 export async function serveFile(
-  req: IncomingMessage,
-  res: ServerResponse,
-  source: Source,
-  parentOrigin: string,
-  decorate?: Decorate,
+  head: boolean,
+  destination: string | undefined,
+  rawPath: string,
+  source: Session['source'],
+  origin: string,
+  assets: DocumentAssets,
 ) {
-  ensure(
-    ['GET', 'HEAD'].includes(req.method ?? ''),
-    'File pages are read-only',
-    'READ_ONLY',
-    405,
+  const file = await safeFile(
+    path.dirname(source.value),
+    rawPath === '/' ? sourcePath(source) : rawPath,
   );
-  const route = req.url!;
-  const rawPath = route.split('?')[0]!;
-  const page = rawPath === '/' ? `/${path.basename(source.value)}` : '';
-  const file = await safeFile(source.root!, page || rawPath);
-  const bytes = await fs.readFile(file);
+  const type = MIME[path.extname(file).toLowerCase()];
+  ensure(type, 'This file type is not shared', 'FORBIDDEN', 403);
+  const stat = await fs.stat(file).catch(sourceFileError);
+  ensure(stat.isFile(), 'Not a file', 'FORBIDDEN', 403);
+  ensure(stat.size <= DOCUMENT_LIMIT, 'Asset exceeds 8 MiB', 'TOO_LARGE', 413);
+  const bytes = head ? null : await fs.readFile(file).catch(sourceFileError);
   ensure(
-    bytes.length <= DOCUMENT_LIMIT,
+    !bytes || bytes.length <= DOCUMENT_LIMIT,
     'Asset exceeds 8 MiB',
     'TOO_LARGE',
     413,
   );
-  const html = /\.html?$/i.test(file);
-  const net = source.network ? ' http: https: ws: wss:' : '';
-  const policy = `default-src 'none'; script-src 'self' 'unsafe-inline'${net}; style-src 'self' 'unsafe-inline'${net}; img-src 'self' data: blob:${net}; font-src 'self' data:${net}; connect-src ${source.network ? "'self'" + net : "'none'"}; frame-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors ${parentOrigin}`;
-  res.writeHead(
-    200,
-    noStore(MIME[path.extname(file).toLowerCase()]!, {
-      'content-security-policy': policy,
+  const attach =
+    destination === undefined ||
+    destination === 'document' ||
+    destination === 'iframe';
+  const body =
+    bytes && attach && isHtml(file)
+      ? inject(
+          bytes.toString('utf8'),
+          { origin, page: file, revision: digest(bytes) },
+          assets,
+        )
+      : bytes;
+  return new Response(body, {
+    headers: noStore(type, {
+      'content-security-policy': sourcePolicy(origin, source.network),
     }),
-  );
-  return res.end(
-    req.method === 'HEAD'
-      ? undefined
-      : html && decorate
-        ? decorate(bytes, page || route)
-        : bytes,
-  );
+  });
 }

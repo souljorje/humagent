@@ -5,13 +5,14 @@
     "moduleResolution": "bundler",
     "strict": true,
     "moduleDetection": "force",
-    "types": ["node", "vite/client"],
+    "types": ["node"],
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "paths": {
       "@/*": ["./src/*"]
-    }
+    },
+    "lib": ["ESNext"]
   },
-  "include": ["src"]
+  "include": ["src/server", "src/cli", "src/protocol", "src/plugin-api.ts"]
 }

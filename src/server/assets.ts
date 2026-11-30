@@ -1,12 +1,10 @@
+/** Client assets stay in memory for the lifetime of the server. */
 import { readFileSync } from 'node:fs';
-/** The built browser code of the workspace and the page SDK. */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
+import { RESERVED_PATH } from '@/protocol';
 import { ensure } from '@/shared/validate';
 
-/** Headers that stop caching and MIME sniffing of a response. */
 export const noStore = (type: string, extra: Record<string, string> = {}) => ({
   'content-type': type,
   'cache-control': 'no-store',
@@ -14,57 +12,73 @@ export const noStore = (type: string, extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
-/** Browser code has this path prefix on the control origin and on each page origin. */
-export const ASSET_PREFIX = '/__humagent/';
-export const CLIENT = fileURLToPath(new URL('../client/', import.meta.url));
+export const ASSET_PREFIX = `${RESERVED_PATH}/assets/`;
+const CLIENT = fileURLToPath(new URL('../client/', import.meta.url));
 export const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));
-export const WORKSPACE = path.join(CLIENT, 'ui/index.html');
 export const MANIFEST = path.join(CLIENT, '.vite/manifest.json');
 
-const TYPES: Record<string, string> = {
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-};
-// A name has no dot, so a path cannot leave the directory.
-const ASSET = /^assets\/[\w-]+(\.(?:js|css))$/;
-
-/** Read built browser code by its path below the prefix. */
-export async function asset(
-  pathname: string,
-  { missingOnly = false }: { missingOnly?: boolean } = {},
-) {
-  const name = pathname.slice(ASSET_PREFIX.length);
-  const type = TYPES[ASSET.exec(name)?.[1] ?? ''];
-  const body =
-    type &&
-    (await fs.readFile(path.join(CLIENT, name)).catch((error: unknown) => {
-      const code = (error as NodeJS.ErrnoException)?.code;
-      if (missingOnly && code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
-      return null;
-    }));
-  ensure(type && body, 'Not found', 'NOT_FOUND', 404);
-  return { body, headers: noStore(type) };
+interface Entry {
+  file: string;
+  css?: string[];
+  imports?: string[];
+  dynamicImports?: string[];
+}
+type Manifest = Record<string, Entry>;
+export interface DocumentAssets {
+  script: string;
+  styles: readonly string[];
+}
+interface Asset {
+  bytes: Uint8Array<ArrayBuffer>;
+  type: string;
 }
 
-/** The part of Vite's build manifest that the server reads. */
-type Manifest = Record<
-  string,
-  { file: string; css?: string[]; imports?: string[] }
->;
-const SDK = 'sdk/sdk.ts';
-
-/** The style sheets of a module and its imports. */
-function sheetsOf(manifest: Manifest, name: string): string[] {
+function sheetsOf(
+  manifest: Manifest,
+  name: string,
+  visited: Set<string>,
+): string[] {
+  if (visited.has(name)) return [];
+  visited.add(name);
   const { css = [], imports = [] } = manifest[name]!;
-  return [...imports.flatMap((item) => sheetsOf(manifest, item)), ...css];
+  return [
+    ...imports.flatMap((item) => sheetsOf(manifest, item, visited)),
+    ...css,
+  ];
 }
-const assetUrl = (file: string) => ASSET_PREFIX + file;
 
-/** The built page SDK. */
-export function builtSdk() {
-  const manifest: Manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+const assetUrl = (file: string) => `${RESERVED_PATH}/${file}`;
+function documentAssets(manifest: Manifest, name: string): DocumentAssets {
+  const entry = manifest[name];
+  ensure(entry, `Missing browser entry: ${name}`);
   return {
-    script: assetUrl(manifest[SDK]!.file),
-    styles: [...new Set(sheetsOf(manifest, SDK))].map(assetUrl),
+    script: assetUrl(entry.file),
+    styles: [...new Set(sheetsOf(manifest, name, new Set()))].map(assetUrl),
   };
 }
+
+export function loadAssets() {
+  const manifest: Manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  const files = Object.values(manifest).flatMap(({ file, css = [] }) => [
+    file,
+    ...css,
+  ]);
+  const assets = new Map<string, Asset>();
+  for (const file of new Set(files)) {
+    ensure(
+      /^assets\/[\w-]+\.(?:js|css)$/.test(file),
+      'Invalid browser asset name',
+    );
+    assets.set(assetUrl(file), {
+      bytes: readFileSync(path.join(CLIENT, file)),
+      type: file.endsWith('.css') ? 'text/css' : 'text/javascript',
+    });
+  }
+  return {
+    assets,
+    page: documentAssets(manifest, 'client/main.ts'),
+    join: documentAssets(manifest, 'client/join.ts').script,
+  };
+}
+
+export type Assets = ReturnType<typeof loadAssets>;

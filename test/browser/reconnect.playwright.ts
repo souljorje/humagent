@@ -1,0 +1,89 @@
+import type { WebSocketRoute } from '@playwright/test';
+import {
+  LIVE_HEARTBEAT_MS,
+  LIVE_PATH,
+  RPC_PATH,
+  type LiveMessage,
+  type OpenOnlyResult,
+} from '../../src/protocol';
+import { expect, test } from './fixtures';
+
+test('the live client backs off, reconnects on a snapshot, and stops on refusal', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent
+    .run('demo', '--no-open')
+    .result<OpenOnlyResult>();
+  await page.addInitScript(() => {
+    Math.random = () => 0.25;
+  });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 5000));
+
+  const sockets: WebSocketRoute[] = [];
+  let probes = 0;
+  await page.routeWebSocket(`**${LIVE_PATH}`, (socket) => {
+    sockets.push(socket);
+  });
+  await page.route(`**${RPC_PATH}/view`, async (route) => {
+    probes++;
+    await route.continue();
+  });
+  const snapshot: LiveMessage = {
+    event: 'snapshot',
+    version: 0,
+    session: {
+      id: opened.session,
+      source: opened.source,
+      title: 'Humagent demo',
+      createdAt: 0,
+      ended: false,
+      instruction: '',
+      pending: [],
+      sent: [],
+    },
+  };
+
+  await page.goto(opened.url);
+  await expect.poll(() => sockets.length).toBe(1);
+  await expect(page.getByText('Connecting…')).toBeVisible();
+  sockets[0].send(JSON.stringify({ event: 'heartbeat' }));
+  await expect(page.getByText('Connecting…')).toBeVisible();
+  sockets[0].send(JSON.stringify(snapshot));
+  await humagent.ready();
+  await page.clock.runFor(LIVE_HEARTBEAT_MS);
+  sockets[0].send(JSON.stringify({ event: 'heartbeat' }));
+  await page.clock.runFor(2 * LIVE_HEARTBEAT_MS - 1);
+  await humagent.ready();
+  expect(probes).toBe(0);
+  await page.clock.runFor(1);
+
+  const delays = [1000, 2000, 5000, 10000, 15000];
+  for (const [index, delay] of delays.entries()) {
+    if (index > 0) sockets[index].close({ code: 1012 });
+    await expect.poll(() => probes).toBe(index + 1);
+    await expect(page.getByText('Reconnecting…')).toBeVisible();
+    await page.clock.runFor(delay - 1);
+    expect(sockets).toHaveLength(index + 1);
+    await page.clock.runFor(1);
+    await expect.poll(() => sockets.length).toBe(index + 2);
+  }
+
+  sockets[delays.length].send(JSON.stringify(snapshot));
+  await humagent.ready();
+  sockets[delays.length].close({ code: 1012 });
+  await expect.poll(() => probes).toBe(delays.length + 1);
+  await page.clock.runFor(999);
+  expect(sockets).toHaveLength(delays.length + 1);
+  await page.clock.runFor(1);
+  await expect.poll(() => sockets.length).toBe(delays.length + 2);
+
+  sockets[delays.length + 1].close({ code: 1008 });
+  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Session access refused. Open the private link again.',
+  );
+  await page.clock.runFor(30000);
+  expect(sockets).toHaveLength(delays.length + 2);
+});

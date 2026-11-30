@@ -1,0 +1,51 @@
+import { createElement } from '@/shared/dom';
+import { icon } from '@/shared/icons';
+
+export function button(
+  label: string,
+  artwork?: Parameters<typeof icon>[0],
+  className = '',
+) {
+  const control = createElement('button', { type: 'button', className });
+  if (artwork) control.innerHTML = icon(artwork);
+  control.append(label);
+  return control;
+}
+
+type EventType = 'click' | 'input' | 'keydown';
+type Handler = (event: Event) => void;
+export type ControlEvents = (
+  type: EventType,
+  target: EventTarget,
+  handler: Handler,
+) => void;
+
+function dispatch(
+  root: ShadowRoot,
+  handlers: WeakMap<EventTarget, Handler>,
+  event: Event,
+) {
+  const path = event.composedPath();
+  const boundary = path.indexOf(root);
+  if (boundary < 0) return;
+  for (const target of path.slice(0, boundary + 1))
+    handlers.get(target)?.(event);
+}
+
+export function controlEvents(root: ShadowRoot): ControlEvents {
+  const types = ['click', 'input', 'keydown'] as const;
+  const handlers = {
+    click: new WeakMap<EventTarget, Handler>(),
+    input: new WeakMap<EventTarget, Handler>(),
+    keydown: new WeakMap<EventTarget, Handler>(),
+  };
+  // Handle native events on the way in, before a source listener on the host
+  // can stop propagation to the controls. Source events never enter this root.
+  for (const type of types)
+    root.host.addEventListener(
+      type,
+      (event) => dispatch(root, handlers[type], event),
+      true,
+    );
+  return (type, target, handler) => handlers[type].set(target, handler);
+}

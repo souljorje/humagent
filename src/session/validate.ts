@@ -28,6 +28,10 @@ export function object(
   );
 }
 
+export function isAnchorOffset(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 export function text(
   value: unknown,
   name: string,

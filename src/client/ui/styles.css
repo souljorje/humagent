@@ -1,0 +1,181 @@
+@import '@/shared/styles/input.css';
+@import '@/shared/styles/tooltips.css';
+
+:host {
+  /* A page can match the host. Important shadow declarations keep it in place. */
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 2147483647 !important;
+  color-scheme: dark !important;
+  direction: ltr !important;
+}
+:host > * {
+  font: var(--ha-font-overlay);
+  color: var(--ha-fg);
+}
+:host::backdrop {
+  pointer-events: none;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ha-spacing-1-5);
+  min-height: var(--ha-button-height);
+  padding: var(--ha-padding-compact);
+  border: 0;
+  border-radius: var(--ha-radius-button);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover,
+button[aria-pressed='true'] {
+  background: var(--ha-bg-hover);
+}
+button:disabled {
+  opacity: var(--ha-opacity-42);
+  cursor: default;
+}
+button:focus-visible {
+  outline: 2px solid var(--ha-focus-ring);
+  outline-offset: 2px;
+}
+.primary {
+  background: var(--ha-bg-primary);
+  color: var(--ha-fg-primary);
+}
+.primary:hover {
+  background: var(--ha-bg-primary-hover);
+}
+.dock {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  width: min(348px, calc(100% - 24px));
+  pointer-events: auto;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ha-spacing-2);
+  width: max-content;
+  min-height: var(--ha-button-height);
+  margin: 0 0 var(--ha-spacing-1) auto;
+  padding: var(--ha-spacing-1);
+  border-radius: var(--ha-radius-card);
+  background: var(--ha-bg-glass-solid);
+}
+.toolbar [role='status'] {
+  padding-inline-end: var(--ha-spacing-2);
+  color: var(--ha-fg-muted);
+}
+.composer,
+.panel {
+  --ha-glass-fill: color-mix(in srgb, var(--ha-charcoal) 96%, transparent);
+  display: grid;
+  gap: var(--ha-spacing-2);
+  padding: var(--ha-spacing-3);
+  border-radius: var(--ha-radius-card);
+}
+.composer {
+  grid-template-rows: auto minmax(0, auto) auto auto auto;
+  max-height: 58dvh;
+  overflow: auto;
+}
+.composer-heading,
+.actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ha-spacing-2);
+}
+.composer-heading h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.connection,
+.empty {
+  color: var(--ha-fg-muted);
+}
+.connection::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: var(--ha-spacing-1-5);
+  border-radius: 50%;
+  background: var(--ha-amber-400);
+  vertical-align: 0.1em;
+}
+.connection[data-state='connected']::before {
+  background: var(--ha-green-400);
+}
+.connection[data-state='stopped']::before {
+  background: var(--ha-gray-450);
+}
+.drafts {
+  margin: 0;
+  max-height: 22dvh;
+  padding-inline-start: var(--ha-spacing-6);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.drafts li + li {
+  margin-top: var(--ha-spacing-1);
+}
+.composer label {
+  display: grid;
+  gap: var(--ha-spacing-1);
+}
+.empty,
+.error,
+.review-detail {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.error {
+  color: var(--ha-red-400);
+}
+.panel {
+  position: absolute;
+  z-index: 3;
+  width: min(320px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  pointer-events: auto;
+}
+.review-detail {
+  white-space: pre-wrap;
+}
+.marker {
+  position: absolute;
+  z-index: 1;
+  width: var(--ha-control-compact-size);
+  min-height: var(--ha-control-compact-size);
+  padding: 0;
+  border-radius: 16px 16px 16px 5px;
+  translate: -25% -75%;
+  background-color: var(--ha-bg-glass-solid);
+  color: var(--ha-fg-bright);
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+.marker:hover,
+.marker:focus-visible {
+  background: var(--ha-smoke);
+}
+.marker[data-sent='true'] {
+  color: var(--ha-blue-400);
+}

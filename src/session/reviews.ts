@@ -9,7 +9,7 @@ import type {
   SavedReview,
   Session,
 } from './types';
-import { ensure, object, text } from './validate';
+import { ensure, isAnchorOffset, object, text } from './validate';
 
 export function readJson<T>(value: T): T {
   try {
@@ -43,10 +43,7 @@ function validateTarget(target: ReviewInput['targets'][number]) {
     for (const field of ['start', 'end'] as const) {
       const value = target.anchor[field];
       ensure(
-        value === undefined ||
-          (typeof value === 'number' &&
-            Number.isSafeInteger(value) &&
-            value >= 0),
+        value === undefined || isAnchorOffset(value),
         'Invalid text anchor offset',
       );
     }

@@ -24,6 +24,15 @@
   "bin": {
     "humagent": "dist/node/cli.js"
   },
+  "exports": {
+    "./protocol": {
+      "types": "./dist/node/protocol.d.ts",
+      "import": "./dist/node/protocol.js"
+    },
+    "./plugin": {
+      "types": "./dist/node/plugin.d.ts"
+    }
+  },
   "files": [
     "dist",
     "docs",
@@ -51,21 +60,22 @@
   "scripts": {
     "changeset": "changeset",
     "version:packages": "changeset version && bun install --lockfile-only --ignore-scripts",
-    "dev": "vite",
+    "dev": "bun run build && node dist/node/cli.js demo --home .local/dev",
     "build": "vite build && vite build src/examples",
     "clean:build": "rm -rf dist",
     "hooks:install": "lefthook install pre-commit",
-    "lint": "oxlint src test vite.config.ts",
+    "lint": "oxlint src plugins test vite.config.ts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "typecheck": "tsrs && tsrs -p tsconfig.test.json && tsrs -p tsconfig.session.json",
-    "test": "bun run check test:browser:built",
+    "typecheck": "tsrs && tsrs -p tsconfig.client.json && tsrs -p tsconfig.test.json && tsrs -p tsconfig.session.json",
+    "test": "bun run check && bun run test:node && bun run test:browser:built",
+    "test:node": "node --test test/cli.test.ts test/server.test.ts test/migration-to-protocol.test.ts test/protocol.test.ts",
     "test:browser:built": "playwright test --config test/playwright.config.ts",
     "check": "turbo run format:check lint build typecheck test:fast --continue=$([ -n \"$CI\" ] && echo never || echo dependencies-successful)",
-    "test:fast": "bun test ./test/*.test.ts --timeout 15000 ${CI:+--bail=1}",
+    "test:fast": "bun test test/session.test.ts test/session-boundary.test.ts test/protocol.test.ts --timeout 15000 ${CI:+--bail=1}",
     "prepack": "bun run build",
     "release": "changeset publish",
-    "prepublishOnly": "playwright install --with-deps --only-shell chromium && bun run test --force"
+    "prepublishOnly": "playwright install --with-deps --only-shell chromium && bun run check test:browser:built --force && bun run test:node"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

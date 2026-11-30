@@ -1,181 +1,289 @@
-import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import {
+  agentClient,
+  cliRunner,
+  fixture,
+  ownerClient,
+  sampleReview,
+  sourceFixture,
+  until,
+} from './fixtures.ts';
 
-import { fixture } from './fixtures';
-
-const execute = promisify(execFile);
 const cli = fileURLToPath(new URL('../dist/node/cli.js', import.meta.url));
 const pkg = JSON.parse(
   fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 );
 
-/** Run JSON CLI commands against one home with one runtime executable. */
-function cliRunner(home: string, executable = process.execPath) {
-  const env = { ...process.env, HUMAGENT_PORT: '0' };
-  const run = async (...args: string[]) =>
-    JSON.parse(
-      (
-        await execute(executable, [cli, ...args, '--home', home], {
-          env,
-          timeout: 10000,
-        })
-      ).stdout,
+test('the built CLI keeps feedback, drafts, and receipts through restart', async () => {
+  const root = fixture('cli');
+  const home = path.join(root, 'state');
+  const source = sourceFixture(root);
+  const { run, record, stop } = cliRunner(home);
+  try {
+    const localStatus = (await run('status')).value;
+    assert.equal(localStatus.serverRunning, false);
+    assert.deepEqual(await stop(), { stopped: true, alreadyStopped: true });
+    const { value: opened, stderr: opening } = await run(
+      source,
+      '--no-wait',
+      '--no-open',
     );
-  /** Stop the server and wait until it removes its record. */
-  async function stop() {
-    await run('stop');
-    const record = path.join(home, 'server.json');
-    for (let i = 0; i < 100 && fs.existsSync(record); i++)
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(fs.existsSync(record), false, 'Server must stop');
+    assert.ok(opening.includes(opened.url));
+    const started = JSON.parse(
+      fs.readFileSync(path.join(home, 'server.log'), 'utf8').trim(),
+    );
+    assert.equal(started.runtime, 'node');
+    const agent = agentClient(record());
+    const owner = ownerClient(opened).client;
+    const first = await owner.saveDraft({ review: sampleReview(source) });
+
+    const pending = run('wait', source, '--no-open');
+    void pending.catch(() => {});
+    await until(async () => {
+      const status = await agent.status({ session: opened.session });
+      return 'agent' in status && status.agent === 'connected';
+    }, 'Agent must start waiting');
+    await owner.setInstruction({ instruction: 'Check this interface.' });
+    await owner.send({ revision: 'revision' });
+    const { value: batch, stderr } = await pending;
+    assert.match(stderr, /Waiting until the user/);
+    assert.equal(batch.status, 'feedback');
+    assert.equal(batch.feedback[0].reviews[0].id, first.reviewId);
+    assert.equal(batch.feedback[0].instruction, 'Check this interface.');
+    assert.equal(batch.session, opened.session);
+    assert.equal((await run('status', opened.session)).value.agent, 'working');
+
+    const second = await owner.saveDraft({ review: sampleReview(source) });
+    await owner.setInstruction({ instruction: 'Saved across restart.' });
+    assert.deepEqual(await stop(), { stopped: true });
+
+    const pid = Number(
+      execFileSync('node', ['-p', 'process.pid'], { encoding: 'utf8' }),
+    );
+    const recordPath = path.join(home, 'server.json');
+    const abandoned = ['.recovery', '.recovery.1'];
+    for (const suffix of ['', ...abandoned])
+      fs.writeFileSync(recordPath + suffix, JSON.stringify({ pid }));
+
+    const resumed = (await run('wait', source, '--no-wait', '--no-open')).value;
+    for (const suffix of abandoned)
+      assert.equal(fs.existsSync(recordPath + suffix), false);
+    assert.equal(resumed.session, opened.session);
+    const status = (await run('status', opened.session)).value;
+    assert.equal(status.agent, 'sent');
+    assert.equal(status.pending[0].id, second.reviewId);
+    assert.equal(status.instruction, 'Saved across restart.');
+    await assert.rejects(
+      () => run('end', opened.session),
+      (error: unknown) =>
+        typeof (error as { stdout?: string }).stdout === 'string' &&
+        /DISCARD_REQUIRED/.test((error as { stdout: string }).stdout),
+    );
+    const redelivered = (await run(source, '--no-open')).value;
+    assert.equal(redelivered.feedback[0].id, batch.feedback[0].id);
+    assert.equal(redelivered.feedback[0].deliveries, 2);
+    await assert.rejects(() =>
+      run(source, '--no-wait', '--no-open', '--done', batch.receipt),
+    );
+    const ended = (await run('end', opened.session, '--discard')).value;
+    assert.equal(ended.ended, true);
+    assert.equal(ended.sent.length, 1);
+    fs.unlinkSync(source);
+    const completed = await run(
+      source,
+      '--no-open',
+      '--done',
+      redelivered.receipt,
+    );
+    assert.equal(completed.stderr, '');
+    assert.deepEqual(completed.value, {
+      status: 'ended',
+      session: opened.session,
+    });
+    assert.deepEqual((await run('clean')).value, { removed: 0 });
+    assert.deepEqual((await run('status')).value.sessions, []);
+  } finally {
+    await stop();
+    fs.rmSync(root, { recursive: true, force: true });
   }
-  return { run, stop };
+});
+
+async function checkLegacyStop(legacyVersion: string) {
+  const home = fixture('legacy-stop');
+  const { run, record } = cliRunner(home);
+  const file = path.join(home, 'server.json');
+  const child = spawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import { createServer } from 'node:http';
+    import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+    const [file, legacyVersion] = process.argv.slice(1);
+    const server = createServer((req, res) => {
+      if (req.url !== '/health') {
+        res.writeHead(404).end();
+        return;
+      }
+      const record = JSON.parse(readFileSync(file, 'utf8'));
+      if (record.token === 'replace-record')
+        writeFileSync(file, JSON.stringify({ ...record, token: 'replaced' }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          app: 'humagent',
+          pid: record.token === 'wrong-pid' ? 0 : process.pid,
+          version: record.token === 'wrong-version' ? '9.9.9' : legacyVersion,
+        }),
+      );
+    });
+    process.on('SIGTERM', () => setTimeout(() => {
+      unlinkSync(file);
+      server.close(() => process.exit(0));
+    }, 250));
+    server.listen(0, '127.0.0.1', () => {
+      writeFileSync(file, JSON.stringify({
+        pid: process.pid, origin: 'http://127.0.0.1:' + server.address().port,
+        token: 'wrong-pid', version: legacyVersion,
+      }));
+      process.send('listening');
+    });
+  `,
+      file,
+      legacyVersion,
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
+  );
+  const exit = once(child, 'exit');
+  try {
+    await once(child, 'message', { signal: AbortSignal.timeout(5000) });
+    assert.deepEqual((await run('stop')).value, {
+      stopped: true,
+      alreadyStopped: true,
+    });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...record(), token: 'wrong-version' }),
+    );
+    assert.deepEqual((await run('stop')).value, {
+      stopped: true,
+      alreadyStopped: true,
+    });
+    assert.equal(child.exitCode, null);
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...record(), token: 'replace-record' }),
+    );
+    await assert.rejects(
+      () => run('stop'),
+      (error: unknown) => {
+        assert.match(
+          (error as { stdout: string }).stdout,
+          /server record changed/,
+        );
+        return true;
+      },
+    );
+    assert.equal(record().token, 'replaced');
+    assert.deepEqual((await run('stop')).value, { stopped: true });
+    assert.equal(child.exitCode, 0);
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    child.kill('SIGKILL');
+    await exit;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 }
 
-for (const runtime of ['bun', 'node'])
-  test(`the ${runtime} CLI keeps a session through an agent loop and a server restart`, async () => {
-    const root = fixture(`cli-${runtime}`);
-    const home = path.join(root, 'state');
-    // The page stays outside the state directory.
-    const source = path.join(root, 'artifacts/index.html');
-    fs.mkdirSync(path.dirname(source));
-    fs.writeFileSync(source, '<!doctype html><h1>CLI test</h1>');
-    const { run, stop } = cliRunner(
-      home,
-      runtime === 'bun' ? process.execPath : 'node',
-    );
-    try {
-      const opened = await run(source, '--no-wait', '--no-open');
-      const record = JSON.parse(
-        fs.readFileSync(path.join(home, 'server.json'), 'utf8'),
-      );
-      // The child server uses the runtime of the CLI.
-      const started = JSON.parse(
-        fs.readFileSync(path.join(home, 'server.log'), 'utf8').trim(),
-      );
-      assert.equal(started.runtime, runtime);
-      const snapshot = await run('status', opened.session);
-      // The agent loop is one command: open or reuse the session, then wait.
-      const pending = run(source, '--no-open');
-      for (
-        let attempt = 0;
-        (await run('status', opened.session)).agent !== 'connected';
-        attempt++
-      )
-        assert.ok(attempt < 50, 'Agent must start waiting');
-      const browser = (action: string, method: string, data: unknown) =>
-        fetch(`${record.origin}/api/sessions/${opened.session}/${action}`, {
-          method,
-          headers: {
-            'content-type': 'application/json',
-            'x-humagent-session': new URL(opened.url).hash.slice(1),
-          },
-          body: JSON.stringify(data),
-        });
-      await browser('instruction', 'PUT', {
-        instruction: 'Check this interface.',
-      });
-      const sent = await browser('send', 'POST', {
-        revision: snapshot.revision,
-      });
-      assert.equal(sent.status, 200);
-      const batch = await pending;
-      assert.equal(batch.status, 'feedback');
-      assert.equal(batch.feedback[0].instruction, 'Check this interface.');
-      assert.equal(batch.feedback[0].revision, snapshot.revision);
-      assert.equal(batch.session, opened.session);
-      // A delivered event means that the agent works on it.
-      assert.equal((await run('status', opened.session)).agent, 'working');
+test('stop verifies and waits for a legacy server with a different version', () =>
+  checkLegacyStop('0.0.0'));
 
-      // An unacknowledged event survives a restart. Only its newest receipt is valid.
-      await stop();
-      const resumed = await run(source, '--no-wait', '--no-open');
-      assert.equal(resumed.session, opened.session);
-      assert.equal((await run('status', opened.session)).agent, 'sent');
-      const redelivered = await run(source, '--no-open');
-      assert.equal(redelivered.feedback[0].id, batch.feedback[0].id);
-      assert.equal(redelivered.feedback[0].deliveries, 2);
-      await assert.rejects(() =>
-        run(source, '--no-wait', '--no-open', '--done', batch.receipt),
-      );
-      assert.equal((await run('status', opened.session)).agent, 'working');
-      // `--done` completes the receipt, then waits again.
-      const next = run(source, '--no-open', '--done', redelivered.receipt);
-      for (
-        let attempt = 0;
-        (await run('status', opened.session)).agent !== 'connected';
-        attempt++
-      )
-        assert.ok(attempt < 50, 'Agent must wait again');
-      await run('end', opened.session);
-      assert.equal((await next).status, 'ended');
-    } finally {
-      await stop();
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  }, 30000);
+test('stop verifies and waits for a legacy server with the same version', () =>
+  checkLegacyStop(pkg.version));
 
-test('the demo opens the editable page and keeps local edits on the next run', async () => {
+test('the demo uses its editable files and waits can be interrupted by stop', async () => {
   const home = fixture('demo');
-  const { run, stop } = cliRunner(home);
+  const { run, record, stop } = cliRunner(home);
   try {
-    const opened = await run('demo', '--no-open');
-    const snapshot = await run('status', opened.session);
+    const opened = (await run('demo', '--no-open')).value;
+    const { origin, client } = ownerClient(opened);
+    assert.equal((await fetch(new URL('index.css', origin))).status, 200);
+    assert.equal((await fetch(new URL('index.js', origin))).status, 200);
+    fs.appendFileSync(opened.source.value, '\n<!-- Local demo edit -->');
+    const first = await client.saveDraft({
+      review: sampleReview(opened.source.value),
+    });
+    const pending = run('wait', opened.source.value, '--no-open');
+    void pending.catch(() => {});
+    const agent = agentClient(record());
+    await until(async () => {
+      const status = await agent.status({ session: opened.session });
+      return 'agent' in status && status.agent === 'connected';
+    }, 'Agent must start waiting');
+    await stop();
+    assert.deepEqual((await pending).value, {
+      status: 'interrupted',
+      session: opened.session,
+    });
+    const restarted = (await run('demo', '--no-open')).value;
+    assert.equal(restarted.session, opened.session);
     assert.match(
-      await (await fetch(snapshot.page.frameUrl)).text(),
-      /Show your agent what you mean/,
-    );
-    const styles = await fetch(new URL('index.css', snapshot.page.frameUrl));
-    assert.equal(styles.status, 200);
-    assert.match(await styles.text(), /--ha-unit: 4px/);
-    fs.appendFileSync(snapshot.source.value, '\n<!-- Local demo edit -->');
-    assert.equal((await run('demo', '--no-open')).session, opened.session);
-    assert.match(
-      fs.readFileSync(snapshot.source.value, 'utf8'),
+      fs.readFileSync(opened.source.value, 'utf8'),
       /Local demo edit/,
     );
+    const saved = await ownerClient(restarted).client.view({});
+    assert.equal(saved.session.pending[0].id, first.reviewId);
   } finally {
     await stop();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
-test('help, version, invalid commands, and old Node versions do not start a server', () => {
+test('generated help, version, invalid commands, and old Node do not start a server', () => {
   const home = fixture('help');
   const run = (args: string[]) =>
-    execFileSync(process.execPath, [cli, ...args, '--home', home], {
+    execFileSync('node', [cli, ...args, '--home', home], {
       encoding: 'utf8',
       stdio: 'pipe',
     });
-  // Load the CLI under Node.js with a replaced version number.
-  const withNode = (version: string) =>
-    spawnSync(
+  try {
+    const help = run(['--help']);
+    for (const pattern of [
+      /humagent wait <source>/,
+      /--done <receipt>/,
+      /--discard/,
+      /humagent clean/,
+      /humagent demo/,
+    ])
+      assert.match(help, pattern);
+    assert.equal(run(['--version']).trim(), pkg.version);
+    for (const args of [
+      ['unknown'],
+      ['__proto__'],
+      ['wait', '--bad'],
+      ['end'],
+      ['wait', '--discard'],
+    ])
+      assert.throws(() => run(args));
+    const old = spawnSync(
       'node',
       [
         '--input-type=module',
         '--eval',
-        `Object.defineProperty(process.versions, 'node', { value: '${version}' });
-         process.argv = [process.execPath, ${JSON.stringify(cli)}, 'status', '--home', ${JSON.stringify(home)}, '--json'];
-         await import(${JSON.stringify(new URL('../dist/node/cli.js', import.meta.url).href)});`,
+        `Object.defineProperty(process.versions, 'node', { value: '23.0.0' });
+       process.argv = [process.execPath, ${JSON.stringify(cli)}, 'status', '--home', ${JSON.stringify(home)}, '--json'];
+       await import(${JSON.stringify(new URL('../dist/node/cli.js', import.meta.url).href)});`,
       ],
       { encoding: 'utf8', timeout: 10000 },
     );
-  try {
-    assert.match(run(['--help']), /humagent demo/);
-    assert.equal(run(['--version']).trim(), pkg.version);
-    for (const args of [['unknown'], ['__proto__'], ['open', '--bad']])
-      assert.throws(() => run(args));
-    const old = withNode('23.0.0');
     assert.equal(old.status, 1);
     assert.match(JSON.parse(old.stdout).error, /Use Node\.js 24 or later/);
-    const supported = withNode('24.0.0');
-    assert.equal(supported.status, 0, supported.stderr);
-    assert.equal(JSON.parse(supported.stdout).runtime, 'node');
     assert.equal(fs.existsSync(path.join(home, 'server.json')), false);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

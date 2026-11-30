@@ -134,10 +134,9 @@ export interface PageResolution {
         /** The draft's recorded revision when the caller resolved its targets. */
         readonly revision: string;
         /** Results by target index. A missing or stale result is unresolved. */
-        readonly targets: readonly {
-          readonly target: Target;
-          readonly found: boolean;
-        }[];
+        readonly targets: readonly (
+          { readonly target: Target; readonly found: boolean } | undefined
+        )[];
       }
     >
   >;

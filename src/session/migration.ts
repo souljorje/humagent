@@ -1,4 +1,9 @@
-import type { Json, ObjectValue } from '@/shared/json';
+import {
+  cloneJson,
+  isReservedJsonKey,
+  type Json,
+  type ObjectValue,
+} from '@/shared/json';
 import { isMarkerPosition, type MarkerPosition } from '@/shared/marker';
 import { createSession } from './model';
 import { orderChanges } from './reviews';
@@ -11,7 +16,7 @@ import type {
   Source,
   Target,
 } from './types';
-import { ensure, object } from './validate';
+import { ensure, isAnchorOffset, object } from './validate';
 
 interface LegacyReview {
   readonly id: string;
@@ -141,9 +146,83 @@ function legacyPage(revision: string, legacy: LegacySession): string {
   return source.value;
 }
 
-function normalizeTarget(target: ObjectValue): Target {
-  const { point, ...locator } = target;
-  return isMarkerPosition(point) ? { ...locator, point } : locator;
+function locatorObject(value: unknown): value is ObjectValue {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function locatorFields(fields: ObjectValue) {
+  const entries = Object.entries(fields).flatMap(([key, value]) => {
+    if (isReservedJsonKey(key)) return [];
+    try {
+      return [[key, cloneJson(value)] as const];
+    } catch {
+      return [];
+    }
+  });
+  return Object.fromEntries(entries);
+}
+
+function normalizePoint(point: Json | undefined) {
+  if (!locatorObject(point) || !isMarkerPosition(point)) return undefined;
+  const { x, y, ...fields } = point;
+  return { ...locatorFields(fields), x, y };
+}
+
+function normalizeAnchor(anchor: Json | undefined) {
+  if (!locatorObject(anchor)) return undefined;
+  const { start, end, quote, prefix, suffix, ...fields } = anchor;
+  const normalized = {
+    ...locatorFields(fields),
+    ...(isAnchorOffset(start) ? { start } : {}),
+    ...(isAnchorOffset(end) ? { end } : {}),
+    ...(typeof quote === 'string' ? { quote } : {}),
+    ...(typeof prefix === 'string' ? { prefix } : {}),
+    ...(typeof suffix === 'string' ? { suffix } : {}),
+  };
+  return Object.keys(normalized).length ? normalized : undefined;
+}
+
+function normalizeCoordinates(coordinates: Json | undefined) {
+  if (!locatorObject(coordinates)) return undefined;
+  const { space, x: _, y: __, ...fields } = coordinates;
+  if (!isMarkerPosition(coordinates)) return undefined;
+  const { x, y } = coordinates;
+  return {
+    ...locatorFields(fields),
+    x,
+    y,
+    ...(typeof space === 'string' ? { space } : {}),
+  };
+}
+
+function normalizeTarget(target: Json | undefined): Target | undefined {
+  if (!locatorObject(target)) return undefined;
+  const {
+    id,
+    selector,
+    text,
+    url,
+    anchor,
+    point,
+    coordinates,
+    found,
+    ...fields
+  } = target;
+  const normalizedAnchor = normalizeAnchor(anchor);
+  const normalizedPoint = normalizePoint(point);
+  const normalizedCoordinates = normalizeCoordinates(coordinates);
+  const locator = {
+    ...locatorFields(fields),
+    ...(typeof id === 'string' ? { id } : {}),
+    ...(typeof selector === 'string' ? { selector } : {}),
+    ...(typeof text === 'string' ? { text } : {}),
+    ...(typeof url === 'string' ? { url } : {}),
+    ...(normalizedAnchor ? { anchor: normalizedAnchor } : {}),
+    ...(normalizedPoint ? { point: normalizedPoint } : {}),
+    ...(normalizedCoordinates ? { coordinates: normalizedCoordinates } : {}),
+    ...(found === false ? { found: false as const } : {}),
+  };
+  return Object.keys(locator).length ? locator : undefined;
 }
 
 /** Convert old review data with the meaning saved on disk. */
@@ -157,8 +236,8 @@ function reviewInput(
     typeof review.id === 'string' && typeof review.kind === 'string',
     'Invalid stored review',
   );
-  const { kind, comment, data: legacyData, target } = review;
-  if (target !== undefined) object(target, 'Stored target');
+  const { kind, comment, data: legacyData } = review;
+  const target = normalizeTarget(review.target);
   const editData = kind === 'edit' ? legacyEditData(legacyData) : undefined;
   const { before, after } = editData ?? {};
   const edit =
@@ -167,7 +246,7 @@ function reviewInput(
       : undefined;
   const data = kind === 'edit' ? editData : legacyData;
   const title = edit ? 'Text edit' : kind === 'comment' ? 'Comment' : kind;
-  const targets = target ? [normalizeTarget(target)] : [];
+  const targets = target ? [target] : [];
   return {
     tool: kind === 'edit' ? 'text-edit' : kind,
     targets,

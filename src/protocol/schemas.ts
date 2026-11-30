@@ -15,8 +15,8 @@ export const target: z.ZodMiniType<Target, Target> = z.catchall(
     anchor: z.optional(
       z.catchall(
         z.object({
-          start: z.optional(z.number()),
-          end: z.optional(z.number()),
+          start: z.optional(z.int().check(z.nonnegative())),
+          end: z.optional(z.int().check(z.nonnegative())),
           quote: z.optional(z.string()),
           prefix: z.optional(z.string()),
           suffix: z.optional(z.string()),

@@ -12,107 +12,46 @@
     </header>
     <main>
       <section class="hero" aria-labelledby="headline">
-        <h1 id="headline" data-humagent-id="headline">
-          Show your agent what you mean
-        </h1>
+        <h1 id="headline">Show your agent what you mean</h1>
         <ol class="steps" aria-label="Get started">
           <li>
-            <h3>Install</h3>
-            <div class="command">
-              <code>npm i -g humagent</code>
-              <button
-                type="button"
-                data-copy
-                aria-label="Copy npm i -g humagent"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <g>
-                    <rect x="8" y="8" width="12" height="13" rx="2" />
-                    <path
-                      d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
-                    />
-                  </g>
-                  <g><path d="m5 12 4 4L19 6" /></g>
-                </svg>
-              </button>
-            </div>
-            <div class="command">
-              <code>npx skills add souljorje/humagent</code>
-              <button
-                type="button"
-                data-copy
-                aria-label="Copy npx skills add souljorje/humagent"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <g>
-                    <rect x="8" y="8" width="12" height="13" rx="2" />
-                    <path
-                      d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
-                    />
-                  </g>
-                  <g><path d="m5 12 4 4L19 6" /></g>
-                </svg>
-              </button>
-            </div>
-          </li>
-          <li>
-            <h3>Connect</h3>
-            <p>Send this to your agent</p>
-            <div class="command">
-              <code>/humagent ./your-page.html</code>
-              <button
-                type="button"
-                data-copy
-                aria-label="Copy /humagent ./your-page.html"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <g>
-                    <rect x="8" y="8" width="12" height="13" rx="2" />
-                    <path
-                      d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
-                    />
-                  </g>
-                  <g><path d="m5 12 4 4L19 6" /></g>
-                </svg>
-              </button>
-            </div>
-          </li>
-          <li>
-            <h3>Give feedback</h3>
+            <h2>Save a comment</h2>
             <p>
-              Comment on elements, rewrite text, and answer questions. Then send
-              it to the agent.
+              Activate Comment, click an element, then write and save your
+              draft.
             </p>
+          </li>
+          <li>
+            <h2>Start the agent wait</h2>
+            <p>Use the source path printed by the demo command.</p>
+            <div class="command">
+              <code>humagent wait "/path/to/index.html"</code>
+              <button type="button" data-copy aria-label="Copy wait command">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <g>
+                    <rect x="8" y="8" width="12" height="13" rx="2" />
+                    <path
+                      d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
+                    />
+                  </g>
+                  <g><path d="m5 12 4 4L19 6" /></g>
+                </svg>
+              </button>
+            </div>
+          </li>
+          <li>
+            <h2>Send feedback</h2>
+            <p>Add an instruction for the agent if needed. Press Send.</p>
           </li>
         </ol>
       </section>
@@ -121,24 +60,19 @@
         <h2 id="controls-title">Controls</h2>
         <dl class="keys">
           <dt><kbd>Enter</kbd></dt>
-          <dd>Confirm a comment or edit</dd>
+          <dd>Save a comment</dd>
           <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt>
           <dd>Add a new line</dd>
           <dt><kbd>Esc</kbd></dt>
           <dd>Cancel</dd>
-          <dt><kbd>Arrow keys</kbd></dt>
-          <dd>Move between elements while annotating</dd>
           <dt><kbd>⌘</kbd> or <kbd>Ctrl</kbd> <kbd>Enter</kbd></dt>
-          <dd>Send from the bar</dd>
+          <dd>Send from the instruction field</dd>
         </dl>
       </section>
 
       <section class="existing" aria-labelledby="existing-title">
-        <h2 id="existing-title">Give feedback on an existing page</h2>
-        <p class="note">
-          Humagent works on your running app without changing it. Try it on this
-          mock: comment on the button, or rewrite the headline.
-        </p>
+        <h2 id="existing-title">Try another target</h2>
+        <p class="note">Comment on the button or headline in this example.</p>
         <div class="mock">
           <div class="mock-bar" aria-hidden="true">
             <i></i><i></i><i></i><span>localhost:3000</span>
@@ -164,136 +98,29 @@
         </div>
       </section>
 
-      <section class="choices" aria-labelledby="choices-title">
-        <h2 id="choices-title">Build interactive plan</h2>
-        <p class="note">
-          Agents can propose options for you to choose from. Your choices join
-          your feedback at once.
-        </p>
-        <form
-          aria-labelledby="choices-title"
-          data-humagent-form="design-choices"
-          data-humagent-form-comment="Apply these choices to the first screen. Do not publish anything."
-        >
-          <fieldset>
-            <legend>Which layout should the first screen use?</legend>
-            <div class="options">
-              <label class="option">
-                <span class="preview stacked" aria-hidden="true"
-                  ><i></i><i></i><i></i
-                ></span>
-                <span
-                  ><input type="radio" name="layout" value="stacked" />
-                  Stacked</span
-                >
-              </label>
-              <label class="option">
-                <span class="preview split" aria-hidden="true"
-                  ><i></i><i></i
-                ></span>
-                <span
-                  ><input type="radio" name="layout" value="split" />
-                  Split</span
-                >
-              </label>
-              <label class="option">
-                <span class="preview cards" aria-hidden="true"
-                  ><i></i><i></i><i></i
-                ></span>
-                <span
-                  ><input type="radio" name="layout" value="cards" />
-                  Cards</span
-                >
-              </label>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Which button design fits best?</legend>
-            <div class="options">
-              <label class="option">
-                <span class="preview buttons" aria-hidden="true"
-                  ><b class="solid"></b
-                ></span>
-                <span
-                  ><input type="radio" name="button" value="solid" />
-                  Solid</span
-                >
-              </label>
-              <label class="option">
-                <span class="preview buttons" aria-hidden="true"
-                  ><b class="outline"></b
-                ></span>
-                <span
-                  ><input type="radio" name="button" value="outline" />
-                  Outline</span
-                >
-              </label>
-              <label class="option">
-                <span class="preview buttons" aria-hidden="true"
-                  ><b class="soft"></b
-                ></span>
-                <span
-                  ><input type="radio" name="button" value="soft" /> Soft</span
-                >
-              </label>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>What should the agent change first?</legend>
-            <label class="choice">
-              <input type="radio" name="workflow" value="copy" />
-              The wording
-            </label>
-            <label class="choice">
-              <input type="radio" name="workflow" value="layout" />
-              The layout
-            </label>
-            <label class="choice">
-              <input type="radio" name="workflow" value="behavior" />
-              The interactions
-            </label>
-          </fieldset>
-        </form>
-      </section>
-
       <section class="receive" aria-labelledby="receive-title">
-        <h2 id="receive-title">Your agent gets one structured feedback</h2>
+        <h2 id="receive-title">What the agent receives</h2>
         <p class="note">
-          Press Send, and your agent gets everything you marked, in order. It
-          updates the page, then lets you know it is done.
+          The agent receives the comment, its target, and your instruction. When
+          the agent completes the receipt, the marker disappears.
         </p>
-        <pre aria-label="Simplified example feedback"><code>{
+        <pre aria-label="Example feedback excerpt"><code>{
   "instruction": "Keep the tone friendly.",
   "reviews": [
     {
-      "id": "1c78…",
-      "kind": "comment",
-      "comment": "Make this shorter.",
-      "target": {
-        "id": "headline",
-        "selector": "h1#headline",
-        "text": "Show your agent what you mean"
-      }
-    },
-    {
-      "id": "8579…",
-      "kind": "edit",
-      "data": {
-        "before": "Ship your next idea faster.",
-        "after": "Plan and launch in one place."
+      "tool": "comment",
+      "summary": {
+        "title": "Comment",
+        "items": [],
+        "comment": "Make this shorter."
       },
-      "target": {
-        "id": "mock-headline",
-        "selector": "h3#mock-headline",
-        "text": "Ship your next idea faster.",
-        "anchor": { "quote": "Ship your next idea faster." }
-      }
-    },
-    {
-      "id": "c6f8…",
-      "kind": "form",
-      "comment": "Apply these choices to the first screen.",
-      "data": { "layout": "split", "button": "solid", "workflow": "layout" }
+      "targets": [
+        {
+          "id": "headline",
+          "selector": "h1#headline",
+          "text": "Show your agent what you mean"
+        }
+      ]
     }
   ]
 }</code></pre>

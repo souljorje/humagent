@@ -1,0 +1,455 @@
+import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  OPEN_PATH,
+  RPC_PATH,
+  type Input,
+  type WaitResult,
+} from '../../src/protocol';
+import type { Session } from '../../src/session';
+import { LIMITS } from '../../src/shared/limits';
+import { ownerClient } from '../fixtures';
+import { expect, test } from './fixtures';
+
+const tool = (page: Page) =>
+  page.getByRole('button', { name: 'Comment', exact: true });
+const panel = (page: Page) => page.getByRole('dialog', { name: 'Comment' });
+const field = (page: Page) =>
+  panel(page).getByRole('textbox', { name: 'Comment' });
+const composer = (page: Page) =>
+  page.getByRole('region', { name: 'Feedback composer' });
+const markers = (page: Page) => page.locator('[data-humagent-ui] .marker');
+
+async function comment(page: Page, selector: string, value: string) {
+  await tool(page).click();
+  await page.locator(selector).click();
+  await expect(field(page)).toBeFocused();
+  await field(page).fill(value);
+}
+
+test('the built demo restores drafts, delivers a comment, and clears its marker on receipt completion', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const source = opened.source.value;
+  const join = new URL(opened.url);
+  const current = new URL(page.url());
+  expect(join.pathname).toBe(OPEN_PATH);
+  expect(join.hash.length).toBeGreaterThan(1);
+  expect(current.origin).toBe(join.origin);
+  expect(current.pathname).toBe('/index.html');
+  expect(current.hash + current.search).toBe('');
+  expect(page.frames()).toHaveLength(1);
+
+  const first = 'Make the headline shorter.';
+  const next = 'Keep the new headline direct.';
+  await comment(page, '#headline', first);
+  await panel(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(markers(page)).toHaveCount(1);
+  await page.reload();
+  await humagent.ready();
+  await expect(composer(page)).toContainText(first);
+  await expect(markers(page)).toHaveCount(1);
+  await markers(page).click();
+  await expect(panel(page)).toContainText(first);
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+
+  const instruction = composer(page).getByRole('textbox', {
+    name: 'Instruction',
+  });
+  await instruction.fill('Keep the tone friendly.');
+  const receive = await humagent.wait(source);
+  const reviewId = await markers(page).getAttribute('data-review-id');
+  const request = page.waitForRequest(
+    (outgoing) => new URL(outgoing.url()).pathname === `${RPC_PATH}/send`,
+  );
+  await composer(page)
+    .getByRole('button', { name: 'Send', exact: true })
+    .click();
+  const sent = (await request).postDataJSON() as Input<'send'>;
+  expect(sent.resolution).toEqual({
+    page: source,
+    revision: sent.revision,
+    reviews: {
+      [reviewId!]: {
+        draftVersion: 1,
+        revision: sent.revision,
+        unresolved: [],
+      },
+    },
+  });
+  const delivery = await receive();
+  expect(delivery).toMatchObject({
+    status: 'feedback',
+    session: opened.session,
+    source: opened.source,
+    feedback: [
+      {
+        instruction: 'Keep the tone friendly.',
+        reviews: [
+          {
+            tool: 'comment',
+            summary: { comment: first },
+            targets: [
+              {
+                id: 'headline',
+                selector: 'h1#headline',
+                text: 'Show your agent what you mean',
+                point: { x: expect.any(Number), y: expect.any(Number) },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  if (!('receipt' in delivery)) throw new Error('Missing receipt');
+  await expect(markers(page)).toHaveAttribute('data-sent', 'true');
+  await expect(composer(page)).toContainText('No drafts yet.');
+  const interrupted = await humagent.wait(source, '--done', delivery.receipt);
+  await expect(markers(page)).toHaveCount(0);
+
+  await comment(page, '#headline', next);
+  await field(page).press('Enter');
+  await expect(markers(page)).toHaveCount(1);
+  await expect(composer(page)).toContainText(next);
+  await instruction.fill('Preserve the copy.');
+  await composer(page)
+    .getByRole('button', { name: 'Save instruction' })
+    .click();
+  await expect(
+    composer(page).getByRole('button', { name: 'Save instruction' }),
+  ).toBeDisabled();
+
+  const html = fs.readFileSync(source, 'utf8');
+  fs.writeFileSync(
+    source,
+    html.replace('Try another target', 'Try another element'),
+  );
+  await humagent.stop();
+  expect(await interrupted()).toEqual({
+    status: 'interrupted',
+    session: opened.session,
+  });
+  const resumed = await humagent.demo();
+  expect(resumed.session).toBe(opened.session);
+  expect(resumed.source.value).toBe(source);
+  await expect(
+    page.getByRole('heading', { name: 'Try another element' }),
+  ).toBeVisible();
+  await expect(markers(page)).toHaveCount(1);
+  await expect(composer(page)).toContainText(next);
+  await expect(instruction).toHaveValue('Preserve the copy.');
+});
+
+test('the composer sends large drafts and clears their markers after an ended receipt completes', async ({
+  page,
+  humagent,
+}) => {
+  const { source, session } = await humagent.demo();
+  fs.writeFileSync(
+    source.value,
+    fs
+      .readFileSync(source.value, 'utf8')
+      .replace('</h1>', `<span hidden>${'x'.repeat(4000)}</span></h1>`),
+  );
+  await page.reload();
+  await humagent.ready();
+  const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
+  await comment(page, '#headline', 'A comment on a long target.');
+  await field(page).press('Enter');
+  const draft = (await draftRequest).postDataJSON() as Input<'saveDraft'>;
+  expect(draft.review.targets[0]?.text).toHaveLength(4000);
+  await expect(markers(page)).toHaveCount(1);
+  const { dataDirectory } = await humagent
+    .run('status')
+    .result<{ dataDirectory: string }>();
+  await humagent.stop();
+  const file = path.join(dataDirectory, 'sessions', `${session}.json`);
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+    format: number;
+    session: Session;
+  };
+  const [saved] = stored.session.reviews;
+  const target = {
+    ...saved.targets[0],
+    selector: saved.targets[0].selector!.padEnd(LIMITS.text),
+  };
+  // Seed at the draft limit without transferring the growing snapshot for each save.
+  const reviews = Array.from({ length: LIMITS.pending }, () => ({
+    ...saved,
+    id: randomUUID(),
+    targets: [target],
+  }));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...stored, session: { ...stored.session, reviews } }),
+  );
+  await humagent.demo();
+  await expect(markers(page)).toHaveCount(LIMITS.pending);
+
+  const receive = await humagent.wait(source.value);
+  const sendRequest = page.waitForRequest(`**${RPC_PATH}/send`);
+  await composer(page)
+    .getByRole('button', { name: 'Send', exact: true })
+    .click();
+  const request = await sendRequest;
+  expect(request.postDataBuffer()!.length).toBeLessThan(256 * 1024);
+  const { page: sourcePage, revision } = saved.context;
+  expect(request.postDataJSON()).toEqual({
+    revision,
+    resolution: {
+      page: sourcePage,
+      revision,
+      reviews: Object.fromEntries(
+        reviews.map(({ id, draftVersion }) => [
+          id,
+          { draftVersion, revision, unresolved: [] },
+        ]),
+      ),
+    },
+  });
+  const delivery = await receive();
+  if (!('receipt' in delivery)) throw new Error('Missing receipt');
+  expect(
+    delivery.feedback[0].reviews.map(({ id, targets }) => ({ id, targets })),
+  ).toEqual(reviews.map(({ id, targets }) => ({ id, targets })));
+  await humagent.run('end', session).result();
+  await expect(composer(page).getByRole('alert')).toHaveText('Session ended.');
+  await expect(tool(page)).toBeDisabled();
+  await expect(markers(page)).toHaveCount(LIMITS.pending);
+
+  const done = await humagent
+    .run('wait', source.value, '--done', delivery.receipt, '--no-open')
+    .result<WaitResult>();
+  expect(done).toEqual({ status: 'ended', session });
+  await expect(markers(page)).toHaveCount(0);
+  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+});
+
+test('Send stays under the RPC body limit with many unresolved targets', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const owner = ownerClient(opened).client;
+  const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
+  await comment(page, '#headline', 'A draft with a resolved target.');
+  await field(page).press('Enter');
+  const { review } = (await draftRequest).postDataJSON() as Input<'saveDraft'>;
+  await expect(markers(page)).toHaveCount(1);
+  const draftId = await markers(page).getAttribute('data-review-id');
+  const unresolved = Array.from({ length: 20_000 }, () => ({}));
+  const largeReview = {
+    ...review,
+    targets: [...review.targets, ...unresolved],
+    summary: { ...review.summary, comment: 'A draft with missing targets.' },
+  };
+  const missingIds: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const { reviewId } = await owner.saveDraft({ review: largeReview });
+    missingIds.push(reviewId);
+  }
+  await expect(composer(page).getByText(/Target out of view/)).toHaveCount(3);
+
+  const receive = await humagent.wait(opened.source.value);
+  const sendRequest = page.waitForRequest(`**${RPC_PATH}/send`);
+  await composer(page)
+    .getByRole('button', { name: 'Send', exact: true })
+    .click();
+  const request = await sendRequest;
+  expect(request.postDataBuffer()!.length).toBeLessThan(256 * 1024);
+  const sent = request.postDataJSON() as Input<'send'>;
+  const { revision } = review.context;
+  expect(sent.resolution).toEqual({
+    page: opened.source.value,
+    revision,
+    reviews: {
+      [draftId!]: { draftVersion: 1, revision, unresolved: [] },
+      ...Object.fromEntries(
+        missingIds.map((id) => [
+          id,
+          {
+            draftVersion: 1,
+            revision,
+            partial: true,
+            unresolved: Array.from({ length: 16 }, (_, index) => index + 1),
+          },
+        ]),
+      ),
+    },
+  });
+  const delivery = await receive();
+  if (!('receipt' in delivery)) throw new Error('Missing receipt');
+  expect(delivery.feedback[0].reviews).toMatchObject([{ id: draftId }]);
+  const { session } = await owner.view({});
+  expect(session.pending.map(({ id }) => id)).toEqual(missingIds);
+});
+
+test('page styles and event handlers leave the tools working and ambiguous or edited elements lose their markers', async ({
+  page,
+  humagent,
+}) => {
+  const { source } = await humagent.demo();
+  const before = await tool(page).boundingBox();
+  // Use a same-origin stylesheet so the interference runs under the demo's CSP.
+  await page.route('**/interference.css', (route) =>
+    route.fulfill({
+      contentType: 'text/css',
+      body: `
+        html { transform: translateX(150px); }
+        body { transform: translateX(25px); }
+        [data-humagent-ui] { --ha-unit: 100px !important; }
+        [data-humagent-ui], [data-humagent-ui] *,
+        button, textarea, section, .marker {
+          display: none !important;
+          position: static !important;
+          transform: translate(-9999px, -9999px) !important;
+        }
+        main section { display: block !important; position: relative !important; transform: none !important; }
+      `,
+    }),
+  );
+  await page.addStyleTag({ url: '/interference.css' });
+  await page.evaluate(() => {
+    const host = document.querySelector('[data-humagent-ui]')!;
+    const stop = (event: Event) => event.stopImmediatePropagation();
+    for (const type of ['click', 'input', 'keydown']) {
+      document.body.addEventListener(type, stop, true);
+      host.addEventListener(type, stop, true);
+    }
+  });
+  expect(await tool(page).boundingBox()).toEqual(before);
+
+  const stalled = Promise.withResolvers<void>();
+  let attempts = 0;
+  await page.route(`**${RPC_PATH}/saveDraft`, async (route) => {
+    if (++attempts !== 1) {
+      await route.continue();
+      return;
+    }
+    await stalled.promise;
+    await route.abort().catch(() => {});
+  });
+  const original = 'Write a shorter headline.';
+  await comment(page, '#headline', original);
+  const save = panel(page).getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  try {
+    await expect(panel(page).getByRole('alert')).toHaveText(
+      'The request timed out.',
+      { timeout: 15000 },
+    );
+  } finally {
+    stalled.resolve();
+  }
+  await humagent.ready();
+  await expect(field(page)).toHaveValue(original);
+  expect(attempts).toBe(1);
+  await expect(markers(page)).toHaveCount(0);
+  await save.click();
+  await expect(panel(page)).toBeHidden();
+  await expect(markers(page)).toHaveCount(1);
+  expect(attempts).toBe(2);
+
+  await page
+    .locator('#headline')
+    .evaluate((headline) => headline.after(headline.cloneNode(true)));
+  await expect(markers(page)).toHaveCount(0);
+  await expect(composer(page)).toContainText('Target out of view');
+  await page
+    .locator('h1#headline')
+    .last()
+    .evaluate((headline) => headline.remove());
+  await expect(markers(page)).toHaveCount(1);
+
+  await page.locator('#headline').evaluate((headline) => {
+    headline.textContent = 'A different headline';
+  });
+  await expect(markers(page)).toHaveCount(0);
+  await expect(
+    composer(page).getByRole('button', { name: 'Send', exact: true }),
+  ).toBeDisabled();
+  await page.locator('#headline').evaluate((headline) => {
+    headline.textContent = 'Show  your agent  what you mean';
+  });
+  await expect(markers(page)).toHaveCount(1);
+
+  const headlines = page.locator('h1#headline');
+  await headlines.evaluate((headline) =>
+    headline.after(headline.cloneNode(true)),
+  );
+  await expect(markers(page)).toHaveCount(0);
+  await headlines.first().evaluate((headline) => headline.remove());
+  await expect(headlines).toHaveCount(1);
+  await expect(markers(page)).toHaveCount(0);
+
+  await page.locator('main').evaluate((main) => {
+    const element = document.createElement('aside');
+    element.textContent = 'An element with no ID';
+    main.prepend(element);
+  });
+  await comment(page, 'main > aside', 'Selector-only comment.');
+  await field(page).press('Enter');
+  await expect(markers(page)).toHaveCount(1);
+  await page
+    .locator('main > aside')
+    .evaluate((element) => element.after(element.cloneNode(true)));
+  await expect(markers(page)).toHaveCount(0);
+  await expect(composer(page)).toContainText(
+    'Selector-only comment. · Target out of view',
+  );
+
+  await page.locator('main').evaluate((main) => {
+    const container = document.createElement('article');
+    const first = document.createElement('p');
+    first.textContent = 'Identical paragraph';
+    container.append(first, first.cloneNode(true));
+    main.prepend(container);
+  });
+  const twins = page.locator('main > article > p');
+  await comment(
+    page,
+    'main > article > p:first-child',
+    'On the first paragraph.',
+  );
+  await field(page).press('Enter');
+  await expect(markers(page)).toHaveCount(1);
+  await twins.first().evaluate((paragraph) => paragraph.remove());
+  await expect(twins).toHaveCount(1);
+  await expect(markers(page)).toHaveCount(0);
+  await expect(composer(page)).toContainText(
+    'On the first paragraph. · Target out of view',
+  );
+
+  const html = fs.readFileSync(source.value, 'utf8');
+  fs.writeFileSync(
+    source.value,
+    html.replace(
+      /<main\b[^>]*>/,
+      '$&<article id="paragraphs"><p>First paragraph</p><p>Second paragraph</p></article>',
+    ),
+  );
+  await page.reload();
+  await humagent.ready();
+  await expect(markers(page)).toHaveCount(1);
+  await comment(page, '#paragraphs > p:first-child', 'A distinct paragraph.');
+  await field(page).press('Enter');
+  await expect(markers(page)).toHaveCount(2);
+  await page.reload();
+  await humagent.ready();
+  await expect(markers(page)).toHaveCount(2);
+  await page
+    .locator('#paragraphs > p')
+    .first()
+    .evaluate((paragraph) => {
+      paragraph.replaceWith(paragraph.cloneNode(true));
+    });
+  await expect(markers(page)).toHaveCount(1);
+  await expect(composer(page)).toContainText(
+    'A distinct paragraph. · Target out of view',
+  );
+});

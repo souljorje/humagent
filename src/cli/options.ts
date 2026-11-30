@@ -3,14 +3,7 @@ import path from 'node:path';
 
 import { ensure } from '@/shared/validate';
 
-const booleanFlags = new Set([
-  'no-open',
-  'no-wait',
-  'network',
-  'help',
-  'version',
-  'json',
-]);
+const booleanFlags = new Set(['help', 'version', 'json']);
 export interface Options {
   flags: ReadonlyMap<string, string>;
   positional: readonly string[];
@@ -20,7 +13,7 @@ export interface Options {
 /** Parse the command line. `known` holds the flags of all commands. */
 export function parse(
   args: readonly string[],
-  known: ReadonlySet<string>,
+  known: ReadonlyMap<string, 'boolean' | 'string'>,
 ): Options {
   const flags = new Map<string, string>();
   const positional: string[] = [];
@@ -43,7 +36,7 @@ export function parse(
     const [name, ...inline] = arg.slice(2).split('=');
     const key = name!;
     ensure(!flags.has(key), `Do not repeat --${key}.`);
-    if (booleanFlags.has(key)) {
+    if (booleanFlags.has(key) || known.get(key) === 'boolean') {
       ensure(inline.length === 0, `--${key} does not accept a value.`);
       flags.set(key, 'true');
     } else {

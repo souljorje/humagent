@@ -1,51 +1,124 @@
 #!/usr/bin/env node
+import type { Input, Operation } from '@/protocol';
+import { operations } from '@/protocol';
 import { runtimeName, version } from '@/server/version';
 import { errorMessage } from '@/shared/errors';
 import { ensure } from '@/shared/validate';
-
-import { commands, loop } from './commands';
-import { HELP } from './help';
+import {
+  commandFlags,
+  local,
+  localCommands,
+  runAgent,
+  type AgentCommand,
+} from './commands';
+import { help } from './help';
 import { parse } from './options';
 import { output, outputError } from './output';
 
-async function main() {
-  const allFlags = [...Object.values(commands), loop].flatMap(
-    (command) => command.flags,
+const agent = new Map<string, Operation>(
+  Object.entries<Operation>(operations).filter(([, operation]) =>
+    operation.roles.includes('agent'),
+  ),
+);
+
+function knownFlags() {
+  return new Map(
+    [
+      ...Array.from(agent, ([name, op]) => [
+        ...(op.cli?.flags ?? []),
+        ...commandFlags(name),
+      ]).flat(),
+      ...Object.entries(local).flatMap(([name, op]) => [
+        ...op.flags,
+        ...commandFlags(name),
+      ]),
+    ].map(({ name, type }) => [name, type] as const),
   );
-  const options = parse(process.argv.slice(2), new Set(allFlags));
+}
+
+function isLocal(name: string): name is keyof typeof local {
+  return Object.hasOwn(local, name);
+}
+
+function inputOf(
+  name: string,
+  op: Operation,
+  argument: string | undefined,
+  flags: ReadonlyMap<string, string>,
+) {
+  const { positional, flags: inputs = [] } = op.cli ?? {};
+  ensure(
+    positional || argument === undefined,
+    `${name} does not accept a positional argument.`,
+  );
+  ensure(
+    !positional?.required || argument,
+    `Specify ${positional?.description}. Run humagent ${name} --help.`,
+  );
+  const input: Record<string, string | boolean> = {};
+  if (argument !== undefined && positional) input[positional.field] = argument;
+  for (const { name, field, type } of inputs) {
+    const value = flags.get(name);
+    if (value !== undefined) input[field] = type === 'boolean' ? true : value;
+  }
+  const parsed = op.input.safeParse(input);
+  ensure(parsed.success, `Invalid arguments for ${name}. Run humagent --help.`);
+  return parsed.data as Input<AgentCommand>;
+}
+
+async function main() {
+  const options = parse(process.argv.slice(2), knownFlags());
   const { flags, positional } = options;
   if (flags.has('version')) {
     if (flags.has('json')) await output({ version });
     else console.log(version);
     return;
   }
-  const [name] = positional;
-  if (!name || name === 'help' || flags.has('help')) {
-    console.log(HELP);
+  const [first, second] = positional;
+  if (!first || first === 'help' || flags.has('help')) {
+    console.log(help(agent));
     return;
   }
-  // A first argument that is no command is a source for the agent loop.
-  const known = Object.hasOwn(commands, name);
-  const command = known ? commands[name]! : loop;
-  const argument = known ? positional[1] : name;
-  ensure(
-    positional.length <= (known ? 2 : 1),
-    'Too many arguments. Quote file paths that contain spaces.',
-  );
-  for (const key of flags.keys())
-    ensure(
-      ['home', 'json'].includes(key) || command.flags.includes(key),
-      `--${key} is not valid for ${name}.`,
-    );
-  if (!command.argument)
-    ensure(!argument, `${name} does not accept a positional argument.`);
   if (runtimeName === 'node')
     ensure(
       Number(process.versions.node.split('.')[0]) >= 24,
       'Use Node.js 24 or later, or run this command with Bun 1.4.4 or later.',
     );
-  await command.run(argument, options);
+
+  const name = agent.has(first) || isLocal(first) ? first : 'wait';
+  const explicit = name === first;
+  const argument = explicit ? second : first;
+  ensure(
+    positional.length <= (explicit ? 2 : 1),
+    'Too many arguments. Quote file paths that contain spaces.',
+  );
+  const operation = agent.get(name);
+  const inputs =
+    operation?.cli?.flags ?? (isLocal(name) ? local[name].flags : []);
+  const allowed = new Set([
+    'home',
+    'json',
+    ...[...inputs, ...commandFlags(name)].map((flag) => flag.name),
+  ]);
+  for (const key of flags.keys())
+    ensure(allowed.has(key), `--${key} is not valid for ${name}.`);
+
+  if (isLocal(name)) {
+    ensure(
+      argument === undefined,
+      `${name} does not accept a positional argument.`,
+    );
+    await localCommands[name](options);
+  } else {
+    ensure(operation, 'Unknown operation');
+    await runAgent(
+      name as AgentCommand,
+      inputOf(name, operation, argument, flags),
+      options,
+    );
+  }
 }
+
 main().catch(async (error) => {
   await outputError(errorMessage(error));
   process.exitCode = 1;

@@ -1,15 +1,11 @@
-/** What the human gives feedback on: an HTML file or a localhost app. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-
-import { localUrl } from '@/server/validate';
-import type { Source } from '@/shared/feedback';
+import type { Session } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
 
-import { digest } from './documents';
-import { fetchDocument } from './upstream';
+export const isHtml = (file: string) => /\.html?$/i.test(file);
+export const isUrl = (value: string) => /^[a-z][a-z\d+.-]*:\/\//i.test(value);
 
-/** Classify filesystem errors while opening a source or checking its revision. */
 export function sourceFileError(error: unknown): never {
   switch ((error as NodeJS.ErrnoException)?.code) {
     case 'ENOENT':
@@ -29,38 +25,40 @@ export function sourceFileError(error: unknown): never {
   }
 }
 
+export function within(root: string, candidate: string) {
+  const relative = path.relative(root, candidate);
+  return (
+    relative !== '..' &&
+    !relative.startsWith('..' + path.sep) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+export function sourceRoot(file: string, directory: string) {
+  ensure(path.isAbsolute(file) && isHtml(file), 'Specify an HTML file');
+  const root = path.dirname(path.resolve(file));
+  ensure(
+    !path.basename(file).startsWith('.') &&
+      !within(root, directory) &&
+      (!within(directory, root) || within(path.join(directory, 'demos'), root)),
+    'Use a public source directory outside Humagent private state',
+    'FORBIDDEN',
+    403,
+  );
+  return root;
+}
+
 export async function sourceOf(
   value: string,
+  directory: string,
   network = false,
-): Promise<Source> {
-  if (/^https?:/i.test(value)) {
-    const url = URL.parse(value);
-    ensure(
-      url && localUrl(url),
-      'Only explicit HTTP localhost/127.0.0.1 sources are supported',
-    );
-    url.hostname = '127.0.0.1';
-    url.hash = '';
-    return { kind: 'url', value: url.href, network: true };
-  }
+): Promise<Session['source']> {
+  ensure(!isUrl(value) && isHtml(value), 'Specify an HTML file');
   const canonical = await fs
     .realpath(path.resolve(value))
     .catch(sourceFileError);
-  ensure(
-    /\.html?$/i.test(canonical),
-    'Humagent opens HTML files or localhost apps. Markdown rendering is not implemented.',
-  );
-  return {
-    kind: 'file',
-    value: canonical,
-    root: path.dirname(canonical),
-    network,
-  };
-}
-export async function sourceRevision(source: Source) {
-  return digest(
-    source.kind === 'file'
-      ? await fs.readFile(source.value).catch(sourceFileError)
-      : await fetchDocument(new URL(source.value)),
-  );
+  const root = sourceRoot(canonical, directory);
+  const stat = await fs.stat(canonical).catch(sourceFileError);
+  ensure(stat.isFile(), 'Expected an HTML file');
+  return { kind: 'file', value: canonical, root, network };
 }

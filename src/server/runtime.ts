@@ -1,134 +1,224 @@
-/** One running server: its state, its page servers, and its end. */
-import type http from 'node:http';
-import path from 'node:path';
-
-import type { OpenedSession } from '@/shared/api';
-import type { WorkspaceView } from '@/shared/feedback';
-import { ensure } from '@/shared/validate';
-
-import { builtSdk } from './assets';
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
 import {
-  type Client,
-  type PageServer,
-  startPageServer,
-} from './pages/page-server';
-import { sourceOf, sourceRevision } from './pages/sources';
+  OPEN_PATH,
+  type OpenedSession,
+  type OwnerSnapshot,
+  type WaitResult,
+} from '@/protocol';
+import { agentView, ownerView, type Session, type Write } from '@/session';
+import { ensure } from '@/shared/validate';
+import type { Assets } from './assets';
+import { registerRpc } from './bridge/rpc';
+import { closeListener } from './listener';
+import { startPageServer, type PageServer } from './pages/page-server';
+import { sourceRoot } from './pages/sources';
 import type { Claim } from './record';
-import type { Store } from './sessions/store';
+import { write, type Store } from './sessions/store';
 
-/** An open workspace reads its session about once per second. */
-const VIEWING_TIME = 3000;
+export type Waiter = PromiseWithResolvers<WaitResult> & {
+  readonly signal: AbortSignal;
+  readonly onAbort: () => void;
+};
 
 export interface Runtime {
   readonly directory: string;
   readonly token: string;
-  readonly store: Store;
   readonly claim: Claim;
-  /** Where browser code comes from in development. */
-  readonly client: Client | undefined;
-  readonly pageServers: Map<string, Promise<PageServer>>;
-  /** When a workspace last read each session. */
-  readonly viewed: Map<string, number>;
-  /** The control origin, after the server listens. */
+  readonly store: Store;
+  readonly assets: Assets;
+  readonly pages: Map<string, Promise<PageServer>>;
+  readonly retired: Set<Promise<void>>;
+  readonly waiting: Map<string, Waiter>;
+  readonly working: Set<string>;
   origin: string;
+  listener?: Server;
   closing?: Promise<void>;
 }
 
-const clientOf = ({ client, origin }: Runtime): Client =>
-  client ?? { workspace: `${origin}/`, sdk: builtSdk() };
+export function ownerSnapshot(session: Session): OwnerSnapshot {
+  return { version: session.version, session: ownerView(session) };
+}
 
-/** A failed start does not block the next one. */
-async function startPage(runtime: Runtime, id: string, client: Client) {
+export const agentStatus = (runtime: Runtime, session: Session) =>
+  agentView(
+    session,
+    runtime.waiting.has(session.id),
+    runtime.working.has(session.id),
+  );
+
+async function startPage(runtime: Runtime, session: Session) {
+  const { id, source, sessionKey } = session;
+  ensure(sessionKey, 'Missing stored session key');
   try {
-    return await startPageServer(runtime.store, id, client);
+    return await startPageServer(
+      source,
+      sessionKey,
+      runtime.assets,
+      () => {
+        const current = runtime.store.sessions.get(id);
+        return current && ownerSnapshot(current);
+      },
+      (app, origin) =>
+        registerRpc(
+          app,
+          runtime,
+          { role: 'owner', session: id, key: sessionKey },
+          origin,
+        ),
+    );
   } catch (error) {
-    runtime.pageServers.delete(id);
+    runtime.pages.delete(id);
     throw error;
   }
 }
 
-export function pageServer(runtime: Runtime, id: string) {
-  const running = runtime.pageServers.get(id);
+export function pageServer(runtime: Runtime, session: Session) {
+  // Receipt recovery can use a stored source whose file no longer exists.
+  sourceRoot(session.source.value, runtime.directory);
+  const running = runtime.pages.get(session.id);
   if (running) return running;
-  const started = startPage(runtime, id, clientOf(runtime));
-  runtime.pageServers.set(id, started);
+  const started = startPage(runtime, session);
+  runtime.pages.set(session.id, started);
   return started;
 }
 
-export async function snapshot(
-  { pageServers, store }: Runtime,
-  id: string,
-): Promise<WorkspaceView> {
-  const page = await pageServers.get(id);
-  const session = store.view(id);
-  ensure(
-    page,
-    'Session is not attached. Open its source again.',
-    'NOT_ATTACHED',
-    409,
-  );
-  const { origin, frameUrl, channel } = page;
-  return { ...session, page: { origin, frameUrl, channel } };
-}
-
-export async function openSession(
-  runtime: Runtime,
-  value: string,
-  network: boolean,
-): Promise<OpenedSession> {
-  const { directory, store, viewed } = runtime;
-  const source = await sourceOf(value, network);
-  const { kind, root } = source;
-  if (kind === 'file') {
-    const relative = path.relative(root!, directory);
-    ensure(
-      relative.startsWith('..') || path.isAbsolute(relative),
-      'Use an artifact directory that does not contain Humagent private state',
-      'FORBIDDEN',
-      403,
-    );
-  }
-  const session = store.open(source, await sourceRevision(source));
-  const { id, sessionKey } = session;
-  await pageServer(runtime, id);
+export function openedSession(
+  session: Session,
+  page: PageServer,
+): OpenedSession {
   return {
-    session: id,
-    url: `${clientOf(runtime).workspace}?session=${id}#${sessionKey}`,
-    // A browser already shows this session, so the caller need not open another.
-    viewing: Date.now() - (viewed.get(id) ?? 0) < VIEWING_TIME,
-    source: session.source,
-    note:
-      kind === 'file'
-        ? `Only supported files in ${root} are served. Source is read-only.`
-        : 'Trusted local app proxy. Cookies and cookie authentication are not supported.',
+    session: session.id,
+    url: `${page.origin}${OPEN_PATH}#${session.sessionKey}`,
+    viewing: page.viewing(),
+    source: { kind: session.source.kind, value: session.source.value },
+    note: 'Humagent serves supported files in the source directory.',
   };
 }
 
-async function closePage(page: Promise<PageServer>) {
-  await (await page).close();
+function publish(runtime: Runtime, session: Session, next: Session | null) {
+  const page = runtime.pages.get(session.id);
+  if (!page) return;
+  const view = ownerSnapshot(
+    next ?? {
+      ...session,
+      ended: true,
+      version: session.version + 1,
+      reviews: [],
+      feedback: [],
+      instruction: '',
+    },
+  );
+  if (next) {
+    void page.then((server) => server.publish(view)).catch(() => {});
+    return;
+  }
+  runtime.pages.delete(session.id);
+  const retired = page.then((server) => {
+    server.publish(view);
+    return server.close();
+  });
+  runtime.retired.add(retired);
+  void retired.finally(() => runtime.retired.delete(retired)).catch(() => {});
 }
 
-export const closePages = ({ pageServers }: Runtime) =>
-  Array.from(pageServers.values(), closePage);
+type RuntimeWrite = Write extends infer T
+  ? T extends Write
+    ? Omit<T, 'at'>
+    : never
+  : never;
 
-export async function closeServer(server: http.Server) {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  server.closeAllConnections();
-  server.close(() => resolve());
-  await promise;
+export function change(
+  runtime: Runtime,
+  session: Session,
+  input: RuntimeWrite,
+) {
+  const result = write(runtime.store, session, { ...input, at: Date.now() });
+  if (!result.session?.receipt) runtime.working.delete(session.id);
+  if (result.session !== session) publish(runtime, session, result.session);
+  return result;
 }
 
-async function shutDown(runtime: Runtime, server: http.Server) {
-  runtime.store.interruptWaits();
-  await Promise.all(closePages(runtime));
-  await closeServer(server);
-  // A later server replaces a record that this one could not remove.
+export function release(runtime: Runtime, id: string, waiter: Waiter) {
+  if (runtime.waiting.get(id) !== waiter) return false;
+  runtime.waiting.delete(id);
+  waiter.signal.removeEventListener('abort', waiter.onAbort);
+  return true;
+}
+
+export function settle(
+  runtime: Runtime,
+  id: string,
+  waiter: Waiter,
+  result: WaitResult,
+) {
+  if (release(runtime, id, waiter)) waiter.resolve(result);
+}
+
+export function reserve(runtime: Runtime, id: string, signal: AbortSignal) {
+  ensure(
+    !runtime.waiting.has(id),
+    'Another agent is already waiting',
+    'LISTENER_ACTIVE',
+    409,
+  );
+  const waiter: Waiter = {
+    ...Promise.withResolvers<WaitResult>(),
+    signal,
+    onAbort: () =>
+      settle(runtime, id, waiter, { status: 'interrupted', session: id }),
+  };
+  runtime.waiting.set(id, waiter);
+  signal.addEventListener('abort', waiter.onAbort, { once: true });
+  if (signal.aborted) waiter.onAbort();
+  return waiter;
+}
+
+export function deliver(runtime: Runtime, session: Session) {
+  const { id } = session;
+  const waiter = runtime.waiting.get(id);
+  if (!waiter) return;
   try {
-    runtime.claim.release();
-  } catch {}
+    const { delivery } = change(runtime, session, {
+      type: 'take',
+      role: 'agent',
+      receipt: randomUUID(),
+    });
+    if (delivery) {
+      runtime.working.add(id);
+      settle(runtime, id, waiter, { ...delivery, session: id });
+    }
+  } catch (error) {
+    if (release(runtime, id, waiter)) waiter.reject(error);
+  }
 }
 
-export function closeRuntime(runtime: Runtime, server: http.Server) {
-  runtime.closing ??= shutDown(runtime, server);
+async function shutDown(runtime: Runtime) {
+  for (const [id, waiter] of runtime.waiting)
+    settle(runtime, id, waiter, { status: 'interrupted', session: id });
+  try {
+    const pages = Array.from(runtime.pages.values(), async (page) =>
+      (await page).close(),
+    );
+    const listener = runtime.listener;
+    const stop =
+      listener && setTimeout(() => listener.closeAllConnections(), 1000);
+    stop?.unref();
+    try {
+      await Promise.allSettled([
+        ...pages,
+        ...runtime.retired,
+        ...(listener ? [closeListener(listener)] : []),
+      ]);
+    } finally {
+      clearTimeout(stop);
+    }
+  } finally {
+    runtime.claim.release();
+  }
+}
+
+export function closeRuntime(runtime: Runtime) {
+  runtime.closing ??= shutDown(runtime);
   return runtime.closing;
 }

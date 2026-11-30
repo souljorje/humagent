@@ -1,26 +1,39 @@
-/** HTML documents: their size limit, their revision, and the SDK that each one loads. */
 import { createHash } from 'node:crypto';
+import type { JoinBootstrap, OwnerBootstrap } from '@/protocol';
+import type { DocumentAssets } from '@/server/assets';
 
-import { type Bootstrap, BOOTSTRAP_ID } from '@/shared/bridge';
-
-/** The URLs of the page SDK. */
-export interface Sdk {
-  script: string;
-  styles: readonly string[];
-}
 export const DOCUMENT_LIMIT = 8 * 1024 * 1024;
-/** Attach the SDK to the HTML of a route. */
-export type Decorate = (bytes: Buffer, route: string) => string;
-
-export const digest = (value: string | Buffer) =>
+export const digest = (value: Uint8Array) =>
   createHash('sha256').update(value).digest('hex');
-/** The bootstrap is inert data, so an application policy without inline scripts still allows it. */
-export function inject(html: string, bootstrap: Bootstrap, sdk: Sdk) {
-  // Insert after the initial doctype, not a regex-matched </body> inside a script.
+
+function bootstrapScript(bootstrap: JoinBootstrap | OwnerBootstrap) {
+  const data = JSON.stringify(bootstrap).replaceAll('<', '\\u003c');
+  return `<script type="application/json" id="__humagent-bootstrap">${data}</script>`;
+}
+
+export function joinDocument(sourcePath: string, script: string) {
+  return `<!doctype html><meta charset="utf-8"><title>Open Humagent</title>${bootstrapScript({ sourcePath })}<script type="module" src="${script}"></script>`;
+}
+
+export function inject(
+  html: string,
+  bootstrap: OwnerBootstrap,
+  assets: DocumentAssets,
+) {
+  // Insert after the initial doctype, before any source scripts run.
   const prefix = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '';
-  const links = sdk.styles
+  const links = assets.styles
     .map((href) => `<link rel="stylesheet" href="${href}">`)
     .join('');
-  const encoded = JSON.stringify(bootstrap).replaceAll('<', '\\u003c');
-  return `${prefix}<script type="application/json" id="${BOOTSTRAP_ID}">${encoded}</script>${links}<script type="module" src="${sdk.script}"></script>${html.slice(prefix.length)}`;
+  return `${prefix}${bootstrapScript(bootstrap)}${links}<script type="module" src="${assets.script}"></script>${html.slice(prefix.length)}`;
 }
+
+export function sourcePolicy(origin: string, network: boolean) {
+  const net = network ? ' http: https: ws: wss:' : '';
+  const inline = network ? " 'unsafe-inline'" : '';
+  const socket = origin.replace(/^http:/, 'ws:');
+  return `default-src 'none'; script-src 'self'${inline}${net}; style-src 'self' 'unsafe-inline'${net}; img-src 'self' data: blob:${net}; font-src 'self' data:${net}; connect-src 'self' ${socket}${net}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`;
+}
+
+export const JOIN_POLICY =
+  "default-src 'none'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";

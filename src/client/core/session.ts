@@ -1,0 +1,240 @@
+import { createClient, RpcError, type Client, type Input } from '@/protocol';
+import {
+  LIVE_HEARTBEAT_MS,
+  LIVE_KEY_PREFIX,
+  LIVE_PATH,
+  LIVE_PROTOCOL,
+  type LiveMessage,
+  type OwnerSnapshot,
+} from '@/protocol/contracts';
+import { errorMessage } from '@/shared/errors';
+import { signal, type Signal } from '@/shared/signal';
+
+export type Connection =
+  'connecting' | 'connected' | 'reconnecting' | 'stopped';
+
+const RETRY_DELAYS = [1000, 2000, 5000, 10000];
+const WRITE_TIMEOUT_MS = 10000;
+
+interface Runtime {
+  readonly client: Client;
+  readonly url: URL;
+  readonly protocols: string[];
+  readonly connection: Signal<Connection>;
+  readonly snapshot: Signal<OwnerSnapshot | undefined>;
+  readonly error: Signal<string>;
+  readonly busy: Signal<boolean>;
+  socket?: WebSocket;
+  retry?: ReturnType<typeof setTimeout>;
+  deadline?: ReturnType<typeof setTimeout>;
+  attempt: number;
+}
+
+function socketUrl(origin: string) {
+  const url = new URL(LIVE_PATH, origin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url;
+}
+
+function liveMessage(value: unknown): LiveMessage | undefined {
+  if (typeof value !== 'string') return;
+  try {
+    const message = JSON.parse(value) as LiveMessage | null;
+    if (message?.event === 'heartbeat') return message;
+    if (
+      message?.event === 'snapshot' &&
+      Number.isSafeInteger(message.version) &&
+      typeof message.session?.ended === 'boolean' &&
+      typeof message.session.instruction === 'string' &&
+      Array.isArray(message.session.pending) &&
+      Array.isArray(message.session.sent)
+    )
+      return message;
+  } catch {
+    // The next valid snapshot still describes the whole view.
+  }
+}
+
+function terminal(error: unknown) {
+  return (
+    error instanceof RpcError &&
+    [401, 403, 404, 410].includes(error.status ?? 0)
+  );
+}
+
+function stop(runtime: Runtime, message: string) {
+  if (runtime.connection() === 'stopped') return;
+  runtime.connection.set('stopped');
+  clearTimeout(runtime.retry);
+  clearTimeout(runtime.deadline);
+  runtime.socket?.close();
+  runtime.error.set(message);
+}
+
+function receive(runtime: Runtime, next: OwnerSnapshot) {
+  if (runtime.connection() === 'stopped') return;
+  const current = runtime.snapshot();
+  if (current && next.version <= current.version) return;
+  runtime.snapshot.set(next);
+  if (!next.session.ended) return;
+  if (next.session.sent.length) runtime.error.set('Session ended.');
+  else stop(runtime, 'Session ended.');
+}
+
+async function checkAccess(runtime: Runtime) {
+  // A browser reports a refused WebSocket upgrade as an ordinary socket failure.
+  try {
+    const view = await runtime.client.view(
+      {},
+      { signal: AbortSignal.timeout(4000) },
+    );
+    if (view.session.ended) receive(runtime, view);
+  } catch (cause) {
+    if (terminal(cause)) stop(runtime, errorMessage(cause));
+  }
+}
+
+function reconnect(runtime: Runtime) {
+  if (runtime.connection() === 'stopped') return;
+  runtime.connection.set('reconnecting');
+  const delay =
+    RETRY_DELAYS[runtime.attempt++] ??
+    10000 + Math.floor(Math.random() * 20001);
+  runtime.retry = setTimeout(() => open(runtime), delay);
+  void checkAccess(runtime);
+}
+
+function expectLiveMessage(runtime: Runtime, socket: WebSocket) {
+  clearTimeout(runtime.deadline);
+  runtime.deadline = setTimeout(() => {
+    if (runtime.socket !== socket) return;
+    // Retry even when the old socket cannot finish its close handshake.
+    runtime.socket = undefined;
+    socket.close();
+    reconnect(runtime);
+  }, LIVE_HEARTBEAT_MS * 2);
+}
+
+function onMessage(
+  runtime: Runtime,
+  socket: WebSocket,
+  { data }: MessageEvent,
+) {
+  if (runtime.socket !== socket || runtime.connection() === 'stopped') return;
+  const message = liveMessage(data);
+  if (!message) return;
+  if (message.event === 'heartbeat') {
+    if (runtime.connection() === 'connected')
+      expectLiveMessage(runtime, socket);
+    return;
+  }
+  receive(runtime, { version: message.version, session: message.session });
+  if (runtime.connection() === 'stopped') return;
+  runtime.attempt = 0;
+  runtime.connection.set('connected');
+  expectLiveMessage(runtime, socket);
+}
+
+function onClose(runtime: Runtime, socket: WebSocket, { code }: CloseEvent) {
+  if (runtime.socket !== socket) return;
+  runtime.socket = undefined;
+  clearTimeout(runtime.deadline);
+  if (code === 1008)
+    stop(runtime, 'Session access refused. Open the private link again.');
+  else reconnect(runtime);
+}
+
+function open(runtime: Runtime) {
+  try {
+    const socket = new WebSocket(runtime.url, runtime.protocols);
+    runtime.socket = socket;
+    socket.onmessage = (event) => onMessage(runtime, socket, event);
+    socket.onclose = (event) => onClose(runtime, socket, event);
+    expectLiveMessage(runtime, socket);
+  } catch {
+    reconnect(runtime);
+  }
+}
+
+async function write(
+  runtime: Runtime,
+  request: (options: { signal: AbortSignal }) => Promise<OwnerSnapshot>,
+) {
+  if (runtime.busy() || runtime.snapshot()?.session.ended) return false;
+  const connection = runtime.connection();
+  if (connection !== 'connected') {
+    if (connection !== 'stopped')
+      runtime.error.set('Reconnect before trying again.');
+    return false;
+  }
+  runtime.busy.set(true);
+  runtime.error.set('');
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
+  try {
+    receive(runtime, await request({ signal: controller.signal }));
+    return true;
+  } catch (cause) {
+    const message = controller.signal.aborted
+      ? 'The request timed out.'
+      : errorMessage(cause);
+    if (cause instanceof RpcError && cause.code === 'ENDED') {
+      runtime.error.set(message);
+      void checkAccess(runtime);
+    } else if (terminal(cause)) stop(runtime, message);
+    else if (runtime.connection() !== 'stopped') runtime.error.set(message);
+    return false;
+  } finally {
+    clearTimeout(deadline);
+    runtime.busy.set(false);
+  }
+}
+
+export function ownerSession(origin: string, key: string | null) {
+  const client = createClient({
+    origin,
+    auth: { role: 'owner', key: key ?? '' },
+  });
+  const runtime: Runtime = {
+    client,
+    url: socketUrl(origin),
+    protocols: [LIVE_PROTOCOL, LIVE_KEY_PREFIX + key],
+    connection: signal('connecting'),
+    snapshot: signal(undefined),
+    error: signal(''),
+    busy: signal(false),
+    attempt: 0,
+  };
+  if (key) open(runtime);
+  else stop(runtime, 'Open the private Humagent link to connect.');
+
+  return {
+    connection: runtime.connection,
+    snapshot: runtime.snapshot,
+    busy: runtime.busy,
+    error: runtime.error,
+    saveDraft: (input: Input<'saveDraft'>) =>
+      write(runtime, (options) => client.saveDraft(input, options)),
+    setInstruction: (instruction: string) =>
+      write(runtime, (options) =>
+        client.setInstruction({ instruction }, options),
+      ),
+    send: (input: Input<'send'>) =>
+      write(runtime, (options) => client.send(input, options)),
+  };
+}
+
+export type OwnerSession = ReturnType<typeof ownerSession>;
+
+export type OwnerState = Pick<
+  OwnerSession,
+  'connection' | 'snapshot' | 'busy' | 'error'
+>;
+
+export function canWrite(session: OwnerState) {
+  return (
+    session.connection() === 'connected' &&
+    !session.snapshot()?.session.ended &&
+    !session.busy()
+  );
+}
