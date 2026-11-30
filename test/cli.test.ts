@@ -85,11 +85,11 @@ for (const runtime of ['bun', 'node'])
       assert.equal(sent.status, 200);
       const batch = await pending;
       assert.equal(batch.status, 'feedback');
-      assert.equal(batch.events[0].instruction, 'Check this interface.');
-      assert.equal(batch.events[0].revision, snapshot.revision);
+      assert.equal(batch.feedback[0].instruction, 'Check this interface.');
+      assert.equal(batch.feedback[0].revision, snapshot.revision);
       assert.equal(batch.session, opened.session);
-      // The current receipt is ready to complete.
-      assert.equal((await run('status', opened.session)).agent, 'sent');
+      // A delivered event means that the agent works on it.
+      assert.equal((await run('status', opened.session)).agent, 'working');
 
       // An unacknowledged event survives a restart. Only its newest receipt is valid.
       await stop();
@@ -97,12 +97,12 @@ for (const runtime of ['bun', 'node'])
       assert.equal(resumed.session, opened.session);
       assert.equal((await run('status', opened.session)).agent, 'sent');
       const redelivered = await run(source, '--no-open');
-      assert.equal(redelivered.events[0].id, batch.events[0].id);
-      assert.equal(redelivered.events[0].deliveries, 2);
+      assert.equal(redelivered.feedback[0].id, batch.feedback[0].id);
+      assert.equal(redelivered.feedback[0].deliveries, 2);
       await assert.rejects(() =>
         run(source, '--no-wait', '--no-open', '--done', batch.receipt),
       );
-      assert.equal((await run('status', opened.session)).agent, 'sent');
+      assert.equal((await run('status', opened.session)).agent, 'working');
       // `--done` completes the receipt, then waits again.
       const next = run(source, '--no-open', '--done', redelivered.receipt);
       for (
@@ -126,9 +126,14 @@ test('the demo opens the editable plan and keeps local edits on the next run', a
     const opened = await run('demo', '--no-open');
     const snapshot = await run('status', opened.session);
     assert.match(
-      await (await fetch(snapshot.surface.frameUrl)).text(),
+      await (await fetch(snapshot.page.frameUrl)).text(),
       /Show your agent what you mean/,
     );
+    const styles = await fetch(
+      new URL('css-variables.css', snapshot.page.frameUrl),
+    );
+    assert.equal(styles.status, 200);
+    assert.match(await styles.text(), /--ha-unit: 4px/);
     fs.appendFileSync(snapshot.source.value, '\n<!-- Local demo edit -->');
     assert.equal((await run('demo', '--no-open')).session, opened.session);
     assert.match(

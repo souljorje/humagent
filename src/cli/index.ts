@@ -4,10 +4,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createRuntime } from '../runtime/server.js';
-import { ensure } from '../runtime/validate.js';
+import { createServer } from '../server/server.js';
+import { ensure } from '../server/validate.js';
 import { errorMessage } from '../shared/errors.js';
-import { version, runtimeName, runtimeVersion } from '../runtime/version.js';
+import { version, runtimeName, runtimeVersion } from '../server/version.js';
 
 const HELP = `Humagent ${version}
 Work with your agent through a page, prototype, or local application.
@@ -42,7 +42,6 @@ Install the agent skill separately: npx skills add souljorje/humagent
 const booleanFlags = new Set([
   'no-open',
   'no-wait',
-  'start',
   'network',
   'help',
   'version',
@@ -230,13 +229,18 @@ function openBrowser(url: string) {
   child.unref();
 }
 function sessionRoute(argument: string | undefined) {
-  ensure(argument && /^[\w-]+$/.test(argument), 'Specify a session ID.');
+  ensure(
+    argument && /^[\w-]+$/.test(argument),
+    'Specify a session ID from the open command.',
+  );
   return `/api/sessions/${argument}`;
 }
 interface Opened {
   url: string;
   session: string;
   note: string;
+  /** A browser already shows the session. */
+  viewing: boolean;
 }
 /** Check a source argument. Return a URL as it is and a file as an absolute path. */
 function sourceOf(argument: string | undefined) {
@@ -270,61 +274,22 @@ interface Command {
 }
 /** Every command validates its input before it starts the server. */
 const commands: Record<string, Command> = {
-  open: {
-    flags: ['no-open', 'network'],
-    argument: true,
-    async run(argument) {
-      ensure(
-        argument,
-        'Specify an HTML file or localhost URL. Example: humagent open ./page.html',
-      );
-      const url = /^https?:/i.test(argument);
-      const source = url ? argument : path.resolve(argument);
-      ensure(url || fs.existsSync(source), `File not found: ${source}`);
-      await openSource(source);
-    },
-  },
   demo: {
     flags: ['no-open', 'network'],
     argument: false,
     async run() {
       const destination = path.join(directory, 'demos', version, 'plan');
-      for (const file of ['plan.html', 'plan.css', 'plan.js'])
+      for (const file of [
+        'plan.html',
+        'plan.css',
+        'plan.js',
+        'css-variables.css',
+      ])
         copy(
           new URL(`../examples/${file}`, import.meta.url),
           path.join(destination, file),
         );
       await openSource(path.join(destination, 'plan.html'));
-    },
-  },
-  wait: {
-    flags: [],
-    argument: true,
-    async run(argument) {
-      const route = sessionRoute(argument);
-      const r = await service();
-      process.stderr.write(
-        'Waiting until the user sends feedback or ends the session.\n',
-      );
-      await output(await request(r, `${route}/wait`, 'POST', {}, 0));
-    },
-  },
-  ack: {
-    flags: ['receipt', 'start'],
-    argument: true,
-    async run(argument) {
-      const route = sessionRoute(argument);
-      ensure(flags.get('receipt'), '--receipt is required.');
-      await output(
-        await request(
-          await service(),
-          `${route}/ack${flags.has('start') ? '/start' : ''}`,
-          'POST',
-          {
-            receipt: flags.get('receipt'),
-          },
-        ),
-      );
     },
   },
   status: {
@@ -350,7 +315,7 @@ const commands: Record<string, Command> = {
         ...(live
           ? await request(live, '/api/sessions')
           : {
-              note: 'The server is stopped. Pass a source to resume its saved session.',
+              note: 'The server is stopped. Use open to resume a saved source.',
             }),
       });
     },
@@ -387,7 +352,7 @@ const commands: Record<string, Command> = {
           (Number.isInteger(port) && port >= 0 && port <= 65535),
         'The server port must be an integer from 0 to 65535.',
       );
-      const runtime = await createRuntime({ directory, port });
+      const runtime = await createServer({ directory, port });
       await output({
         status: 'listening',
         origin: runtime.origin,
@@ -414,9 +379,10 @@ const loop: Command = {
     const r = await service();
     const opened = await open(r, source);
     const route = `/api/sessions/${opened.session}`;
-    if (!flags.has('no-open')) openBrowser(opened.url);
+    // Only the first call opens a browser. Later calls find the workspace open.
+    if (!flags.has('no-open') && !opened.viewing) openBrowser(opened.url);
     const completed = flags.has('done')
-      ? await request(r, `${route}/ack`, 'POST', {
+      ? await request(r, `${route}/complete`, 'POST', {
           receipt: flags.get('done'),
         })
       : undefined;
@@ -428,7 +394,7 @@ const loop: Command = {
       return;
     }
     process.stderr.write(
-      `Open this private URL in your browser:\n${opened.url}\nWaiting until the user sends feedback or ends the session.\n`,
+      `${opened.viewing ? '' : `Open this private URL in your browser:\n${opened.url}\n`}Waiting until the user sends feedback or ends the session.\n`,
     );
     const result = await request(r, `${route}/wait`, 'POST', {}, 0);
     await output({ ...result, session: opened.session });
