@@ -3,7 +3,6 @@
 :root {
   /* Primitives */
   --ha-zinc-950: #0e0e10;
-  --ha-green-300: #7dd3a0;
 
   /* Semantic tokens */
   --ha-bg-page: var(--ha-charcoal);
@@ -23,7 +22,6 @@
     var(--ha-white) calc(31 * 100% / 255),
     transparent
   );
-  --ha-accent: var(--ha-green-300);
   --ha-section-inset: var(--ha-spacing-6);
   --ha-section-gap: var(--ha-spacing-16);
   --ha-block-gap: var(--ha-spacing-7);

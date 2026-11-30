@@ -3,25 +3,34 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import * as z from 'zod/mini';
 import { ensure } from '@/shared/validate';
 
 import { writeJson } from './storage';
 
-export interface ServerRecord {
-  pid: number;
-  origin: string;
-  token: string;
-  version?: string;
-}
+const pid = z.int().check(z.positive());
+const claimRecord = z.strictObject({ pid });
+const serverRecord = z.object({
+  pid,
+  origin: z.string().check(z.regex(/^http:\/\/127\.0\.0\.1:[0-9]+$/)),
+  token: z.string().check(z.minLength(1)),
+  version: z.optional(z.string()),
+});
+const record = z.union([serverRecord, claimRecord]);
+
+export type ServerRecord = z.infer<typeof serverRecord>;
+type DirectoryRecord =
+  ServerRecord | (z.infer<typeof claimRecord> & { origin?: never });
 const recordFile = (directory: string) => path.join(directory, 'server.json');
 
-export function readRecord(directory: string): ServerRecord | null {
+export function readRecord(directory: string) {
   return readRecordFile(recordFile(directory));
 }
 
-function readRecordFile(file: string): ServerRecord | null {
+function readRecordFile(file: string): DirectoryRecord | null {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    const parsed = record.safeParse(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -51,8 +60,8 @@ export async function stopLegacyServer(
   if (!processExists(pid)) return;
   const current = readRecord(directory);
   ensure(
-    current?.pid === pid &&
-      current.origin === origin &&
+    current?.origin === origin &&
+      current.pid === pid &&
       current.token === token &&
       current.version === version,
     'The server record changed during stop. Run humagent stop again.',
@@ -73,7 +82,7 @@ export async function stopLegacyServer(
 /** Return a PID only when the record names a process that has exited. */
 function deadOwner(file: string) {
   const pid = readRecordFile(file)?.pid;
-  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return;
+  if (pid === undefined) return;
   try {
     if (!processExists(pid)) return pid;
   } catch {

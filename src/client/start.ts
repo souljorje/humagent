@@ -136,9 +136,6 @@ export function start(
   const session = ownerSession(bootstrap.origin, ownerKey());
   const styles = new CSSStyleSheet();
   styles.replaceSync(variables + css);
-  // Set the shared tokens inside the shadow root, beyond the page's cascade.
-  const tokens = styles.cssRules.item(0);
-  if (tokens instanceof CSSStyleRule) tokens.selectorText = ':host > *';
   const shadow = mountOverlay(styles);
   const page = createPage(bootstrap, plugins, () => overlay.render());
   const overlay = createOverlay(shadow, plugins, session, page, {

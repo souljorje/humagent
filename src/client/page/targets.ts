@@ -137,13 +137,7 @@ export function resolveTargetText(
   );
   const index = target.textNode;
   const anchor = target.anchor;
-  // Legacy edits identify a direct child by index and exact original text.
-  if (typeof index === 'number' && anchor?.start === undefined) {
-    const node = direct[index];
-    if (node instanceof Text && (!anchor?.quote || node.data === anchor.quote))
-      return { text: { node, index } };
-    return;
-  }
+  const legacy = typeof index === 'number' && anchor?.start === undefined;
 
   if (anchor?.quote) {
     const range = resolveAnchor(textRuns(element, editors), anchor);
@@ -154,10 +148,17 @@ export function resolveTargetText(
       range.end.node === node &&
       range.end.offset === node.length
     ) {
-      const index = direct.indexOf(node);
-      if (index >= 0) return { text: { node, index }, range };
+      const resolvedIndex = direct.indexOf(node);
+      // A legacy text preview still requires the saved child index.
+      if (resolvedIndex >= 0 && (!legacy || resolvedIndex === index))
+        return { text: { node, index: resolvedIndex }, range };
     }
     return { range };
+  }
+  if (legacy) {
+    const node = direct[index];
+    if (node instanceof Text) return { text: { node, index } };
+    return;
   }
 
   const candidates = direct.filter(

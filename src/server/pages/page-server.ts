@@ -9,14 +9,13 @@ import {
   type LiveMessage,
   type OwnerSnapshot,
 } from '@/protocol';
-import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
 import { ASSET_PREFIX, noStore, type Assets } from '@/server/assets';
 import { authorizeLive, requestPath } from '@/server/bridge/access';
 import { fail, notFound } from '@/server/bridge/http';
 import { closeListener, listen, type Env } from '@/server/listener';
 import { joinDocument, JOIN_POLICY } from './documents';
-import { serveFile, sourcePath } from './files';
+import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
 
@@ -32,9 +31,9 @@ export interface PageServer {
 }
 
 export async function startPageServer(
-  source: Session['source'],
+  { entryPath, fallback }: PageSource,
   key: string,
-  { assets, page, join }: Assets,
+  { assets, join }: Assets,
   snapshot: () => OwnerSnapshot | undefined,
   register: (app: Hono<Env>, origin: () => string) => void,
 ): Promise<PageServer> {
@@ -58,7 +57,7 @@ export async function startPageServer(
         426,
       );
       ensure(
-        requestPath(c.env.incoming, origin) === LIVE_PATH,
+        (c.env.path ?? requestPath(c.env.incoming, origin)).raw === LIVE_PATH,
         'Invalid live path',
       );
       authorizeLive(c.req.raw, origin, key);
@@ -91,7 +90,7 @@ export async function startPageServer(
   app.get(
     OPEN_PATH,
     () =>
-      new Response(joinDocument(sourcePath(source), join), {
+      new Response(joinDocument(entryPath, join), {
         headers: noStore('text/html; charset=utf-8', {
           'content-security-policy': JOIN_POLICY,
           'referrer-policy': 'no-referrer',
@@ -104,18 +103,15 @@ export async function startPageServer(
     return new Response(asset.bytes, { headers: noStore(asset.type) });
   });
   app.on(['GET', 'HEAD'], '*', (c) => {
-    const raw = requestPath(c.env.incoming, origin);
-    const decoded = decodeURIComponent(raw);
+    const target = c.env.path ?? requestPath(c.env.incoming, origin);
+    const { decoded } = target;
     if (decoded === RESERVED_PATH || decoded.startsWith(RESERVED_PATH + '/'))
       notFound();
-    return serveFile(
-      c.env.incoming.method === 'HEAD',
-      c.req.header('sec-fetch-dest'),
-      raw,
-      source,
+    return fallback(target, {
+      head: c.env.incoming.method === 'HEAD',
+      destination: c.req.header('sec-fetch-dest'),
       origin,
-      page,
-    );
+    });
   });
 
   const listener = await listen(app);

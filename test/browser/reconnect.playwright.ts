@@ -57,7 +57,27 @@ test('the live client backs off, reconnects on a snapshot, and stops on refusal'
   await page.clock.runFor(2 * LIVE_HEARTBEAT_MS - 1);
   await humagent.ready();
   expect(probes).toBe(0);
+  const instruction = page.getByRole('textbox', { name: 'Instruction' });
+  await instruction.fill('Recheck the demo.');
+  await page.locator('#headline').dispatchEvent('dblclick');
+  const editor = page.getByRole('textbox', { name: 'Edit text' });
+  const panel = page.getByRole('dialog', { name: 'Text edit' });
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  await editor.fill('A new headline');
+  await expect(save).toBeEnabled();
   await page.clock.runFor(1);
+  await expect(page.getByText('Reconnecting…')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await instruction.press('Control+Enter');
+  await expect(panel.getByRole('alert')).toHaveText(
+    'Reconnect before trying again.',
+  );
+  await editor.press('Enter');
+  await expect(editor).toHaveText('A new headline');
+  await expect(save).toBeDisabled();
 
   const delays = [1000, 2000, 5000, 10000, 15000];
   for (const [index, delay] of delays.entries()) {
@@ -72,6 +92,8 @@ test('the live client backs off, reconnects on a snapshot, and stops on refusal'
 
   sockets[delays.length].send(JSON.stringify(snapshot));
   await humagent.ready();
+  await expect(save).toBeEnabled();
+  await editor.press('Escape');
   sockets[delays.length].close({ code: 1012 });
   await expect.poll(() => probes).toBe(delays.length + 1);
   await page.clock.runFor(999);

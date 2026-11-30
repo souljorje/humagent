@@ -38,21 +38,24 @@ function editText(context: ViewContext, limit: number) {
   save.type = 'button';
   save.className = 'primary';
   save.textContent = 'Save';
-  save.disabled = true;
+  let writable: boolean | undefined;
+  let submitting = false;
   const value = () => editor.innerText.replace(/\r\n/g, '\n');
+  const changed = (next: string) => next !== visible && next.length <= limit;
   const update = () => {
-    const next = value();
-    save.disabled = next === visible || next.length > limit;
+    save.disabled = !writable || submitting || !changed(value());
   };
   const submit = async () => {
-    if (save.disabled) return;
     const next = value();
+    if (submitting || !changed(next)) return;
+    submitting = true;
     save.disabled = true;
     editor.contentEditable = 'false';
     if (await context.submit({
       changes: [{ id: previous?.id ?? 'text', type: 'text', target: 0, value: next, oldValue: original }],
     })) return;
     editor.contentEditable = 'plaintext-only';
+    submitting = false;
     update();
   };
   editor.addEventListener('input', (event) => {
@@ -66,6 +69,11 @@ function editText(context: ViewContext, limit: number) {
     void submit();
   });
   context.on('click', save, () => void submit());
+  context.onWriteAvailability((available) => {
+    if (writable === available) return;
+    writable = available;
+    update();
+  });
   context.inline(editor);
   selectEditor(editor);
   return save;

@@ -1,33 +1,31 @@
 import { randomUUID } from 'node:crypto';
-import type { Input, Name, Output, Streamed } from '@/protocol';
+import type { Input, Name, Output } from '@/protocol';
 import { ensure } from '@/shared/validate';
 import {
   agentStatus,
   change,
   closeRuntime,
   deliver,
+  endSession,
   ownerSnapshot,
-  settle,
   type Runtime,
 } from '@/server/runtime';
 import { getSession } from '@/server/sessions/store';
 import type { Access } from './access';
-import { waitResponse } from './wait';
 
-type Handler<K extends Name> = (
+type UnaryName = Exclude<Name, 'wait'>;
+type Handler<K extends UnaryName> = (
   input: Input<K>,
   runtime: Runtime,
   access: Access,
-  request: Request,
-) => Streamed<K> extends true ? Promise<Response> : Output<K>;
+) => Output<K>;
 
 function ownerSession(runtime: Runtime, access: Access) {
   ensure(access.role === 'owner', 'Owner access required', 'FORBIDDEN', 403);
   return getSession(runtime.store, access.session);
 }
 
-export const handlers: { [K in Name]: Handler<K> } = {
-  wait: (input, runtime, _, request) => waitResponse(input, runtime, request),
+export const handlers: { [K in UnaryName]: Handler<K> } = {
   status({ session }, runtime) {
     const { store } = runtime;
     return session
@@ -39,23 +37,7 @@ export const handlers: { [K in Name]: Handler<K> } = {
           errors: store.errors,
         };
   },
-  end({ session: id, discard }, runtime) {
-    const session = getSession(runtime.store, id);
-    const { session: ended } = change(runtime, session, {
-      type: 'end',
-      role: 'agent',
-      discard,
-    });
-    const waiter = runtime.waiting.get(id);
-    if (waiter) settle(runtime, id, waiter, { status: 'ended', session: id });
-    return {
-      ...agentStatus(
-        runtime,
-        ended ?? { ...session, reviews: [], instruction: '' },
-      ),
-      ended: true,
-    };
-  },
+  end: ({ session, discard }, runtime) => endSession(runtime, session, discard),
   clean(_, runtime) {
     let removed = 0;
     for (const session of runtime.store.sessions.values())

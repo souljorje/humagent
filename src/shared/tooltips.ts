@@ -1,8 +1,7 @@
 import { createElement } from './dom';
 
-type Root = Document | ShadowRoot;
 interface Tooltip {
-  readonly root: Root;
+  readonly root: ShadowRoot;
   readonly element: HTMLElement;
   /** The element that the tooltip describes. */
   active: HTMLElement | null;
@@ -12,15 +11,11 @@ interface Tooltip {
 const MARGIN = 12;
 const GAP = 8;
 const HOVER_DELAY = 250;
-const OBSERVED: MutationObserverInit = {
-  subtree: true,
-  childList: true,
-  attributes: true,
-  attributeFilter: ['disabled', 'hidden', 'aria-label', 'data-tooltip'],
-};
-
-const labelOf = (el: HTMLElement) =>
-  el.dataset.tooltip || el.getAttribute('aria-label') || el.textContent || '';
+function labelOf(anchor: HTMLElement) {
+  const control =
+    anchor instanceof HTMLButtonElement ? anchor : anchor.firstElementChild;
+  return control?.getAttribute('aria-label') || control?.textContent || '';
+}
 
 const controlOf = (event: Event) =>
   event
@@ -28,7 +23,7 @@ const controlOf = (event: Event) =>
     .find(
       (target): target is HTMLElement =>
         target instanceof HTMLElement &&
-        target.matches('button,[data-tooltip],.tooltip-anchor'),
+        target.matches('button,.tooltip-anchor'),
     );
 
 const within = (value: number, size: number, limit: number) =>
@@ -84,56 +79,6 @@ function onPointerout(tooltip: Tooltip, event: PointerEvent) {
   if (!(next instanceof Node) || !tooltip.active?.contains(next)) hide(tooltip);
 }
 
-/** Disabled buttons retain a keyboard focus target. */
-function wrap(button: HTMLButtonElement) {
-  const parent = button.parentElement!;
-  if (parent.classList.contains('tooltip-anchor')) return parent;
-  const wrapper = createElement('span', { className: 'tooltip-anchor' });
-  button.before(wrapper);
-  wrapper.append(button);
-  return wrapper;
-}
-
-function prepare(button: HTMLButtonElement) {
-  if (button.classList.contains('marker')) return;
-  const wrapper = wrap(button);
-  const label = labelOf(button);
-  wrapper.hidden = button.hidden;
-  wrapper.tabIndex = button.disabled ? 0 : -1;
-  if (wrapper.getAttribute('aria-label') !== label)
-    wrapper.setAttribute('aria-label', label);
-  if (wrapper.dataset.tooltip !== label) wrapper.dataset.tooltip = label;
-}
-
-const isButton = (node: Node | null): node is HTMLButtonElement =>
-  node instanceof HTMLButtonElement;
-
-/** The buttons of an added node. */
-const buttonsIn = (node: Node) =>
-  node instanceof Element
-    ? [node, ...node.querySelectorAll('button')].filter(isButton)
-    : [];
-
-/** The buttons that a change concerns. */
-function buttonsOf({ target, addedNodes }: MutationRecord) {
-  const changed = target instanceof Element ? target.closest('button') : null;
-  return [changed, ...Array.from(addedNodes, buttonsIn).flat()].filter(
-    isButton,
-  );
-}
-
-function onMutations(tooltip: Tooltip, records: MutationRecord[]) {
-  const { active, element } = tooltip;
-  const changes = records.filter(({ target }) => target !== element);
-  for (const button of new Set(changes.flatMap(buttonsOf)))
-    if (button.isConnected) prepare(button);
-  // The label can change while the tooltip is open.
-  if (active && !element.hidden && element.textContent !== labelOf(active)) {
-    element.textContent = labelOf(active);
-    position(tooltip);
-  }
-}
-
 function listen(tooltip: Tooltip) {
   const { root } = tooltip;
   root.addEventListener('pointerover', (event) =>
@@ -150,7 +95,7 @@ function listen(tooltip: Tooltip) {
 }
 
 /** Tooltips stay outside clipped panels. */
-export function installTooltips(root: Root) {
+export function installTooltips(root: ShadowRoot) {
   const tooltip: Tooltip = {
     root,
     element: createElement('div', {
@@ -161,14 +106,6 @@ export function installTooltips(root: Root) {
     }),
     active: null,
   };
-  const container = root instanceof Document ? root.body : root;
-  container.append(tooltip.element);
+  root.append(tooltip.element);
   listen(tooltip);
-  root
-    .querySelectorAll<HTMLButtonElement>('button:not(.marker)')
-    .forEach(prepare);
-  new MutationObserver((records) => onMutations(tooltip, records)).observe(
-    root,
-    OBSERVED,
-  );
 }

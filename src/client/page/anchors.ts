@@ -30,22 +30,30 @@ export function anchorOffsets(text: string, { quote, prefix, suffix }: Anchor) {
   const matches = (at: number) =>
     (!prefix || text.slice(at - prefix.length, at) === prefix) &&
     (!suffix || text.startsWith(suffix, at + quote.length));
-  let offset = text.indexOf(quote);
+  const first = text.indexOf(quote);
+  let offset = first;
   let found: number | undefined;
+  let count = 0;
   while (offset !== -1) {
+    count++;
     if (matches(offset)) {
       if (found !== undefined) return;
       found = offset;
     }
     offset = text.indexOf(quote, offset + 1);
   }
-  if (found !== undefined) return { start: found, end: found + quote.length };
+  const start = found ?? (count === 1 ? first : undefined);
+  if (start !== undefined) return { start, end: start + quote.length };
+}
+
+interface ResolvedAnchor extends RangeSnapshot<Text> {
+  readonly anchor: Anchor;
 }
 
 export function resolveAnchor(
   runs: readonly Text[],
   anchor: Anchor,
-): RangeSnapshot<Text> | undefined {
+): ResolvedAnchor | undefined {
   if (!anchor.quote) return;
   const offsets = anchorOffsets(runs.map((node) => node.data).join(''), anchor);
   if (!offsets) return;
@@ -59,6 +67,7 @@ export function resolveAnchor(
         start: first,
         end: endpoint(run, end),
         quote: anchor.quote,
+        anchor,
       };
     start -= run.length;
     end -= run.length;
@@ -196,6 +205,27 @@ export function restoreRange(element: Element, bounds: RangeSnapshot) {
   const to = retainedOffset(end, 0, end.offset);
   if (from !== undefined && to !== undefined)
     return rangeAtOffsets(element, bounds, from, to);
+}
+
+export function restoreAnchor(element: Element, bounds: ResolvedAnchor) {
+  const retained = restoreRange(element, bounds);
+  if (retained) return retained;
+  if (
+    !element.contains(bounds.start.node) ||
+    !element.contains(bounds.end.node)
+  )
+    return;
+  const current = resolveAnchor(textRuns(element), bounds.anchor);
+  if (
+    current?.start.node === bounds.start.node &&
+    current.end.node === bounds.end.node
+  )
+    return rangeAtOffsets(
+      element,
+      current,
+      current.start.offset,
+      current.end.offset,
+    );
 }
 
 export function restoreSelection(element: Element, bounds: RangeSnapshot) {

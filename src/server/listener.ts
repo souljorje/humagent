@@ -3,21 +3,22 @@ import type { AddressInfo } from 'node:net';
 import { getRequestListener, RequestError } from '@hono/node-server';
 import type { Hono } from 'hono';
 import { Failure } from '@/shared/validate';
-import { requestPath } from './bridge/access';
+import { requestPath, type RequestPath } from './bridge/access';
 import { fail } from './bridge/http';
 
 export interface Env {
-  Bindings: { incoming: IncomingMessage };
+  Bindings: { incoming: IncomingMessage; path?: RequestPath };
 }
 
 async function respond(
   handle: ReturnType<typeof getRequestListener>,
+  paths: WeakMap<IncomingMessage, RequestPath>,
   origin: string,
   req: IncomingMessage,
   res: ServerResponse,
 ) {
   try {
-    requestPath(req, origin);
+    paths.set(req, requestPath(req, origin));
   } catch (error) {
     const refusal = fail(error);
     res.writeHead(refusal.status, Object.fromEntries(refusal.headers));
@@ -29,17 +30,24 @@ async function respond(
 
 export async function listen(app: Hono<Env>, port = 0) {
   let origin = '';
-  const handle = getRequestListener(app.fetch, {
-    overrideGlobalObjects: false,
-    errorHandler: (error) =>
-      fail(
-        error instanceof RequestError
-          ? new Failure(400, 'INVALID_INPUT', 'Invalid HTTP request')
-          : error,
-      ),
-  });
+  const paths = new WeakMap<IncomingMessage, RequestPath>();
+  const handle = getRequestListener(
+    (request, env) => {
+      const incoming = env.incoming as IncomingMessage;
+      return app.fetch(request, { incoming, path: paths.get(incoming) });
+    },
+    {
+      overrideGlobalObjects: false,
+      errorHandler: (error) =>
+        fail(
+          error instanceof RequestError
+            ? new Failure(400, 'INVALID_INPUT', 'Invalid HTTP request')
+            : error,
+        ),
+    },
+  );
   const server = http.createServer(
-    (req, res) => void respond(handle, origin, req, res),
+    (req, res) => void respond(handle, paths, origin, req, res),
   );
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   server.once('error', reject);

@@ -12,6 +12,19 @@ export function button(
   return control;
 }
 
+/** Give a disabled button a focus target for its tooltip. */
+export function tooltipAnchor(control: HTMLButtonElement) {
+  control.id ||= `control-${crypto.randomUUID()}`;
+  const anchor = createElement('span', {
+    className: 'tooltip-anchor',
+    tabIndex: 0,
+  });
+  anchor.setAttribute('aria-labelledby', control.id);
+  control.before(anchor);
+  anchor.append(control);
+  return anchor;
+}
+
 type EventType = 'click' | 'input' | 'keydown';
 type Handler = (event: Event) => void;
 export type ControlEvents = (

@@ -1,11 +1,12 @@
 import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
+import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
 import { effect, signal, type Signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
-import { canWrite, type OwnerState } from '../core/session';
+import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
 import type { Page } from '../page/page';
 import type { Selection } from '../page/targets';
 import {
@@ -13,7 +14,12 @@ import {
   updateComposer,
   type ComposerActions,
 } from './composer';
-import { button, controlEvents, type ControlEvents } from './controls';
+import {
+  button,
+  controlEvents,
+  tooltipAnchor,
+  type ControlEvents,
+} from './controls';
 import { summaryText } from './summary';
 
 const MARGIN = 12;
@@ -25,6 +31,7 @@ interface Editor {
   readonly draft?: SavedReview;
   cleanup?: () => void;
   submitting?: boolean;
+  updateWriteAvailability?: (writable: boolean) => void;
 }
 
 type OpenPanel = Editor | { readonly review: SavedReview };
@@ -94,13 +101,17 @@ function closePanel(view: Overlay) {
   const id = 'review' in current ? current.review.id : current.draft?.id;
   const marker = id && markerNodes.get(id);
   const tool = 'plugin' in current ? tools.get(current.plugin) : fallback;
-  if (tool) tool.disabled = !canWrite(session);
+  if (tool) tool.disabled = !!writeBlock(session);
   if (marker) marker.focus({ preventScroll: true });
   else tool?.focus({ preventScroll: true });
 }
 
 async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
-  if (view.open() !== current || current.submitting || !canWrite(view.session))
+  if (
+    view.open() !== current ||
+    refuseWrite(view.session) ||
+    current.submitting
+  )
     return false;
   const comment =
     current.plugin.comment === false
@@ -118,6 +129,11 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
       },
       current.draft,
     );
+  } catch (cause) {
+    view.session.error.set(
+      errorMessage(cause) || 'The draft could not be saved.',
+    );
+    return false;
   } finally {
     current.submitting = false;
   }
@@ -127,7 +143,12 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
 
 function saveComment(view: Overlay) {
   const current = view.open();
-  if (current && 'plugin' in current && !view.save.disabled)
+  if (
+    current &&
+    'plugin' in current &&
+    !view.save.hidden &&
+    view.field.value.trim()
+  )
     void submit(view, current);
 }
 
@@ -244,6 +265,7 @@ function updatePanel(
   error.hidden = !message;
   field.readOnly = !writable;
   save.disabled = !writable || !field.value.trim();
+  if ('plugin' in current) current.updateWriteAvailability?.(writable);
 
   if (review) setText(detail, summaryText(review.summary));
   const point =
@@ -264,7 +286,7 @@ function draw(view: Overlay) {
   updateMarkers(view, reviews, pending.length, points);
   const current = open();
   updateComposer(composer, missing, !!current && 'plugin' in current);
-  const writable = canWrite(session);
+  const writable = !writeBlock(session);
   for (const [plugin, control] of tools) {
     control.disabled = !writable || !!current;
     control.ariaPressed = String(active() === plugin && writable && !current);
@@ -285,6 +307,9 @@ function openEditor(view: Overlay, current: Editor) {
     draft,
     form: { comment: () => field.value },
     textNode: selection.textNode,
+    onWriteAvailability(update) {
+      current.updateWriteAvailability = update;
+    },
     inline(editor) {
       if (!selection.textNode || current.cleanup) return;
       current.cleanup = page.inline(selection.textNode, editor);
@@ -294,8 +319,15 @@ function openEditor(view: Overlay, current: Editor) {
     cancel: () => closePanel(view),
   };
   const contents = plugin.view?.(context);
-  if (contents)
-    custom.append(...(contents instanceof Node ? [contents] : contents));
+  if (contents) {
+    const fragment = document.createDocumentFragment();
+    fragment.append(...(contents instanceof Node ? [contents] : contents));
+    for (const control of fragment.querySelectorAll<HTMLButtonElement>(
+      'button:not(.marker)',
+    ))
+      tooltipAnchor(control);
+    custom.append(fragment);
+  }
   view.onUpdate();
   if (field.hidden) {
     if (!current.cleanup)
@@ -311,7 +343,7 @@ function openEditor(view: Overlay, current: Editor) {
 
 function editReview(view: Overlay) {
   const current = view.open();
-  if (!current || !('review' in current) || !canWrite(view.session)) return;
+  if (!current || !('review' in current) || writeBlock(view.session)) return;
   const editor = editSelection(view, current.review);
   if (editor) openEditor(view, editor);
 }
@@ -345,7 +377,7 @@ export function createOverlay(
     textContent: 'Click an element',
     hidden: true,
   });
-  toolbar.append(...tools.values(), hint);
+  toolbar.append(...Array.from(tools.values(), tooltipAnchor), hint);
   const composer = createComposer(session, on, actions);
   dock.append(toolbar, composer.element);
 
@@ -374,7 +406,11 @@ export function createOverlay(
   const save = button('Save', 'check', 'primary');
   const edit = button('Edit');
   const panelActions = createElement('div', { className: 'actions' });
-  panelActions.append(close, edit, save);
+  panelActions.append(
+    tooltipAnchor(close),
+    tooltipAnchor(edit),
+    tooltipAnchor(save),
+  );
   panel.append(field, detail, custom, error, panelActions);
 
   const markers = createElement('div', { className: 'markers' });
@@ -421,7 +457,7 @@ export function createOverlay(
   return {
     render: effect(view.onUpdate),
     pluginFor(event: MouseEvent) {
-      if (!canWrite(session) || view.open()) return;
+      if (writeBlock(session) || view.open()) return;
       const active = view.active();
       if (event.type === 'click') return active;
       if (!active)

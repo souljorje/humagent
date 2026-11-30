@@ -94,3 +94,82 @@ export const review: z.ZodMiniType<Review> = z.object({
   id: z.string(),
   changes: z.array(z.object({ ...changeFields, order: z.number() })),
 });
+
+const source = z.object({
+  kind: z.enum(['file', 'url']),
+  value: z.string(),
+});
+const waitSession = { session: z.string() };
+
+export const opened = z.object({
+  ...waitSession,
+  // Private join URL with the session key in its fragment.
+  url: z.string(),
+  viewing: z.boolean(),
+  source,
+  note: z.string(),
+});
+
+export const errorBody = z.object({ error: z.string(), message: z.string() });
+
+const feedbackBatch = z.object({
+  id: z.string(),
+  revision: z.string(),
+  instruction: z.optional(z.string()),
+  deliveries: z.number(),
+  reviews: z.readonly(z.array(review)),
+});
+
+const agentViewFields = z.partial(
+  z.object({
+    id: z.string(),
+    title: z.string(),
+    createdAt: z.number(),
+    ended: z.boolean(),
+    instruction: z.string(),
+    pending: z.readonly(z.array(review)),
+    sent: z.readonly(
+      z.array(
+        z.object({
+          id: z.string(),
+          reviewIds: z.readonly(z.array(z.string())),
+          revision: z.string(),
+          status: z.enum(['queued', 'delivered']),
+        }),
+      ),
+    ),
+    agent: z.enum(['idle', 'sent', 'connected', 'working']),
+  }),
+);
+
+export const openOnlyResult = z.object({
+  ...opened.shape,
+  ...agentViewFields.shape,
+  status: z.optional(z.never()),
+});
+
+export const waitResult = z.union([
+  z.object({
+    ...waitSession,
+    status: z.literal('feedback'),
+    source,
+    receipt: z.string(),
+    feedback: z.readonly(z.array(feedbackBatch)),
+  }),
+  z.object({
+    ...waitSession,
+    status: z.enum(['ended', 'interrupted']),
+  }),
+  openOnlyResult,
+]);
+
+export const waitFrame = z.discriminatedUnion('event', [
+  z.object({
+    event: z.literal('opened'),
+    ...opened.shape,
+    // A wait can recover unfinished feedback from an ended session.
+    ended: z.optional(z.literal(true)),
+  }),
+  z.object({ event: z.literal('result'), result: waitResult }),
+  z.object({ event: z.literal('error'), ...errorBody.shape }),
+]);

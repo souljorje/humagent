@@ -1,15 +1,6 @@
 /** The wire format of replies to RPC calls. */
-import * as z from 'zod/mini';
-import type { Delivery } from '@/session';
-import type {
-  AgentView,
-  ErrorBody,
-  OpenedSession,
-  WaitEvent,
-  WaitFrame,
-  WaitResult,
-} from './contracts';
-import { review } from './schemas';
+import type { WaitEvent, WaitFrame } from './contracts';
+import { errorBody, waitFrame } from './schemas';
 
 export const WAIT_CONTENT_TYPE = 'application/x-ndjson';
 const encoder = new TextEncoder();
@@ -30,18 +21,6 @@ export class RpcError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isErrorBody(value: unknown): value is ErrorBody {
-  return (
-    isRecord(value) &&
-    typeof value.error === 'string' &&
-    typeof value.message === 'string'
-  );
-}
-
 export async function replyError(response: Response): Promise<RpcError> {
   let value: unknown;
   try {
@@ -49,79 +28,10 @@ export async function replyError(response: Response): Promise<RpcError> {
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
-  return isErrorBody(value)
-    ? new RpcError(value.error, value.message, response.status)
+  const parsed = errorBody.safeParse(value);
+  return parsed.success
+    ? new RpcError(parsed.data.error, parsed.data.message, response.status)
     : new RpcError('HTTP_ERROR', `HTTP ${response.status}`, response.status);
-}
-
-function isOpened(value: unknown): value is OpenedSession {
-  return (
-    isRecord(value) &&
-    typeof value.session === 'string' &&
-    typeof value.url === 'string' &&
-    typeof value.viewing === 'boolean' &&
-    typeof value.note === 'string' &&
-    isSource(value.source)
-  );
-}
-
-function isSource(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    (value.kind === 'file' || value.kind === 'url') &&
-    typeof value.value === 'string'
-  );
-}
-
-const feedbackBatch: z.ZodMiniType<Delivery['feedback'][number]> = z.object({
-  id: z.string(),
-  revision: z.string(),
-  instruction: z.optional(z.string()),
-  deliveries: z.number(),
-  reviews: z.array(review),
-});
-
-const agentViewFields: z.ZodMiniType<Partial<Omit<AgentView, 'source'>>> =
-  z.partial(
-    z.object({
-      id: z.string(),
-      title: z.string(),
-      createdAt: z.number(),
-      ended: z.boolean(),
-      instruction: z.string(),
-      pending: z.array(review),
-      sent: z.array(
-        z.object({
-          id: z.string(),
-          reviewIds: z.array(z.string()),
-          revision: z.string(),
-          status: z.enum(['queued', 'delivered']),
-        }),
-      ),
-      agent: z.enum(['idle', 'sent', 'connected', 'working']),
-    }),
-  );
-
-function isResult(value: unknown): value is WaitResult {
-  if (!isRecord(value) || typeof value.session !== 'string') return false;
-  switch (value.status) {
-    case 'ended':
-    case 'interrupted':
-      return true;
-    case 'feedback':
-      return (
-        typeof value.receipt === 'string' &&
-        Array.isArray(value.feedback) &&
-        value.feedback.every(
-          (batch) => feedbackBatch.safeParse(batch).success,
-        ) &&
-        isSource(value.source)
-      );
-    case undefined:
-      return isOpened(value) && agentViewFields.safeParse(value).success;
-    default:
-      return false;
-  }
 }
 
 function invalid(message: string) {
@@ -135,15 +45,9 @@ function decodeFrame(line: string): WaitFrame {
   } catch {
     throw invalid('Invalid wait frame JSON');
   }
-  if (isRecord(value)) {
-    if (value.event === 'opened' && isOpened(value))
-      return { ...value, event: 'opened' };
-    if (value.event === 'result' && isResult(value.result))
-      return { event: 'result', result: value.result };
-    if (value.event === 'error' && isErrorBody(value))
-      return { ...value, event: 'error' };
-  }
-  throw invalid('Invalid wait frame');
+  const parsed = waitFrame.safeParse(value);
+  if (!parsed.success) throw invalid('Invalid wait frame');
+  return parsed.data;
 }
 
 function decodeText(
@@ -209,8 +113,7 @@ export async function* readWait(
       yield frame;
       continue;
     }
-    const { status } =
-      'status' in frame.result ? frame.result : { status: 'opened' };
+    const status = frame.result.status ?? 'opened';
     if (
       (status === 'opened' && !openOnly) ||
       (status === 'feedback' && openOnly)

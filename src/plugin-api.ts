@@ -30,6 +30,8 @@ export interface ViewContext {
   readonly draft: SavedReview | undefined;
   readonly form: FormContext;
   readonly textNode?: Text;
+  /** Receive write availability while this view is open. */
+  onWriteAvailability(update: (writable: boolean) => void): void;
   /** Replace the selected text node with an editor until this view closes. */
   inline(editor: HTMLElement): void;
   /** Register a shadow control before source-page event handlers can intercept it. */

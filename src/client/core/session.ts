@@ -62,12 +62,20 @@ function terminal(error: unknown) {
   );
 }
 
+function retireSocket(runtime: Runtime, socket: WebSocket | undefined) {
+  if (!socket || runtime.socket !== socket) return false;
+  runtime.socket = undefined;
+  clearTimeout(runtime.deadline);
+  runtime.deadline = undefined;
+  socket.close();
+  return true;
+}
+
 function stop(runtime: Runtime, message: string) {
   if (runtime.connection() === 'stopped') return;
   runtime.connection.set('stopped');
   clearTimeout(runtime.retry);
-  clearTimeout(runtime.deadline);
-  runtime.socket?.close();
+  retireSocket(runtime, runtime.socket);
   runtime.error.set(message);
 }
 
@@ -107,11 +115,8 @@ function reconnect(runtime: Runtime) {
 function expectLiveMessage(runtime: Runtime, socket: WebSocket) {
   clearTimeout(runtime.deadline);
   runtime.deadline = setTimeout(() => {
-    if (runtime.socket !== socket) return;
     // Retry even when the old socket cannot finish its close handshake.
-    runtime.socket = undefined;
-    socket.close();
-    reconnect(runtime);
+    if (retireSocket(runtime, socket)) reconnect(runtime);
   }, LIVE_HEARTBEAT_MS * 2);
 }
 
@@ -136,9 +141,7 @@ function onMessage(
 }
 
 function onClose(runtime: Runtime, socket: WebSocket, { code }: CloseEvent) {
-  if (runtime.socket !== socket) return;
-  runtime.socket = undefined;
-  clearTimeout(runtime.deadline);
+  if (!retireSocket(runtime, socket)) return;
   if (code === 1008)
     stop(runtime, 'Session access refused. Open the private link again.');
   else reconnect(runtime);
@@ -160,13 +163,7 @@ async function write(
   runtime: Runtime,
   request: (options: { signal: AbortSignal }) => Promise<OwnerSnapshot>,
 ) {
-  if (runtime.busy() || runtime.snapshot()?.session.ended) return false;
-  const connection = runtime.connection();
-  if (connection !== 'connected') {
-    if (connection !== 'stopped')
-      runtime.error.set('Reconnect before trying again.');
-    return false;
-  }
+  if (refuseWrite(runtime)) return false;
   runtime.busy.set(true);
   runtime.error.set('');
   const controller = new AbortController();
@@ -177,12 +174,13 @@ async function write(
   } catch (cause) {
     const message = controller.signal.aborted
       ? 'The request timed out.'
-      : errorMessage(cause);
+      : errorMessage(cause) || 'The request failed.';
     if (cause instanceof RpcError && cause.code === 'ENDED') {
       runtime.error.set(message);
       void checkAccess(runtime);
-    } else if (terminal(cause)) stop(runtime, message);
-    else if (runtime.connection() !== 'stopped') runtime.error.set(message);
+    } else if (terminal(cause) && runtime.connection() !== 'stopped')
+      stop(runtime, message);
+    else runtime.error.set(message);
     return false;
   } finally {
     clearTimeout(deadline);
@@ -235,10 +233,17 @@ export type OwnerState = Pick<
   'connection' | 'snapshot' | 'busy' | 'error'
 >;
 
-export function canWrite(session: OwnerState) {
-  return (
-    session.connection() === 'connected' &&
-    !session.snapshot()?.session.ended &&
-    !session.busy()
-  );
+export function writeBlock(session: OwnerState) {
+  const connection = session.connection();
+  if (connection === 'stopped') return session.error() || 'Disconnected.';
+  if (session.snapshot()?.session.ended) return 'Session ended.';
+  if (session.busy()) return 'Another write is in progress.';
+  if (connection !== 'connected') return 'Reconnect before trying again.';
+}
+
+export function refuseWrite(session: OwnerState) {
+  const reason = writeBlock(session);
+  if (!reason) return false;
+  session.error.set(reason);
+  return true;
 }

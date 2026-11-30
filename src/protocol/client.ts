@@ -1,24 +1,21 @@
 /** Bind all RPC operations to a server address and credential. */
-import { OWNER_KEY_HEADER, RPC_PATH } from './contracts';
+import { OWNER_KEY_HEADER, RPC_PATH, type WaitEvent } from './contracts';
 import { readWait, replyError, WAIT_CONTENT_TYPE } from './http';
-import {
-  operations,
-  type Input,
-  type Name,
-  type Operation,
-  type Output,
-  type Streamed,
-} from './operations';
+import { operations, type Input, type Name, type Output } from './operations';
 
 interface CallOptions {
   readonly signal?: AbortSignal;
 }
 
-export type Client = {
-  [K in Name]: (
+type UnaryClient = {
+  [K in Exclude<Name, 'wait'>]: (
     input: Input<K>,
     options?: CallOptions,
-  ) => Streamed<K> extends true ? AsyncIterable<Output<K>> : Promise<Output<K>>;
+  ) => Promise<Output<K>>;
+};
+
+export type Client = UnaryClient & {
+  wait(input: Input<'wait'>, options?: CallOptions): AsyncIterable<WaitEvent>;
 };
 
 interface ClientOptions {
@@ -29,23 +26,15 @@ interface ClientOptions {
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
-async function* stream(
-  request: () => Promise<Response>,
-  { openOnly }: Input<'wait'>,
-) {
-  yield* readWait(await request(), openOnly === true);
-}
-
 async function post(
   { origin, auth, fetch: fetcher = globalThis.fetch }: ClientOptions,
   name: string,
-  operation: Operation,
   input: unknown,
   options?: CallOptions,
 ) {
   const headers = new Headers({
     'content-type': 'application/json',
-    accept: operation.stream ? WAIT_CONTENT_TYPE : 'application/json',
+    accept: name === 'wait' ? WAIT_CONTENT_TYPE : 'application/json',
   });
   if (auth.role === 'agent')
     headers.set('authorization', `Bearer ${auth.token}`);
@@ -63,16 +52,21 @@ async function post(
 }
 
 export function createClient(config: ClientOptions): Client {
-  // Each key comes from the operation list. The stream flag selects its return shape.
+  const wait: Client['wait'] = async function* (input, options) {
+    yield* readWait(
+      await post(config, 'wait', input, options),
+      input.openOnly === true,
+    );
+  };
   return Object.fromEntries(
-    Object.entries<Operation>(operations).map(([name, operation]) => [
+    Object.keys(operations).map((name) => [
       name,
-      (input: unknown, options?: CallOptions) => {
-        const request = () => post(config, name, operation, input, options);
-        return operation.stream
-          ? stream(request, input as Input<'wait'>)
-          : request().then((response) => response.json());
-      },
+      name === 'wait'
+        ? wait
+        : (input: unknown, options?: CallOptions) =>
+            post(config, name, input, options).then((response) =>
+              response.json(),
+            ),
     ]),
-  ) as unknown as Client;
+  ) as Client;
 }

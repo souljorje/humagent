@@ -5,8 +5,15 @@
   flex-shrink: 0;
   border-radius: var(--ha-radius-button);
 }
-.tooltip-anchor[hidden] {
+.tooltip-anchor:has(> button:enabled) {
+  /* The enabled button supplies its own focus target and layout box. */
+  display: contents;
+}
+.tooltip-anchor:has(> [hidden]) {
   display: none !important;
+}
+.tooltip-anchor > button:disabled {
+  pointer-events: none;
 }
 .tooltip-anchor:focus-visible {
   outline: 2px solid var(--ha-focus-ring);

@@ -2,6 +2,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Session } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
+import type { RequestPath } from '@/server/bridge/access';
+
+export interface PageSource {
+  readonly entryPath: string;
+  fallback(
+    path: RequestPath,
+    request: { head: boolean; destination?: string; origin: string },
+  ): Response | Promise<Response>;
+}
 
 export const isHtml = (file: string) => /\.html?$/i.test(file);
 export const isUrl = (value: string) => /^[a-z][a-z\d+.-]*:\/\//i.test(value);

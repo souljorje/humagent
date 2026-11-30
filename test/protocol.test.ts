@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { toJSONSchema } from 'zod/mini';
 import type { TargetInput } from '@/session';
 import {
   createClient,
@@ -75,20 +76,23 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
   assert.equal(RPC_ROUTE, `${RPC_PATH}/:operation`);
   assert.equal(isOperation('wait'), true);
   assert.equal(isOperation('constructor'), false);
-  assert.equal(operations.wait.stream, true);
   assert.equal(operations.wait.cli.positional.field, 'source');
-  assert.equal(operations.status.cli.positional.required, false);
+  assert.equal(operations.status.cli.positional.field, 'session');
   assert.deepEqual(
-    operations.wait.cli.flags.map(({ name, field, type }) => [
-      name,
-      field,
-      type,
-    ]),
+    operations.wait.cli.flags.map(({ name, field }) => [name, field]),
     [
-      ['done', 'done', 'string'],
-      ['network', 'network', 'boolean'],
-      ['no-wait', 'openOnly', 'boolean'],
+      ['done', 'done'],
+      ['network', 'network'],
+      ['no-wait', 'openOnly'],
     ],
+  );
+  const wait = toJSONSchema(operations.wait.input);
+  assert.deepEqual(wait.required, ['source']);
+  assert.equal(toJSONSchema(operations.status.input).required, undefined);
+  assert.equal(
+    typeof wait.properties?.done === 'object' &&
+      wait.properties.done.description,
+    'Complete this receipt before waiting.',
   );
   assert.equal(operations.end.cli.flags[0].name, 'discard');
   assert.equal(
@@ -411,6 +415,7 @@ test('wait rejects missing, repeated, incomplete, and malformed final frames', a
     `${start}${JSON.stringify({ ...final, result: { ...final.result, feedback } })}\n`;
   for (const body of [
     start,
+    `${start}${start}${end}\n`,
     `${start}${end}\n${end}\n`,
     `${start}${end}`,
     malformed([null]),
@@ -509,6 +514,10 @@ test('wait returns the open-only result or the result of completing an ended ses
       frames: [{ event: 'result', result: { status: 'ended', session: 's1' } }],
     },
     {
+      input: { source },
+      frames: [{ ...early, ended: true }, final],
+    },
+    {
       input: { source, openOnly: true, done: 'r1' },
       frames: [{ event: 'result', result: { status: 'ended', session: 's1' } }],
     },
@@ -562,6 +571,7 @@ test('wait rejects results for the wrong mode and malformed agent views', async 
         ],
       },
       { agent: 'bogus' },
+      { status: 'unknown' },
     ].map((fields) => ({ input: openOnly, result: { ...opened, ...fields } })),
   ];
   for (const { input, result } of cases) {

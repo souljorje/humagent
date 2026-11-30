@@ -94,12 +94,34 @@ test('the built CLI keeps feedback, drafts, and receipts through restart', async
     const ended = (await run('end', opened.session, '--discard')).value;
     assert.equal(ended.ended, true);
     assert.equal(ended.sent.length, 1);
+    const refuseBrowser = `
+      import childProcess from 'node:child_process';
+      import { syncBuiltinESMExports } from 'node:module';
+      childProcess.spawn = () => { throw new Error('Unexpected browser launch'); };
+      syncBuiltinESMExports();
+    `;
+    const recovered = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '--import',
+          `data:text/javascript,${encodeURIComponent(refuseBrowser)}`,
+          cli,
+          source,
+          '--home',
+          home,
+        ],
+        { encoding: 'utf8', timeout: 12000 },
+      ),
+    );
+    assert.equal(recovered.feedback[0].id, batch.feedback[0].id);
+    assert.equal(recovered.feedback[0].deliveries, 3);
     fs.unlinkSync(source);
     const completed = await run(
       source,
       '--no-open',
       '--done',
-      redelivered.receipt,
+      recovered.receipt,
     );
     assert.equal(completed.stderr, '');
     assert.deepEqual(completed.value, {
@@ -256,7 +278,10 @@ test('generated help, version, invalid commands, and old Node do not start a ser
     const help = run(['--help']);
     for (const pattern of [
       /humagent wait <source>/,
-      /--done <receipt>/,
+      /--done <receipt>  Complete this receipt before waiting\./,
+      /--network  Allow external resources in trusted HTML\./,
+      /humagent status \[session\]/,
+      /humagent end <session>/,
       /--discard/,
       /humagent clean/,
       /humagent demo/,

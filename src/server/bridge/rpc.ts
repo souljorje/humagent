@@ -6,6 +6,13 @@ import type { Runtime } from '@/server/runtime';
 import { authorize, type Access } from './access';
 import { handlers } from './handlers';
 import { jsonBody, JSON_HEADERS, notFound } from './http';
+import { waitResponse } from './wait';
+
+function parseInput<S extends Operation['input']>(schema: S, body: unknown) {
+  const input = schema.safeParse(body);
+  ensure(input.success, 'Invalid operation input');
+  return input.data;
+}
 
 export function registerRpc(
   app: Hono<Env>,
@@ -25,19 +32,23 @@ export function registerRpc(
       403,
     );
     const body = await jsonBody(req.raw);
-    const input = operation.input.safeParse(body);
-    ensure(input.success, 'Invalid operation input');
+    if (name === 'wait')
+      return waitResponse(
+        parseInput(operations.wait.input, body),
+        runtime,
+        req.raw,
+      );
     // The handlers and schemas have the same key. This is the dynamic dispatch boundary.
     const run = handlers[name] as (
       input: unknown,
       runtime: Runtime,
       access: Access,
-      request: Request,
     ) => unknown;
-    const result = await run(input.data, runtime, access, req.raw);
-    if (!operation.stream)
-      return Response.json(result, { headers: JSON_HEADERS });
-    ensure(result instanceof Response, 'Expected a wait stream', 'ERROR', 500);
-    return result;
+    return Response.json(
+      run(parseInput(operation.input, body), runtime, access),
+      {
+        headers: JSON_HEADERS,
+      },
+    );
   });
 }

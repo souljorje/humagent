@@ -339,6 +339,12 @@ test('file delivery uses the canonical directory, inert bootstrap, and startup a
     assert.equal(sourcePath, '/source%20%231.html');
     assert.ok(!document.includes(key));
     assert.ok(!document.includes('CLI test'));
+    const escapedAsset = path.join(assets, 'asset%20name.txt');
+    fs.writeFileSync(escapedAsset, 'Literal percent escape');
+    assert.equal(
+      await (await fetch(origin + '/asset%2520name.txt')).text(),
+      'Literal percent escape',
+    );
     const response = await fetch(origin + sourcePath);
     assert.match(
       response.headers.get('content-security-policy') ?? '',
@@ -348,6 +354,10 @@ test('file delivery uses the canonical directory, inert bootstrap, and startup a
     const data = bootstrap(html);
     assert.equal(data.page, fs.realpathSync(source));
     assert.equal(data.origin, origin);
+    assert.equal(
+      bootstrap(await (await fetch(origin + '/')).text()).page,
+      data.page,
+    );
     assert.match(data.revision, /^[a-f\d]{64}$/);
     assert.match(html, /CLI test/);
     assert.ok(!html.includes(key));
@@ -651,7 +661,10 @@ test('wait ownership is checked before side effects and released on disconnect',
       () => opened(agent.wait({ source, done: receipt, openOnly: true })),
       guard('LISTENER_ACTIVE'),
     );
-    await agent.end({ session: open.session });
+    const ended = await agent.end({ session: open.session });
+    assert.equal(ended.id, open.session);
+    assert.equal(ended.ended, true);
+    assert.equal(ended.agent, 'idle');
     assert.deepEqual((await pending.next()).value, {
       event: 'result',
       result: { status: 'ended', session: open.session },

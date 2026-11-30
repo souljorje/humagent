@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import {
   OPEN_PATH,
+  type AgentView,
+  type OpenOnlyResult,
   type OpenedSession,
   type OwnerSnapshot,
   type WaitResult,
@@ -11,10 +13,11 @@ import { ensure } from '@/shared/validate';
 import type { Assets } from './assets';
 import { registerRpc } from './bridge/rpc';
 import { closeListener } from './listener';
+import { bindFileSource } from './pages/files';
 import { startPageServer, type PageServer } from './pages/page-server';
-import { sourceRoot } from './pages/sources';
+import type { PageSource } from './pages/sources';
 import type { Claim } from './record';
-import { write, type Store } from './sessions/store';
+import { getSession, write, type Store } from './sessions/store';
 
 export type Waiter = PromiseWithResolvers<WaitResult> & {
   readonly signal: AbortSignal;
@@ -40,16 +43,20 @@ export function ownerSnapshot(session: Session): OwnerSnapshot {
   return { version: session.version, session: ownerView(session) };
 }
 
-export const agentStatus = (runtime: Runtime, session: Session) =>
-  agentView(
+export function agentStatus(runtime: Runtime, session: Session) {
+  return agentView(
     session,
     runtime.waiting.has(session.id),
     runtime.working.has(session.id),
-  );
+  ) as AgentView & { agent: NonNullable<OpenOnlyResult['agent']> };
+}
 
-async function startPage(runtime: Runtime, session: Session) {
-  const { id, source, sessionKey } = session;
-  ensure(sessionKey, 'Missing stored session key');
+async function startPage(
+  runtime: Runtime,
+  id: string,
+  sessionKey: string,
+  source: PageSource,
+) {
   try {
     return await startPageServer(
       source,
@@ -74,11 +81,15 @@ async function startPage(runtime: Runtime, session: Session) {
 }
 
 export function pageServer(runtime: Runtime, session: Session) {
-  // Receipt recovery can use a stored source whose file no longer exists.
-  sourceRoot(session.source.value, runtime.directory);
   const running = runtime.pages.get(session.id);
   if (running) return running;
-  const started = startPage(runtime, session);
+  ensure(session.sessionKey, 'Missing stored session key');
+  const source = bindFileSource(
+    session.source,
+    runtime.directory,
+    runtime.assets.page,
+  );
+  const started = startPage(runtime, session.id, session.sessionKey, source);
   runtime.pages.set(session.id, started);
   return started;
 }
@@ -96,20 +107,11 @@ export function openedSession(
   };
 }
 
-function publish(runtime: Runtime, session: Session, next: Session | null) {
+function publish(runtime: Runtime, session: Session, removed: boolean) {
   const page = runtime.pages.get(session.id);
   if (!page) return;
-  const view = ownerSnapshot(
-    next ?? {
-      ...session,
-      ended: true,
-      version: session.version + 1,
-      reviews: [],
-      feedback: [],
-      instruction: '',
-    },
-  );
-  if (next) {
+  const view = ownerSnapshot(session);
+  if (!removed) {
     void page.then((server) => server.publish(view)).catch(() => {});
     return;
   }
@@ -135,8 +137,32 @@ export function change(
 ) {
   const result = write(runtime.store, session, { ...input, at: Date.now() });
   if (!result.session?.receipt) runtime.working.delete(session.id);
-  if (result.session !== session) publish(runtime, session, result.session);
-  return result;
+  const snapshot = result.session ?? {
+    ...session,
+    ended: true,
+    version: session.version + 1,
+    reviews: [],
+    feedback: [],
+    instruction: '',
+  };
+  if (result.session !== session)
+    publish(runtime, snapshot, result.session === null);
+  return { ...result, snapshot };
+}
+
+export function endSession(runtime: Runtime, id: string, discard?: boolean) {
+  const { snapshot } = change(runtime, getSession(runtime.store, id), {
+    type: 'end',
+    role: 'agent',
+    discard,
+  });
+  const waiter = runtime.waiting.get(snapshot.id);
+  if (waiter)
+    settle(runtime, snapshot.id, waiter, {
+      status: 'ended',
+      session: snapshot.id,
+    });
+  return { ...agentStatus(runtime, snapshot), ended: true as const };
 }
 
 export function release(runtime: Runtime, id: string, waiter: Waiter) {
@@ -156,12 +182,6 @@ export function settle(
 }
 
 export function reserve(runtime: Runtime, id: string, signal: AbortSignal) {
-  ensure(
-    !runtime.waiting.has(id),
-    'Another agent is already waiting',
-    'LISTENER_ACTIVE',
-    409,
-  );
   const waiter: Waiter = {
     ...Promise.withResolvers<WaitResult>(),
     signal,

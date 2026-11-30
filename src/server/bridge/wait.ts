@@ -3,7 +3,7 @@ import {
   encodeWaitFrame,
   WAIT_CONTENT_TYPE,
   type Input,
-  type OpenedSession,
+  type WaitEvent,
   type WaitResult,
 } from '@/protocol';
 import { ensure, Failure } from '@/shared/validate';
@@ -22,7 +22,7 @@ import { noStore } from '@/server/assets';
 import { failure } from './http';
 
 interface Wait {
-  readonly opened?: OpenedSession;
+  readonly opened?: Extract<WaitEvent, { event: 'opened' }>;
   readonly result: Promise<WaitResult>;
 }
 const BEAT = new Uint8Array([10]);
@@ -78,58 +78,56 @@ function resultOf(result: WaitResult): Wait {
   return { result: Promise.resolve(result) };
 }
 
+function available(runtime: Runtime, id: string, signal: AbortSignal) {
+  if (runtime.closing || signal.aborted) return false;
+  ensure(
+    !runtime.waiting.has(id),
+    'Another agent is already waiting',
+    'LISTENER_ACTIVE',
+    409,
+  );
+  return true;
+}
+
 async function prepare(
   runtime: Runtime,
   input: Input<'wait'>,
   signal: AbortSignal,
 ): Promise<Wait> {
-  const resolved = await resolveSession(runtime, input, signal);
-  const id = resolved.id;
-  if (runtime.closing || signal.aborted)
+  const { id } = await resolveSession(runtime, input, signal);
+  if (!available(runtime, id, signal))
     return resultOf({ status: 'interrupted', session: id });
-  ensure(
-    !runtime.waiting.has(id),
-    'Another agent is already waiting',
-    'LISTENER_ACTIVE',
-    409,
-  );
-  const session = runtime.store.sessions.get(id);
-  if (!session) return resultOf({ status: 'ended', session: id });
-  if (input.done && session.ended) {
-    change(runtime, session, {
-      type: 'complete',
-      role: 'agent',
-      receipt: input.done,
-    });
-    return resultOf({ status: 'ended', session: id });
-  }
 
-  const page = await pageServer(runtime, session);
-  if (runtime.closing || signal.aborted)
+  const session = runtime.store.sessions.get(id);
+  const recoverEnded = session?.ended && !input.done;
+  const page =
+    session && (!session.ended || recoverEnded)
+      ? await pageServer(runtime, session)
+      : undefined;
+  if (page && !available(runtime, id, signal))
     return resultOf({ status: 'interrupted', session: id });
-  // Check ownership again after opening the listener, before applying the receipt or taking feedback.
-  ensure(
-    !runtime.waiting.has(id),
-    'Another agent is already waiting',
-    'LISTENER_ACTIVE',
-    409,
-  );
-  let current = runtime.store.sessions.get(id);
-  if (!current || (current.ended && !session.ended && !input.done))
+
+  const latest = runtime.store.sessions.get(id);
+  const current =
+    input.done && latest
+      ? change(runtime, latest, {
+          type: 'complete',
+          role: 'agent',
+          receipt: input.done,
+        }).session
+      : latest;
+  if (!current || !page || (current.ended && !recoverEnded))
     return resultOf({ status: 'ended', session: id });
-  if (input.done) {
-    const completed = change(runtime, current, {
-      type: 'complete',
-      role: 'agent',
-      receipt: input.done,
-    });
-    if (current.ended) return resultOf({ status: 'ended', session: id });
-    current = completed.session!;
-  }
+
   const opened = openedSession(current, page);
+  const early = {
+    event: 'opened' as const,
+    ...opened,
+    ...(current.ended ? { ended: true as const } : {}),
+  };
   if (input.openOnly)
     return {
-      opened,
+      opened: early,
       result: Promise.resolve({
         ...(input.done ? agentStatus(runtime, current) : {}),
         ...opened,
@@ -138,7 +136,7 @@ async function prepare(
 
   const waiter = reserve(runtime, id, signal);
   if (current.feedback.length) deliver(runtime, current);
-  return { opened, result: waiter.promise };
+  return { opened: early, result: waiter.promise };
 }
 
 async function stream(
@@ -146,8 +144,7 @@ async function stream(
   stopped: AbortSignal,
   controller: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>,
 ) {
-  if (wait.opened)
-    controller.enqueue(encodeWaitFrame({ event: 'opened', ...wait.opened }));
+  if (wait.opened) controller.enqueue(encodeWaitFrame(wait.opened));
   const beat = setInterval(() => {
     if (!stopped.aborted && (controller.desiredSize ?? 0) > 0)
       controller.enqueue(BEAT);

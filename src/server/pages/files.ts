@@ -5,7 +5,13 @@ import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
 import { noStore, type DocumentAssets } from '@/server/assets';
 import { digest, DOCUMENT_LIMIT, inject, sourcePolicy } from './documents';
-import { isHtml, sourceFileError, within } from './sources';
+import {
+  isHtml,
+  sourceFileError,
+  sourceRoot,
+  within,
+  type PageSource,
+} from './sources';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -27,11 +33,7 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain',
 };
 
-export const sourcePath = (source: Session['source']) =>
-  '/' + encodeURIComponent(path.basename(source.value));
-
-async function safeFile(root: string, rawPath: string) {
-  const decoded = decodeURIComponent(rawPath);
+async function safeFile(root: string, decoded: string) {
   const file = await fs
     .realpath(path.resolve(root, `.${decoded}`))
     .catch(sourceFileError);
@@ -49,18 +51,14 @@ async function safeFile(root: string, rawPath: string) {
   return file;
 }
 
-export async function serveFile(
-  head: boolean,
-  destination: string | undefined,
-  rawPath: string,
-  source: Session['source'],
-  origin: string,
+async function serveFile(
+  root: string,
+  decoded: string,
+  network: boolean,
   assets: DocumentAssets,
+  { head, destination, origin }: Parameters<PageSource['fallback']>[1],
 ) {
-  const file = await safeFile(
-    path.dirname(source.value),
-    rawPath === '/' ? sourcePath(source) : rawPath,
-  );
+  const file = await safeFile(root, decoded);
   const type = MIME[path.extname(file).toLowerCase()];
   ensure(type, 'This file type is not shared', 'FORBIDDEN', 403);
   const stat = await fs.stat(file).catch(sourceFileError);
@@ -87,7 +85,29 @@ export async function serveFile(
       : bytes;
   return new Response(body, {
     headers: noStore(type, {
-      'content-security-policy': sourcePolicy(origin, source.network),
+      'content-security-policy': sourcePolicy(origin, network),
     }),
   });
+}
+
+export function bindFileSource(
+  { value, network }: Session['source'],
+  directory: string,
+  assets: DocumentAssets,
+): PageSource {
+  // A saved receipt can outlive its file. Validate its root before binding.
+  const root = sourceRoot(value, directory);
+  const name = path.basename(value);
+  const entry = '/' + name;
+  return {
+    entryPath: '/' + encodeURIComponent(name),
+    fallback: ({ decoded }, request) =>
+      serveFile(
+        root,
+        decoded === '/' ? entry : decoded,
+        network,
+        assets,
+        request,
+      ),
+  };
 }

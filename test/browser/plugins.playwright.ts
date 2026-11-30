@@ -367,6 +367,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       anchorFromRange,
       anchorOffsets,
       resolveAnchor,
+      restoreAnchor,
       restoreRange,
       restoreSelection,
       textRuns,
@@ -437,6 +438,17 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     run.data = 'cat C';
     const ambiguousDeletion =
       restoreRange(repeated, removedFirst)?.startOffset ?? null;
+    const movedCopy = document.createElement('p');
+    movedCopy.innerHTML = 'cat then dog <em>bird</em>';
+    document.body.append(movedCopy);
+    const [originalRun, otherRun] = textRuns(movedCopy);
+    const cat = resolveAnchor([originalRun, otherRun], {
+      quote: 'cat',
+      suffix: ' then dog bird',
+    })!;
+    originalRun.data = 'then dog ';
+    otherRun.data = 'cat';
+    const insertedCopy = restoreAnchor(movedCopy, cat)?.toString() ?? null;
     const siblings = document.createElement('section');
     siblings.id = 'siblings';
     siblings.innerHTML = '<p>Same text</p><p>Same text</p>';
@@ -471,6 +483,17 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       findTarget(multiPosition) === undefined,
       findTarget(multiPosition, true) === siblings.firstElementChild,
     ];
+    const duplicates = document.createElement('p');
+    const first = document.createTextNode('cat');
+    const second = document.createTextNode('cat');
+    duplicates.append(first, ' and ', second);
+    const indexed = { textNode: 2, anchor: { quote: 'cat', prefix: ' and ' } };
+    const beforeShift = resolveTargetText(duplicates, indexed, new Map());
+    duplicates.prepend(
+      document.createElement('b'),
+      document.createElement('i'),
+    );
+    const afterShift = resolveTargetText(duplicates, indexed, new Map());
     return {
       anchor,
       original,
@@ -486,7 +509,11 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       afterPreview,
       mergedCopies,
       ambiguousDeletion,
-      missing: anchorOffsets('Wrong context quoted text here', anchor) ?? null,
+      insertedCopy,
+      uniqueFallback: anchorOffsets('Wrong context quoted text here', anchor),
+      ambiguousFallback:
+        anchorOffsets('Wrong context quoted text here quoted text', anchor) ??
+        null,
       ambiguous:
         anchorOffsets('quote twice: quote', { quote: 'quote' }) ?? null,
       ambiguousContext:
@@ -514,6 +541,11 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       sameRevision,
       moved,
       revisionDisambiguates,
+      shiftedLegacy: [
+        beforeShift?.text?.node === second,
+        afterShift?.range?.start.node === second,
+        afterShift?.text === undefined,
+      ],
       legacy: resolveTargetText(
         paragraph,
         {
@@ -542,7 +574,9 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     afterPreview: [null, 2],
     mergedCopies: null,
     ambiguousDeletion: null,
-    missing: null,
+    insertedCopy: null,
+    uniqueFallback: { start: 14, end: 25 },
+    ambiguousFallback: null,
     ambiguous: null,
     ambiguousContext: null,
     context: { start: 11, end: 16 },
@@ -553,6 +587,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     sameRevision: true,
     moved: [true, true, true, true],
     revisionDisambiguates: [true, true],
+    shiftedLegacy: [true, true, true],
     legacy: ' text after.',
   });
 });

@@ -10,25 +10,18 @@ import type {
 } from './contracts';
 import { draftPatch, jsonValue, marker, reviewInput } from './schemas';
 
-export interface CliArgument {
-  readonly field: string;
-  readonly description: string;
-  readonly value?: string;
-}
-
-export interface CliOptions {
-  readonly positional?: CliArgument & { readonly required: boolean };
-  readonly flags?: readonly (CliArgument & {
+interface CliOptions<Field extends string = string> {
+  readonly positional?: { readonly field: Field };
+  readonly flags?: readonly {
+    readonly field: Field;
     readonly name: string;
-    readonly type: 'string' | 'boolean';
-  })[];
+  }[];
 }
 
 export interface Operation {
   readonly description: string;
   readonly input: z.ZodMiniObject;
   readonly roles: readonly Role[];
-  readonly stream?: true;
   readonly cli?: CliOptions;
   /** Carries the output type for the client and handler table. */
   readonly output: unknown;
@@ -37,6 +30,16 @@ export interface Operation {
 const output = <T>() => undefined as T;
 const nonempty = () => z.string().check(z.minLength(1));
 const sessionId = () => z.string().check(z.regex(/^[\w-]+$/));
+
+function defineOperations<const T extends Record<string, Operation>>(
+  entries: T & {
+    [K in keyof T]: {
+      readonly cli?: CliOptions<Extract<keyof T[K]['input']['shape'], string>>;
+    };
+  },
+): T {
+  return entries;
+}
 
 const pageLookup = z.strictObject({
   page: nonempty(),
@@ -59,77 +62,62 @@ const pageLookup = z.strictObject({
   ),
 });
 
-export const operations = {
+export const operations = defineOperations({
   wait: {
     description: 'Open a source, complete a receipt, and wait for feedback.',
     input: z.strictObject({
-      source: nonempty(),
-      done: z.optional(nonempty()),
-      network: z.optional(z.boolean()),
-      openOnly: z.optional(z.boolean()),
+      source: nonempty().check(z.meta({ description: 'HTML file' })),
+      done: z.optional(nonempty()).check(
+        z.meta({
+          title: 'receipt',
+          description: 'Complete this receipt before waiting.',
+        }),
+      ),
+      network: z
+        .optional(z.boolean())
+        .check(
+          z.meta({ description: 'Allow external resources in trusted HTML.' }),
+        ),
+      openOnly: z.optional(z.boolean()).check(
+        z.meta({
+          description: 'Exit after opening the page or completing a receipt.',
+        }),
+      ),
     }),
     roles: ['agent'],
-    stream: true,
     cli: {
-      positional: { field: 'source', required: true, description: 'HTML file' },
+      positional: { field: 'source' },
       flags: [
-        {
-          name: 'done',
-          field: 'done',
-          type: 'string',
-          value: 'receipt',
-          description: 'Complete this receipt before waiting.',
-        },
-        {
-          name: 'network',
-          field: 'network',
-          type: 'boolean',
-          description: 'Allow external resources in trusted HTML.',
-        },
-        {
-          name: 'no-wait',
-          field: 'openOnly',
-          type: 'boolean',
-          description: 'Exit after opening the page or completing a receipt.',
-        },
+        { name: 'done', field: 'done' },
+        { name: 'network', field: 'network' },
+        { name: 'no-wait', field: 'openOnly' },
       ],
     },
     output: output<WaitEvent>(),
   },
   status: {
     description: 'Show all sessions or one session.',
-    input: z.strictObject({ session: z.optional(sessionId()) }),
+    input: z.strictObject({
+      session: z
+        .optional(sessionId())
+        .check(z.meta({ description: 'Session ID' })),
+    }),
     roles: ['agent'],
-    cli: {
-      positional: {
-        field: 'session',
-        required: false,
-        description: 'Session ID',
-      },
-    },
+    cli: { positional: { field: 'session' } },
     output: output<StatusResult>(),
   },
   end: {
     description: 'End a session and retain unfinished feedback.',
     input: z.strictObject({
-      session: sessionId(),
-      discard: z.optional(z.boolean()),
+      session: sessionId().check(z.meta({ description: 'Session ID' })),
+      discard: z
+        .optional(z.boolean())
+        .check(z.meta({ description: 'Discard pending drafts.' })),
     }),
     roles: ['agent'],
     cli: {
-      positional: {
-        field: 'session',
-        required: true,
-        description: 'Session ID',
-      },
-      flags: [
-        {
-          name: 'discard',
-          field: 'discard',
-          type: 'boolean',
-          description: 'Discard pending drafts.',
-        },
-      ],
+      positional: { field: 'session' },
+      flags: [{ name: 'discard', field: 'discard' }],
     },
     output: output<AgentView & { readonly ended: true }>(),
   },
@@ -198,16 +186,11 @@ export const operations = {
     roles: ['owner'],
     output: output<OwnerSnapshot>(),
   },
-} satisfies Record<string, Operation>;
+});
 
 export type Name = keyof typeof operations;
 export type Input<K extends Name> = z.input<(typeof operations)[K]['input']>;
 export type Output<K extends Name> = (typeof operations)[K]['output'];
-export type Streamed<K extends Name> = (typeof operations)[K] extends {
-  stream: true;
-}
-  ? true
-  : false;
 
 /** Check membership before using an operation name from a request. */
 export function isOperation(name: string): name is Name {

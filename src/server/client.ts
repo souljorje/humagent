@@ -5,14 +5,7 @@ import { readRecord } from './record';
 
 export async function connect(directory: string) {
   const record = readRecord(directory);
-  if (
-    !record?.origin ||
-    !/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(record.origin) ||
-    !record.token ||
-    !Number.isSafeInteger(record.pid) ||
-    record.pid <= 0
-  )
-    return null;
+  if (record?.origin === undefined) return null;
   try {
     const response = await fetch(new URL('/health', record.origin), {
       redirect: 'error',

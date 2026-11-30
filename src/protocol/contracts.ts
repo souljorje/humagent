@@ -1,5 +1,13 @@
 /** Addresses and messages shared by the server, CLI, and in-page client. */
-import type { agentView, Delivery, ownerView } from '@/session';
+import type * as z from 'zod/mini';
+import type { agentView, ownerView } from '@/session';
+import type {
+  errorBody,
+  opened,
+  openOnlyResult,
+  waitFrame,
+  waitResult,
+} from './schemas';
 
 export const RESERVED_PATH = '/__humagent';
 export const RPC_PATH = `${RESERVED_PATH}/rpc`;
@@ -34,10 +42,7 @@ export type LiveMessage =
   | ({ readonly event: 'snapshot' } & OwnerSnapshot)
   | { readonly event: 'heartbeat' };
 
-export interface ErrorBody {
-  readonly error: string;
-  readonly message: string;
-}
+export type ErrorBody = Readonly<z.infer<typeof errorBody>>;
 
 export type AgentView = ReturnType<typeof agentView>;
 
@@ -51,26 +56,10 @@ export type StatusResult =
       }[];
     };
 
-export interface OpenedSession {
-  readonly session: string;
-  /** Private join URL with the session key in its fragment. */
-  readonly url: string;
-  /** An owner is already connected. */
-  readonly viewing: boolean;
-  readonly source: Delivery['source'];
-  readonly note: string;
-}
+export type OpenedSession = Readonly<z.infer<typeof opened>>;
 
 /** An open-only wait can also carry the view after receipt completion. */
-export type OpenOnlyResult = OpenedSession & Partial<AgentView>;
-
-export type WaitResult =
-  | OpenOnlyResult
-  | (Delivery & { readonly session: string })
-  | { readonly status: 'ended' | 'interrupted'; readonly session: string };
-
-export type WaitEvent =
-  | ({ readonly event: 'opened' } & OpenedSession)
-  | { readonly event: 'result'; readonly result: WaitResult };
-
-export type WaitFrame = WaitEvent | ({ readonly event: 'error' } & ErrorBody);
+export type OpenOnlyResult = Readonly<z.infer<typeof openOnlyResult>>;
+export type WaitResult = Readonly<z.infer<typeof waitResult>>;
+export type WaitFrame = Readonly<z.infer<typeof waitFrame>>;
+export type WaitEvent = Exclude<WaitFrame, { event: 'error' }>;

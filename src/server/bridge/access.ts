@@ -48,7 +48,7 @@ export function authorizeLive(request: Request, origin: string, key: string) {
 }
 
 /** Check the original target before the adapter or URL parser normalizes it. */
-export function requestPath(req: IncomingMessage, origin: string) {
+export function requestPath(req: IncomingMessage, origin: string): RequestPath {
   ensure(
     req.headers.host === new URL(origin).host,
     'Invalid host',
@@ -76,5 +76,10 @@ export function requestPath(req: IncomingMessage, origin: string) {
     'FORBIDDEN',
     403,
   );
-  return raw;
+  return { raw, decoded };
+}
+
+export interface RequestPath {
+  readonly raw: string;
+  readonly decoded: string;
 }

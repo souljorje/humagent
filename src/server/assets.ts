@@ -48,13 +48,10 @@ function sheetsOf(
 }
 
 const assetUrl = (file: string) => `${RESERVED_PATH}/${file}`;
-function documentAssets(manifest: Manifest, name: string): DocumentAssets {
+function entryScript(manifest: Manifest, name: string) {
   const entry = manifest[name];
   ensure(entry, `Missing browser entry: ${name}`);
-  return {
-    script: assetUrl(entry.file),
-    styles: [...new Set(sheetsOf(manifest, name, new Set()))].map(assetUrl),
-  };
+  return assetUrl(entry.file);
 }
 
 export function loadAssets() {
@@ -76,8 +73,13 @@ export function loadAssets() {
   }
   return {
     assets,
-    page: documentAssets(manifest, 'client/main.ts'),
-    join: documentAssets(manifest, 'client/join.ts').script,
+    page: {
+      script: entryScript(manifest, 'client/main.ts'),
+      styles: [...new Set(sheetsOf(manifest, 'client/main.ts', new Set()))].map(
+        assetUrl,
+      ),
+    },
+    join: entryScript(manifest, 'client/join.ts'),
   };
 }
 

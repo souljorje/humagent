@@ -9,6 +9,7 @@ export {
   anchorOffsets,
   captureAnchor,
   resolveAnchor,
+  restoreAnchor,
   restoreRange,
   restoreSelection,
   textRuns,

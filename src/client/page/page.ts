@@ -3,7 +3,7 @@ import type { OwnerBootstrap } from '@/protocol';
 import type { Context, PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
-import { restoreRange, textRuns } from './anchors';
+import { restoreAnchor, textRuns } from './anchors';
 import { builtInChanges } from './changes';
 import css from './page.css?inline';
 import { applyPreviews, undoPreviews, type PreviewChange } from './previews';
@@ -201,7 +201,7 @@ function highlightRange(
     range.selectNodeContents(text.node);
     return range;
   }
-  return bounds && restoreRange(element, bounds);
+  return bounds && restoreAnchor(element, bounds);
 }
 
 function showHighlights(

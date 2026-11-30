@@ -1,8 +1,8 @@
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
-import { canWrite, type OwnerState } from '../core/session';
-import { button, type ControlEvents } from './controls';
+import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
+import { button, tooltipAnchor, type ControlEvents } from './controls';
 import { summaryText } from './summary';
 
 interface DraftRow {
@@ -97,7 +97,7 @@ function createRow(view: Composer, id: string): DraftRow {
   missing.id = 'missing-' + id;
   const remove = button('Remove');
   remove.disabled = !view.writable;
-  element.append(label, remove, missing);
+  element.append(label, tooltipAnchor(remove), missing);
   const row: DraftRow = {
     element,
     check,
@@ -161,10 +161,9 @@ function showDrafts(
 
 function syncActions(view: Composer) {
   const { session, save, send, instruction, dirty, rows } = view;
-  const writable = canWrite(session);
+  const writable = !writeBlock(session);
   save.disabled = !writable || !dirty;
-  send.disabled =
-    !writable || (!hasSelectedDraft(view) && !instruction.value.trim());
+  send.disabled = !writable || !hasSendContent(view);
   instruction.disabled =
     session.connection() === 'stopped' || !!session.snapshot()?.session.ended;
   if (view.writable !== writable) {
@@ -181,7 +180,23 @@ function instructionInput(view: Composer) {
   autosize(instruction);
 }
 
-function instructionKey(event: Event, send: HTMLButtonElement) {
+function hasSendContent(view: Composer) {
+  return hasSelectedDraft(view) || !!view.instruction.value.trim();
+}
+
+function sendFeedback(view: Composer, send: ComposerActions['send']) {
+  if (refuseWrite(view.session) || !hasSendContent(view)) return;
+  const choices = new Map(
+    Array.from(view.rows, ([id, row]) => [id, row.choice]),
+  );
+  send(choices, view.dirty ? view.instruction.value : undefined);
+}
+
+function instructionKey(
+  event: Event,
+  view: Composer,
+  send: ComposerActions['send'],
+) {
   if (
     !(event instanceof KeyboardEvent) ||
     event.isComposing ||
@@ -190,7 +205,7 @@ function instructionKey(event: Event, send: HTMLButtonElement) {
   )
     return;
   event.preventDefault();
-  send.click();
+  sendFeedback(view, send);
 }
 
 export function createComposer(
@@ -229,7 +244,7 @@ export function createComposer(
   const save = button('Save instruction');
   const send = button('Send', 'send', 'primary');
   const buttons = createElement('div', { className: 'actions' });
-  buttons.append(save, send);
+  buttons.append(tooltipAnchor(save), tooltipAnchor(send));
   element.append(heading, list, empty, label, error, buttons);
 
   const view: Composer = {
@@ -248,14 +263,11 @@ export function createComposer(
     dirty: false,
   };
   on('click', save, () => actions.setInstruction(instruction.value));
-  on('click', send, () => {
-    const choices = new Map(
-      Array.from(view.rows, ([id, row]) => [id, row.choice]),
-    );
-    actions.send(choices, view.dirty ? instruction.value : undefined);
-  });
+  on('click', send, () => sendFeedback(view, actions.send));
   on('input', instruction, () => instructionInput(view));
-  on('keydown', instruction, (event) => instructionKey(event, send));
+  on('keydown', instruction, (event) =>
+    instructionKey(event, view, actions.send),
+  );
   return view;
 }
 
