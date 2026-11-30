@@ -1,7 +1,6 @@
 /** Where the overlay draws: markers, the highlight, and the panel. */
 import type { PageEvents, Presentation } from '../../shared/bridge.js';
 import type { Availability, SavedReview } from '../../shared/feedback.js';
-import type { MarkerLocal } from '../../shared/marker.js';
 import { inView, markerPoint, panelPoint, type Point } from '../layout.js';
 import type { MarkerModel, OverlayModel, OverlayView } from '../overlay.js';
 import { findTarget } from '../targets.js';
@@ -53,7 +52,7 @@ export function createPlacement(
         label: `Review ${number}: ${label}`,
         expanded: capture.current()?.saved?.review.id === id,
         highlighted: id === highlightedReview,
-        ...markerPoint(rect, (saved.local as MarkerLocal | undefined)?.marker),
+        ...markerPoint(rect, saved.marker),
       });
     }
     return { available, markers };

@@ -10,6 +10,7 @@ import {
   type SessionView,
   type Source,
 } from '../../shared/feedback.js';
+import { isMarkerPosition } from '../../shared/marker.js';
 import type { Json } from '../../shared/json.js';
 import { ensure, Failure, object, text } from '../../shared/validate.js';
 import { writeJson } from '../storage.js';
@@ -145,10 +146,17 @@ export class Store extends EventEmitter {
       'SESSION_FULL',
       413,
     );
+    const checked = review(value.review, previous?.review.id ?? randomUUID());
+    const { marker } = value;
+    ensure(
+      marker === undefined || (checked.target && isMarkerPosition(marker)),
+      'Invalid marker position',
+    );
     const saved: SavedReview = {
-      review: review(value.review, previous?.review.id ?? randomUUID()),
+      review: checked,
       revision: s.revision,
       ...(key !== undefined ? { key } : {}),
+      ...(marker !== undefined ? { marker: { x: marker.x, y: marker.y } } : {}),
       ...(value.local !== undefined ? { local: value.local as Json } : {}),
     };
     if (JSON.stringify(previous) !== JSON.stringify(saved))
