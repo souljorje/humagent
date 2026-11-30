@@ -460,8 +460,15 @@ test('Send expands matching draft lookups and leaves stale or incomplete results
     });
     const { reviewId: stale } = await owner.saveDraft({ review });
     const { reviewId: outOfRange } = await owner.saveDraft({ review });
-    const { reviewId: partial } = await owner.saveDraft({ review });
+    const partialReview = {
+      ...review,
+      targets: [...review.targets, { id: 'unknown' }],
+    };
+    const { reviewId: partial } = await owner.saveDraft({
+      review: partialReview,
+    });
     const { reviewId: absent } = await owner.saveDraft({ review });
+    const { reviewId: held } = await owner.saveDraft({ review });
     const offPage = {
       ...review,
       context: { ...review.context, page: '/other.html' },
@@ -477,23 +484,34 @@ test('Send expands matching draft lookups and leaves stale or incomplete results
     };
     const sent = await owner.send({
       revision,
+      checked: [
+        offPageId,
+        absent,
+        partial,
+        outOfRange,
+        stale,
+        edited,
+        unresolved,
+        current,
+      ],
       resolution: {
         page: source,
         revision,
         reviews: {
           [current]: entry,
           [unresolved]: { ...entry, unresolved: [0] },
-          [edited]: entry,
-          [stale]: { ...entry, revision: 'old' },
+          [edited]: { ...entry, unresolved: [0] },
+          [stale]: { ...entry, revision: 'old', unresolved: [0] },
           [outOfRange]: { ...entry, unresolved: [1] },
-          [partial]: { ...entry, partial: true },
+          [partial]: { ...entry, partial: true, unresolved: [0] },
+          [held]: entry,
           [offPageId]: { ...entry, unresolved: [0] },
         },
       },
     });
     assert.deepEqual(
       sent.session.pending.map(({ id }) => id),
-      [unresolved, edited, stale, outOfRange, partial, absent],
+      [held],
     );
     const next = await waiting.next();
     assert.ok(!next.done);
@@ -510,10 +528,48 @@ test('Send expands matching draft lookups and leaves stale or incomplete results
       })),
       [
         { id: current, targets: review.targets },
+        { id: unresolved, targets: [{ ...review.targets[0], found: false }] },
+        { id: edited, targets: [{ id: 'replacement' }] },
+        { id: stale, targets: review.targets },
+        { id: outOfRange, targets: review.targets },
+        {
+          id: partial,
+          targets: [
+            { ...review.targets[0], found: false },
+            partialReview.targets[1],
+          ],
+        },
+        { id: absent, targets: review.targets },
         { id: offPageId, targets: offPage.targets },
       ],
     );
     assert.equal((await waiting.next()).done, true);
+    assert.ok(
+      frame.result.feedback[0].reviews.every(
+        ({ context }) => context.revision === 'recorded-revision',
+      ),
+    );
+    await assert.rejects(
+      () => owner.removeDraft({ id: current }),
+      guard('NOT_FOUND'),
+    );
+    await assert.rejects(
+      () => agent.removeDraft({ id: held }),
+      guard('FORBIDDEN'),
+    );
+    const { reviewId: oldDocument } = await owner.saveDraft({ review });
+    const second = await owner.send({
+      revision,
+      checked: [oldDocument],
+      resolution: {
+        page: source,
+        revision: 'previous-document',
+        reviews: { [oldDocument]: { ...entry, unresolved: [0] } },
+      },
+    });
+    assert.deepEqual(second.session.sent.at(-1)?.targets, review.targets);
+    await owner.removeDraft({ id: held });
+    assert.deepEqual((await owner.view({})).session.pending, []);
   } finally {
     await server.stop();
     fs.rmSync(root, { recursive: true, force: true });
@@ -533,7 +589,7 @@ test('wait ownership is checked before side effects and released on disconnect',
     const snapshot = await owner.saveDraft({ review: sampleReview(source) });
     const revision = snapshot.session.pending[0].context.revision;
     await assert.rejects(
-      () => owner.send({ revision }),
+      () => owner.send({ revision, checked: [snapshot.reviewId] }),
       guard('AGENT_UNAVAILABLE'),
     );
     const waiting = agent
@@ -556,13 +612,13 @@ test('wait ownership is checked before side effects and released on disconnect',
       return 'agent' in state && state.agent === 'idle';
     }, 'Disconnect must release the waiter');
     await assert.rejects(
-      () => owner.send({ revision }),
+      () => owner.send({ revision, checked: [snapshot.reviewId] }),
       guard('AGENT_UNAVAILABLE'),
     );
 
     const next = agent.wait({ source })[Symbol.asyncIterator]();
     assert.equal((await next.next()).value?.event, 'opened');
-    await owner.send({ revision });
+    await owner.send({ revision, checked: [snapshot.reviewId] });
     const frame = (await next.next()).value;
     assert.ok(
       frame?.event === 'result' &&

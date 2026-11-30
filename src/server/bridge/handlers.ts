@@ -1,10 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Input, Name, Output, Streamed } from '@/protocol';
-import {
-  draftSelection,
-  type PageResolution,
-  type SavedReview,
-} from '@/session';
+import type { PageResolution, SavedReview } from '@/session';
 import { ensure } from '@/shared/validate';
 import {
   agentStatus,
@@ -122,6 +118,22 @@ export const handlers: { [K in Name]: Handler<K> } = {
     );
     return { ...ownerSnapshot(session!), reviewId: reviewId! };
   },
+  editDraft(input, runtime, access) {
+    const { session } = change(runtime, ownerSession(runtime, access), {
+      ...input,
+      type: 'editDraft',
+      role: 'owner',
+    });
+    return ownerSnapshot(session!);
+  },
+  removeDraft(input, runtime, access) {
+    const { session } = change(runtime, ownerSession(runtime, access), {
+      ...input,
+      type: 'removeDraft',
+      role: 'owner',
+    });
+    return ownerSnapshot(session!);
+  },
   setInstruction(input, runtime, access) {
     const { session } = change(runtime, ownerSession(runtime, access), {
       ...input,
@@ -139,16 +151,16 @@ export const handlers: { [K in Name]: Handler<K> } = {
       'AGENT_UNAVAILABLE',
       409,
     );
-    const { pending } = ownerSnapshot(session).session;
+    const ids = new Set(input.checked);
+    const pending = ownerSnapshot(session).session.pending.filter(({ id }) =>
+      ids.has(id),
+    );
     const lookup = expandLookup(input, pending);
-    const checked = pending
-      .filter((review) => draftSelection(review, lookup).checked)
-      .map(({ id }) => id);
     const { session: sent } = change(runtime, session, {
       type: 'send',
       role: 'owner',
       id: randomUUID(),
-      checked,
+      checked: input.checked,
       revision: input.revision,
       resolution: lookup,
     });

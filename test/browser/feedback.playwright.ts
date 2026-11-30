@@ -10,7 +10,7 @@ import {
 } from '../../src/protocol';
 import type { Session } from '../../src/session';
 import { LIMITS } from '../../src/shared/limits';
-import { ownerClient } from '../fixtures';
+import { legacyFile, ownerClient } from '../fixtures';
 import { expect, test } from './fixtures';
 
 const tool = (page: Page) =>
@@ -70,6 +70,7 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
     .getByRole('button', { name: 'Send', exact: true })
     .click();
   const sent = (await request).postDataJSON() as Input<'send'>;
+  expect(sent.checked).toEqual([reviewId]);
   expect(sent.resolution).toEqual({
     page: source,
     revision: sent.revision,
@@ -201,6 +202,7 @@ test('the composer sends large drafts and clears their markers after an ended re
   const { page: sourcePage, revision } = saved.context;
   expect(request.postDataJSON()).toEqual({
     revision,
+    checked: reviews.map(({ id }) => id),
     resolution: {
       page: sourcePage,
       revision,
@@ -253,7 +255,11 @@ test('Send stays under the RPC body limit with many unresolved targets', async (
     const { reviewId } = await owner.saveDraft({ review: largeReview });
     missingIds.push(reviewId);
   }
-  await expect(composer(page).getByText(/Target out of view/)).toHaveCount(3);
+  await expect(
+    composer(page)
+      .getByText('Not found on this page', { exact: true })
+      .filter({ visible: true }),
+  ).toHaveCount(3);
 
   const receive = await humagent.wait(opened.source.value);
   const sendRequest = page.waitForRequest(`**${RPC_PATH}/send`);
@@ -359,7 +365,7 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
     .locator('#headline')
     .evaluate((headline) => headline.after(headline.cloneNode(true)));
   await expect(markers(page)).toHaveCount(0);
-  await expect(composer(page)).toContainText('Target out of view');
+  await expect(composer(page)).toContainText('Not found on this page');
   await page
     .locator('h1#headline')
     .last()
@@ -399,8 +405,8 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
     .locator('main > aside')
     .evaluate((element) => element.after(element.cloneNode(true)));
   await expect(markers(page)).toHaveCount(0);
-  await expect(composer(page)).toContainText(
-    'Selector-only comment. · Target out of view',
+  await expect(draftRow(page, 'Selector-only comment.')).toContainText(
+    'Not found on this page',
   );
 
   await page.locator('main').evaluate((main) => {
@@ -421,8 +427,8 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
   await twins.first().evaluate((paragraph) => paragraph.remove());
   await expect(twins).toHaveCount(1);
   await expect(markers(page)).toHaveCount(0);
-  await expect(composer(page)).toContainText(
-    'On the first paragraph. · Target out of view',
+  await expect(draftRow(page, 'On the first paragraph.')).toContainText(
+    'Not found on this page',
   );
 
   const html = fs.readFileSync(source.value, 'utf8');
@@ -449,7 +455,353 @@ test('page styles and event handlers leave the tools working and ambiguous or ed
       paragraph.replaceWith(paragraph.cloneNode(true));
     });
   await expect(markers(page)).toHaveCount(1);
-  await expect(composer(page)).toContainText(
-    'A distinct paragraph. · Target out of view',
+  await expect(draftRow(page, 'A distinct paragraph.')).toContainText(
+    'Not found on this page',
   );
+});
+
+const inline = (page: Page) =>
+  page.getByRole('textbox', { name: 'Edit text', exact: true });
+const draftRow = (page: Page, text: string) =>
+  composer(page).getByRole('listitem').filter({ hasText: text });
+
+async function textEdit(
+  page: Page,
+  selector: string,
+  value: string,
+  enter = false,
+) {
+  await page
+    .locator(selector)
+    .dblclick({ position: { x: enter ? 160 : 24, y: 12 } });
+  await expect(inline(page)).toBeFocused();
+  await inline(page).fill(value);
+  if (enter) await inline(page).press('Enter');
+  else
+    await page
+      .getByRole('dialog', { name: 'Text edit' })
+      .getByRole('button', { name: 'Save', exact: true })
+      .click();
+  await expect(inline(page)).toBeHidden();
+}
+
+test('the built demo previews text, preserves checked drafts across source changes, and delivers confirmed misses', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const source = opened.source.value;
+  const html = fs
+    .readFileSync(source, 'utf8')
+    .replace(
+      '</h1>',
+      '</h1><article id="edits"><p>Stable copy</p></article><article id="removed"><p>Deleted copy</p></article>',
+    );
+  fs.writeFileSync(source, html);
+  await page.reload();
+  await humagent.ready();
+  await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
+    'Comment',
+    'Text edit',
+  ]);
+
+  const tooltip = page.getByRole('tooltip');
+  await tool(page).hover();
+  await expect(tooltip).toHaveText('Comment');
+  await page.locator('#headline').hover();
+  await expect(tooltip).toBeHidden();
+  await tool(page).hover();
+  await expect(tooltip).toBeVisible();
+  await tool(page).click();
+  await expect(tooltip).toBeHidden();
+  await page.locator('#controls-title').click();
+  await field(page).fill('Keep these controls discoverable.');
+  await field(page).press('Enter');
+  await expect(markers(page)).toHaveCount(1);
+
+  const before = 'Show your agent what you mean';
+  const first = 'Give the agent feedback in place';
+  const headline = page.locator('#headline');
+  await headline.dblclick({ position: { x: 24, y: 12 } });
+  await expect(inline(page)).toBeFocused();
+  await page.keyboard.type('A temporary headline');
+  await expect(headline).toHaveText('A temporary headline');
+  await inline(page).press('Escape');
+  await expect(headline).toHaveText(before);
+
+  await headline.dblclick({ position: { x: 24, y: 12 } });
+  await inline(page).fill('A stale edit');
+  await headline.evaluate((element, original) => {
+    const replacement = element.cloneNode(false);
+    replacement.textContent = original;
+    element.replaceWith(replacement);
+  }, before);
+  const editPanel = page.getByRole('dialog', { name: 'Text edit' });
+  await editPanel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editPanel.getByRole('alert')).toContainText(
+    'Target unavailable',
+  );
+  await expect(markers(page)).toHaveCount(1);
+  await expect(draftRow(page, 'A stale edit')).toHaveCount(0);
+  await editPanel.getByRole('button', { name: 'Cancel' }).click();
+
+  await textEdit(page, '#headline', first);
+  const firstRow = draftRow(page, 'Text: ' + before + ' → ' + first);
+  await expect(firstRow.getByRole('checkbox')).toBeChecked();
+  await expect(markers(page)).toHaveCount(2);
+  await expect(markers(page).last()).toHaveAttribute(
+    'aria-label',
+    /Text: .* → Give the agent feedback in place/,
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(
+          (range) => range.startContainer.textContent,
+        ),
+      ),
+    )
+    .toContain(first);
+
+  await tool(page).click();
+  await headline.evaluate((element) => {
+    const node = element.firstChild!;
+    const at = node.textContent!.indexOf('agent');
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + 'agent'.length);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await field(page).fill('Explain this word.');
+  await field(page).press('Enter');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+      ),
+    )
+    .toContain('agent');
+
+  await textEdit(page, '#headline', 'A later headline', true);
+  await expect(headline).toHaveText('A later headline');
+  await draftRow(page, 'Text: ' + first + ' → A later headline')
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await expect(headline).toHaveText(first);
+
+  await textEdit(page, '#edits > p', 'Revised stable copy');
+  await comment(page, '#removed > p', 'Review this deleted target.');
+  await field(page).press('Enter');
+  await expect(markers(page)).toHaveCount(5);
+  const { client } = ownerClient(opened);
+  await client.saveDraft({
+    review: {
+      tool: 'comment',
+      targets: [{ id: 'elsewhere' }],
+      changes: [],
+      context: { page: source + '.other', revision: 'other-revision' },
+      summary: {
+        title: 'Comment',
+        items: [],
+        comment: 'Draft from another page.',
+      },
+    },
+  });
+  const other = draftRow(page, 'Draft from another page.').getByRole(
+    'checkbox',
+  );
+  await expect(other).toBeChecked();
+  await other.uncheck();
+
+  fs.writeFileSync(
+    source,
+    html
+      .replace('<p>Stable copy</p>', '<p>Added copy</p><p>Stable copy</p>')
+      .replace('<p>Deleted copy</p>', ''),
+  );
+  await page.reload();
+  await humagent.ready();
+  await expect(headline).toHaveText(first);
+  await expect(page.locator('#edits > p:last-child')).toHaveText(
+    'Revised stable copy',
+  );
+  await expect(markers(page)).toHaveCount(4);
+  const missing = draftRow(page, 'Review this deleted target.');
+  const warning = missing.getByText('Not found on this page', { exact: true });
+  await expect(warning).toBeVisible();
+  await expect(missing.getByRole('checkbox')).not.toBeChecked();
+  await expect(other).not.toBeChecked();
+  const stable = draftRow(page, 'Revised stable copy').getByRole('checkbox');
+  await stable.uncheck();
+  await page
+    .locator('#edits > p:last-child')
+    .evaluate((p) => p.before(document.createElement('p')));
+  await expect(page.locator('#edits > p')).toHaveCount(3);
+  await expect(stable).not.toBeChecked();
+  await stable.check();
+
+  const receive = await humagent.wait(source);
+  const send = composer(page).getByRole('button', {
+    name: 'Send',
+    exact: true,
+  });
+  const restored = await page.locator('#removed').evaluateHandle((element) => {
+    const target = document.createElement('p');
+    target.textContent = 'Deleted copy';
+    element.append(target);
+    return target;
+  });
+  await expect(missing.getByRole('checkbox')).toBeChecked();
+  await send.evaluate((button, target) => {
+    target.remove();
+    (button as HTMLButtonElement).click();
+  }, restored);
+  const delivery = await receive();
+  if (!('receipt' in delivery)) throw new Error('Missing receipt');
+  expect(delivery.feedback[0].reviews).toMatchObject([
+    {
+      tool: 'comment',
+      summary: { comment: 'Keep these controls discoverable.' },
+    },
+    {
+      tool: 'text-edit',
+      changes: [
+        { type: 'text', target: 0, oldValue: before, value: first, order: 1 },
+      ],
+      summary: { items: [{ label: 'Text', oldValue: before, value: first }] },
+    },
+    {
+      tool: 'comment',
+      targets: [
+        {
+          anchor: {
+            start: 10,
+            end: 15,
+            quote: 'agent',
+            prefix: 'Show your ',
+            suffix: ' what you mean',
+          },
+        },
+      ],
+      summary: { comment: 'Explain this word.' },
+    },
+    {
+      tool: 'text-edit',
+      changes: [{ type: 'text', value: 'Revised stable copy', order: 3 }],
+    },
+  ]);
+  await expect(missing.getByRole('checkbox')).not.toBeChecked();
+  await expect(other).not.toBeChecked();
+
+  const next = await humagent.wait(source, '--done', delivery.receipt);
+  await missing.getByRole('checkbox').check();
+  await page
+    .locator('#removed')
+    .evaluate((element, target) => element.append(target), restored);
+  await expect(warning).toBeHidden();
+  await page
+    .getByText('Deleted copy', { exact: true })
+    .evaluate((element) => element.remove());
+  await expect(warning).toBeVisible();
+  await expect(missing.getByRole('checkbox')).toBeChecked();
+  await send.click();
+  const second = await next();
+  if (!('receipt' in second)) throw new Error('Missing receipt');
+  expect(second.feedback[0].reviews).toMatchObject([
+    {
+      tool: 'comment',
+      targets: [{ text: 'Deleted copy', found: false }],
+      summary: { comment: 'Review this deleted target.' },
+    },
+  ]);
+  await expect(missing).toHaveCount(0);
+  await expect(other).not.toBeChecked();
+
+  await textEdit(page, '#headline', '');
+  await expect(headline).toHaveText('');
+  await expect
+    .poll(() =>
+      headline.evaluate((element) => element.getBoundingClientRect().height),
+    )
+    .toBe(0);
+  const emptyEdit = draftRow(page, 'Text: ' + before + ' →');
+  await expect(emptyEdit.getByRole('checkbox')).toBeChecked();
+  await markers(page).click();
+  await expect(editPanel).toContainText('Text: ' + before + ' →');
+  await editPanel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(inline(page)).toBeFocused();
+  await inline(page).press('Escape');
+  await emptyEdit.getByRole('button', { name: 'Remove' }).click();
+  await expect(headline).toHaveText(before);
+});
+
+test('a migrated text edit restores its summary and the indexed text node', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const source = opened.source.value;
+  const { dataDirectory } = await humagent
+    .run('status')
+    .result<{ dataDirectory: string }>();
+  await humagent.stop();
+  const legacy = legacyFile(
+    5,
+    { kind: 'file', value: source, network: false },
+    opened.session,
+  );
+  fs.writeFileSync(
+    source,
+    fs
+      .readFileSync(source, 'utf8')
+      .replace(
+        /<h1 id="headline">[^<]+<\/h1>/,
+        '<article id="legacy-edits"><h1>Earlier heading</h1><h1><b></b><i></i>Original</h1></article>',
+      ),
+  );
+  const file = legacy.file;
+  const draft = file.session.pending[0]!;
+  const { id: _, ...target } = legacy.legacyTarget;
+  fs.writeFileSync(
+    path.join(dataDirectory, 'sessions', opened.session + '.json'),
+    JSON.stringify({
+      ...file,
+      session: {
+        ...file.session,
+        pending: [
+          {
+            ...draft,
+            review: {
+              ...draft.review,
+              target: {
+                ...target,
+                selector: '#legacy-edits > h1:nth-of-type(2)',
+              },
+            },
+          },
+        ],
+        feedback: [],
+        delivery: undefined,
+      },
+    }),
+  );
+  const resumed = await humagent.demo();
+  expect(resumed.session).toBe(opened.session);
+  const edited = page.locator('#legacy-edits > h1').last();
+  await expect(edited).toHaveText('Replacement');
+  await expect(edited.locator('b, i')).toHaveCount(2);
+  await expect(draftRow(page, 'Text: Original → Replacement')).toBeVisible();
+  await markers(page).click();
+  await expect(page.getByRole('dialog', { name: 'Text edit' })).toContainText(
+    'Text: Original → Replacement',
+  );
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(inline(page)).toHaveText('Replacement');
+  await inline(page).fill('Refined legacy edit');
+  await inline(page).press('Enter');
+  await expect(
+    draftRow(page, 'Text: Original → Refined legacy edit'),
+  ).toBeVisible();
 });

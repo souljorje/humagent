@@ -128,9 +128,32 @@ button:focus-visible {
 .drafts {
   margin: 0;
   max-height: 22dvh;
-  padding-inline-start: var(--ha-spacing-6);
+  padding: 0;
+  list-style: none;
   overflow: auto;
   overflow-wrap: anywhere;
+}
+.drafts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--ha-spacing-2);
+}
+.drafts .draft-choice {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+}
+.draft-choice input {
+  margin: 0;
+  accent-color: var(--ha-bg-primary);
+}
+.draft-summary {
+  white-space: pre-wrap;
+}
+.draft-missing {
+  grid-column: 1 / -1;
+  color: var(--ha-fg-muted);
+  padding-inline-start: 18px;
 }
 .drafts li + li {
   margin-top: var(--ha-spacing-1);
@@ -158,6 +181,24 @@ button:focus-visible {
 }
 .review-detail {
   white-space: pre-wrap;
+}
+.plugin-view:empty {
+  display: none;
+}
+.plugin-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ha-spacing-2);
+}
+.panel[data-inline] {
+  display: flex;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(100% - 24px);
+}
+.panel[data-inline] .error {
+  order: 1;
+  flex-basis: 100%;
 }
 .marker {
   position: absolute;

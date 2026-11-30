@@ -1,0 +1,13 @@
+::highlight(humagent-draft) {
+  background-color: #f6c95566;
+}
+[data-humagent-inline] {
+  outline: 2px solid #e8a833 !important;
+  outline-offset: 2px !important;
+  border-radius: 2px !important;
+  cursor: text !important;
+  white-space: pre-wrap !important;
+}
+[data-humagent-inline]:empty::before {
+  content: '\200b';
+}

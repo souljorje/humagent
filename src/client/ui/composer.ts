@@ -7,6 +7,24 @@ import { autosize, createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
 import { canWrite, type OwnerState } from '../core/session';
 import { button, type ControlEvents } from './controls';
+import { summaryText } from './summary';
+
+interface DraftRow {
+  readonly element: HTMLLIElement;
+  readonly check: HTMLInputElement;
+  readonly summary: HTMLSpanElement;
+  readonly missing: HTMLElement;
+  readonly remove: HTMLButtonElement;
+}
+
+export interface ComposerActions {
+  readonly setInstruction: (instruction: string) => void;
+  readonly send: (
+    choices: ReadonlyMap<string, boolean | undefined>,
+    instruction: string | undefined,
+  ) => void;
+  readonly remove: (id: string) => void;
+}
 
 interface Composer {
   readonly session: OwnerState;
@@ -18,39 +36,109 @@ interface Composer {
   readonly error: HTMLParagraphElement;
   readonly save: HTMLButtonElement;
   readonly send: HTMLButtonElement;
+  readonly rows: Map<string, DraftRow>;
+  readonly choices: Map<string, boolean>;
+  readonly on: ControlEvents;
+  readonly remove: (id: string) => void;
+  sessionId?: string;
   dirty: boolean;
-  selected: number;
 }
 
-function draftLabel(review: SavedReview, missing: boolean) {
-  const text = review.summary.comment || review.summary.title;
-  return missing ? `${text} · Target out of view` : text;
+const selectionKey = (id: string) => 'humagent.draft-selection.' + id;
+
+function loadChoices(view: Composer, sessionId: string) {
+  if (view.sessionId === sessionId) return;
+  view.sessionId = sessionId;
+  view.choices.clear();
+  try {
+    const stored = JSON.parse(
+      sessionStorage.getItem(selectionKey(sessionId)) ?? '{}',
+    ) as Record<string, unknown>;
+    for (const [id, value] of Object.entries(stored))
+      if (typeof value === 'boolean') view.choices.set(id, value);
+  } catch {
+    // The current document still keeps choices if storage is unavailable.
+  }
 }
 
-function showDrafts(list: HTMLOListElement, labels: readonly string[]) {
-  if (
-    list.children.length === labels.length &&
-    labels.every((label, index) => list.children[index]?.textContent === label)
-  )
-    return;
-  list.replaceChildren(
-    ...labels.map((textContent) => createElement('li', { textContent })),
-  );
+function saveChoices({ sessionId, choices }: Composer) {
+  if (!sessionId) return;
+  try {
+    const key = selectionKey(sessionId);
+    if (choices.size)
+      sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(choices)));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // Keep in-memory choices.
+  }
 }
 
-function syncActions({
-  session,
-  save,
-  send,
-  instruction,
-  dirty,
-  selected,
-}: Composer) {
+function checkedIds({ rows }: Composer) {
+  return [...rows].filter(([, row]) => row.check.checked).map(([id]) => id);
+}
+
+function createRow(view: Composer, id: string): DraftRow {
+  const element = createElement('li', { dataset: { draftId: id } });
+  const check = createElement('input', { type: 'checkbox' });
+  const summary = createElement('span', { className: 'draft-summary' });
+  const label = createElement('label', { className: 'draft-choice' });
+  label.append(check, summary);
+  const missing = createElement('small', {
+    className: 'draft-missing',
+    textContent: 'Not found on this page',
+  });
+  missing.id = 'missing-' + id;
+  const remove = button('Remove');
+  element.append(label, remove, missing);
+  view.on('click', check, () => {
+    view.choices.set(id, check.checked);
+    saveChoices(view);
+    syncActions(view);
+  });
+  view.on('click', remove, () => view.remove(id));
+  return { element, check, summary, missing, remove };
+}
+
+function showDrafts(
+  view: Composer,
+  drafts: readonly SavedReview[],
+  resolution: PageResolution,
+) {
+  const { rows, choices, list } = view;
+  const ids = new Set(drafts.map(({ id }) => id));
+  const previousCount = choices.size;
+  for (const id of choices.keys()) if (!ids.has(id)) choices.delete(id);
+  if (previousCount !== choices.size) saveChoices(view);
+  for (const [id, row] of rows) {
+    if (ids.has(id)) continue;
+    row.element.remove();
+    rows.delete(id);
+  }
+  for (const [index, draft] of drafts.entries()) {
+    const { id } = draft;
+    const row = rows.get(id) ?? createRow(view, id);
+    rows.set(id, row);
+    if (list.children[index] !== row.element)
+      list.insertBefore(row.element, list.children[index] ?? null);
+    const choice = draftSelection(draft, resolution, choices.get(id));
+    row.check.checked = choice.checked;
+    if (choice.missing)
+      row.check.setAttribute('aria-describedby', row.missing.id);
+    else row.check.removeAttribute('aria-describedby');
+    row.missing.hidden = !choice.missing;
+    setText(row.summary, summaryText(draft.summary));
+  }
+}
+
+function syncActions(view: Composer) {
+  const { session, save, send, instruction, dirty, rows } = view;
   const writable = canWrite(session);
   save.disabled = !writable || !dirty;
-  send.disabled = !writable || (!selected && !instruction.value.trim());
+  send.disabled =
+    !writable || (!checkedIds(view).length && !instruction.value.trim());
   instruction.disabled =
     session.connection() === 'stopped' || !!session.snapshot()?.session.ended;
+  for (const { remove } of rows.values()) remove.disabled = !writable;
 }
 
 function instructionInput(view: Composer) {
@@ -76,10 +164,7 @@ function instructionKey(event: Event, send: HTMLButtonElement) {
 export function createComposer(
   session: OwnerState,
   on: ControlEvents,
-  actions: {
-    readonly setInstruction: (instruction: string) => void;
-    readonly send: (instruction: string | undefined) => void;
-  },
+  actions: ComposerActions,
 ): Composer {
   const element = createElement('section', {
     className: 'composer glass-surface',
@@ -115,8 +200,9 @@ export function createComposer(
   buttons.append(save, send);
   element.append(heading, list, empty, label, error, buttons);
 
-  const view = {
+  const view: Composer = {
     session,
+    on,
     element,
     connection,
     list,
@@ -125,13 +211,18 @@ export function createComposer(
     error,
     save,
     send,
+    rows: new Map(),
+    choices: new Map(),
+    remove: actions.remove,
     dirty: false,
-    selected: 0,
   };
   on('click', save, () => actions.setInstruction(instruction.value));
-  on('click', send, () =>
-    actions.send(view.dirty ? instruction.value : undefined),
-  );
+  on('click', send, () => {
+    const choices = new Map(
+      Array.from(view.rows.keys(), (id) => [id, view.choices.get(id)]),
+    );
+    actions.send(choices, view.dirty ? instruction.value : undefined);
+  });
   on('input', instruction, () => instructionInput(view));
   on('keydown', instruction, (event) => instructionKey(event, send));
   return view;
@@ -156,14 +247,8 @@ export function updateComposer(
   );
   const snapshot = session.snapshot()?.session;
   const drafts = snapshot?.pending ?? [];
-  const choices = drafts.map((draft) => draftSelection(draft, resolution));
-  view.selected = choices.filter(({ checked }) => checked).length;
-  showDrafts(
-    list,
-    drafts.map((draft, index) =>
-      draftLabel(draft, choices[index]?.missing === true),
-    ),
-  );
+  if (snapshot) loadChoices(view, snapshot.id);
+  showDrafts(view, drafts, resolution);
   list.hidden = drafts.length === 0;
   empty.hidden = drafts.length > 0;
   const saved = snapshot?.instruction ?? '';

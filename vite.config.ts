@@ -26,7 +26,9 @@ export default defineConfig({
             protocol: '/protocol/index.ts',
             plugin: '/plugin-api.ts',
           },
-          plugins: [dts({ generator: 'tsrs' })],
+          plugins: [
+            dts({ generator: 'tsrs', tsconfig: 'tsconfig.build.json' }),
+          ],
           preserveEntrySignatures: 'strict',
           output: { chunkFileNames: '[name]-[hash].js' },
         },

@@ -1,13 +1,14 @@
 /** The inputs, results, and allowed callers for each RPC operation. */
 import * as z from 'zod/mini';
 import type { Feedback, Role } from '@/session';
+import { LIMITS } from '@/shared/limits';
 import type {
   AgentView,
   OwnerSnapshot,
   StatusResult,
   WaitEvent,
 } from './contracts';
-import { jsonValue, marker, reviewInput } from './schemas';
+import { draftPatch, jsonValue, marker, reviewInput } from './schemas';
 
 export interface CliArgument {
   readonly field: string;
@@ -157,6 +158,22 @@ export const operations = {
     roles: ['owner'],
     output: output<OwnerSnapshot & { readonly reviewId: string }>(),
   },
+  editDraft: {
+    description: 'Edit a pending draft in the current session.',
+    input: z.strictObject({
+      id: nonempty(),
+      draftVersion: z.int().check(z.gt(0)),
+      patch: draftPatch,
+    }),
+    roles: ['owner'],
+    output: output<OwnerSnapshot>(),
+  },
+  removeDraft: {
+    description: 'Remove a pending draft from the current session.',
+    input: z.strictObject({ id: nonempty() }),
+    roles: ['owner'],
+    output: output<OwnerSnapshot>(),
+  },
   setInstruction: {
     description: 'Set the instruction for the next Send.',
     input: z.strictObject({ instruction: z.string() }),
@@ -164,9 +181,12 @@ export const operations = {
     output: output<OwnerSnapshot>(),
   },
   send: {
-    description: 'Send the default selection and instruction to the agent.',
+    description: 'Send the checked drafts and instruction to the agent.',
     input: z.strictObject({
       revision: nonempty(),
+      checked: z.readonly(
+        z.array(nonempty()).check(z.maxLength(LIMITS.pending)),
+      ),
       resolution: z.optional(pageLookup),
     }),
     roles: ['owner'],

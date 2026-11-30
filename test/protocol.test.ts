@@ -69,7 +69,7 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     Object.entries(operations)
       .filter(([, op]) => op.roles[0] === 'owner')
       .map(([name]) => name),
-    ['saveDraft', 'setInstruction', 'send', 'view'],
+    ['saveDraft', 'editDraft', 'removeDraft', 'setInstruction', 'send', 'view'],
   );
   assert.equal(RPC_ROUTE, `${RPC_PATH}/:operation`);
   assert.equal(isOperation('wait'), true);
@@ -124,7 +124,13 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
   const ownerInputs = {
     saveDraft: draft,
     setInstruction: { instruction: '' },
-    send: { revision: '1' },
+    editDraft: {
+      id: 'draft-1',
+      draftVersion: 1,
+      patch: { summary: draft.review.summary },
+    },
+    removeDraft: { id: 'draft-1' },
+    send: { revision: '1', checked: ['draft-1'] },
     view: {},
   };
   for (const [name, fields] of Object.entries(ownerInputs)) {
@@ -154,13 +160,22 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
   ]) {
     assert.equal(operations.saveDraft.input.safeParse(input).success, false);
   }
-  assert.deepEqual(operations.send.input.parse({ revision: '1' }), {
-    revision: '1',
-  });
+  assert.equal(
+    operations.send.input.safeParse({ revision: '1' }).success,
+    false,
+  );
+  assert.deepEqual(
+    operations.send.input.parse({ revision: '1', checked: [] }),
+    {
+      revision: '1',
+      checked: [],
+    },
+  );
   const page = { page: 'index.html', revision: '1' };
   const entry = { draftVersion: 1, revision: '1', unresolved: [0] } as const;
   const send = {
     revision: '1',
+    checked: ['draft-1'],
     resolution: {
       ...page,
       reviews: { 'draft-1': entry },
@@ -224,7 +239,11 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     })),
   ]) {
     assert.equal(
-      operations.send.input.safeParse({ revision: '1', resolution }).success,
+      operations.send.input.safeParse({
+        revision: '1',
+        checked: ['draft-1'],
+        resolution,
+      }).success,
       false,
     );
   }

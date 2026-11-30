@@ -79,10 +79,9 @@ function show(tooltip: Tooltip, el: HTMLElement | undefined, delay = 0) {
   tooltip.timer = setTimeout(() => describe(tooltip, el), delay);
 }
 
-/** The keyboard focus keeps the tooltip. */
-function onPointerout(tooltip: Tooltip) {
-  const { activeElement } = tooltip.root;
-  if (!tooltip.active?.contains(activeElement)) hide(tooltip);
+function onPointerout(tooltip: Tooltip, event: PointerEvent) {
+  const next = event.relatedTarget;
+  if (!(next instanceof Node) || !tooltip.active?.contains(next)) hide(tooltip);
 }
 
 /** Disabled buttons retain a keyboard focus target. */
@@ -140,10 +139,12 @@ function listen(tooltip: Tooltip) {
   root.addEventListener('pointerover', (event) =>
     show(tooltip, controlOf(event), HOVER_DELAY),
   );
-  root.addEventListener('pointerout', () => onPointerout(tooltip));
+  root.addEventListener('pointerout', (event) =>
+    onPointerout(tooltip, event as PointerEvent),
+  );
   root.addEventListener('focusin', (event) => show(tooltip, controlOf(event)));
   root.addEventListener('focusout', () => hide(tooltip));
-  for (const type of ['pointerdown', 'keydown', 'scroll'])
+  for (const type of ['pointerdown', 'click', 'keydown', 'scroll'])
     root.addEventListener(type, () => hide(tooltip), true);
   addEventListener('resize', () => position(tooltip));
 }

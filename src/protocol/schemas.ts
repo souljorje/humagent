@@ -37,6 +37,7 @@ const changeFields = {
   target: z.number(),
   ...values,
 };
+const changes = z.array(z.strictObject(changeFields));
 const reviewFields = {
   tool: z.string(),
   targets: z.array(target),
@@ -64,8 +65,17 @@ const reviewFields = {
 export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> =
   z.strictObject({
     ...reviewFields,
-    changes: z.array(z.strictObject(changeFields)),
+    changes,
   });
+
+type DraftPatch = Partial<Pick<ReviewInput, 'changes' | 'summary' | 'data'>>;
+export const draftPatch: z.ZodMiniType<DraftPatch, DraftPatch> = z.strictObject(
+  {
+    changes: z.optional(changes),
+    summary: z.optional(reviewFields.summary),
+    data: reviewFields.data,
+  },
+);
 
 export const review: z.ZodMiniType<Review> = z.object({
   ...reviewFields,

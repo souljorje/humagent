@@ -215,6 +215,10 @@ export function ownerSession(origin: string, key: string | null) {
     error: runtime.error,
     saveDraft: (input: Input<'saveDraft'>) =>
       write(runtime, (options) => client.saveDraft(input, options)),
+    editDraft: (input: Input<'editDraft'>) =>
+      write(runtime, (options) => client.editDraft(input, options)),
+    removeDraft: (id: string) =>
+      write(runtime, (options) => client.removeDraft({ id }, options)),
     setInstruction: (instruction: string) =>
       write(runtime, (options) =>
         client.setInstruction({ instruction }, options),

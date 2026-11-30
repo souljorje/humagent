@@ -50,7 +50,7 @@ test('the built CLI keeps feedback, drafts, and receipts through restart', async
       return 'agent' in status && status.agent === 'connected';
     }, 'Agent must start waiting');
     await owner.setInstruction({ instruction: 'Check this interface.' });
-    await owner.send({ revision: 'revision' });
+    await owner.send({ revision: 'revision', checked: [first.reviewId] });
     const { value: batch, stderr } = await pending;
     assert.match(stderr, /Waiting until the user/);
     assert.equal(batch.status, 'feedback');
