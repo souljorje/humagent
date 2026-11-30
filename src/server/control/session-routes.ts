@@ -1,50 +1,32 @@
-/** Operations on one session. `access.ts` decides who can use each one. */
-import type { Hono } from 'hono';
+/** Operations on one session. Workspace writes return its fresh view. */
+import { Hono } from 'hono';
+import { createMiddleware } from 'hono/factory';
+import { SESSION_HEADER, SESSION_PARAM } from '@/shared/api';
+import type { NewReview, SavedReview } from '@/shared/feedback';
+import type { Json } from '@/shared/json';
 import { ensure } from '@/shared/validate';
 import { pageServer, snapshot, type Runtime } from '@/server/runtime';
-import { body, json } from './http';
+import { sessionAccess, unknownOperation } from './access';
+import { json, jsonBody } from './http';
 import { waitResponse } from './wait';
 
-export const sessionPath = '/api/sessions/:id{[\\w-]+}';
+type Save = Pick<SavedReview, 'revision' | 'key' | 'marker' | 'local'> & {
+  review: NewReview;
+};
+type Edit = { revision: string; comment: string; data?: Json };
+type RevisionQuery = { query: { revision?: string } };
 
-/** Workspace writes return the fresh session, so the browser never guesses the result. */
-async function reply(runtime: Runtime, id: string, extra: object = {}) {
-  return json(200, { ...extra, session: await snapshot(runtime, id) });
-}
+const revisionQuery = createMiddleware<
+  {},
+  string,
+  { in: RevisionQuery; out: RevisionQuery }
+>(async ({ req }, next) => {
+  req.addValidatedData('query', { revision: req.query('revision') });
+  await next();
+});
 
-async function addReview(runtime: Runtime, id: string, request: Request) {
-  const reviewId = runtime.store.addReview(id, await body(request));
-  return reply(runtime, id, { reviewId });
-}
-
-async function editReview(
-  runtime: Runtime,
-  id: string,
-  reviewId: string,
-  request: Request,
-) {
-  runtime.store.editReview(id, reviewId, await body(request));
-  return reply(runtime, id);
-}
-
-async function removeReview(
-  runtime: Runtime,
-  id: string,
-  reviewId: string,
-  revision: string | undefined,
-) {
-  runtime.store.removeReview(id, reviewId, revision);
-  return reply(runtime, id);
-}
-
-async function setInstruction(runtime: Runtime, id: string, request: Request) {
-  runtime.store.setInstruction(id, (await body(request)).instruction);
-  return reply(runtime, id);
-}
-
-async function send(runtime: Runtime, id: string, request: Request) {
+async function send(runtime: Runtime, id: string, revision: unknown) {
   const { store } = runtime;
-  const { revision } = await body(request);
   const page = await pageServer(runtime, id);
   await page.checkRevision();
   const { ended, agent } = store.view(id);
@@ -54,63 +36,80 @@ async function send(runtime: Runtime, id: string, request: Request) {
     'AGENT_UNAVAILABLE',
     409,
   );
-  return reply(runtime, id, { feedback: store.send(id, revision) });
+  return store.send(id, revision);
 }
 
-async function attachPage(runtime: Runtime, id: string, request: Request) {
-  const { documentId } = await body(request);
-  const page = await pageServer(runtime, id);
-  page.activate(documentId);
-  return reply(runtime, id);
+async function view(runtime: Runtime, id: string) {
+  return { session: await snapshot(runtime, id) };
 }
 
-async function end(runtime: Runtime, id: string, request: Request) {
-  await body(request);
-  runtime.store.end(id);
-  return reply(runtime, id);
-}
-
-async function complete({ store }: Runtime, id: string, request: Request) {
-  store.complete(id, (await body(request)).receipt);
-  return json(200, store.view(id));
-}
-
-async function wait({ store }: Runtime, id: string, request: Request) {
-  await body(request);
-  return waitResponse(request, store, id);
-}
-
-export function registerSessionActions(app: Hono, runtime: Runtime) {
-  app.post(`${sessionPath}/reviews`, ({ req }) =>
-    addReview(runtime, req.param('id'), req.raw),
-  );
-  app.patch(`${sessionPath}/reviews/:review`, ({ req }) =>
-    editReview(runtime, req.param('id'), req.param('review'), req.raw),
-  );
-  app.delete(`${sessionPath}/reviews/:review`, ({ req }) =>
-    removeReview(
-      runtime,
-      req.param('id'),
-      req.param('review'),
-      req.query('revision'),
-    ),
-  );
-  app.put(`${sessionPath}/instruction`, ({ req }) =>
-    setInstruction(runtime, req.param('id'), req.raw),
-  );
-  app.post(`${sessionPath}/send`, ({ req }) =>
-    send(runtime, req.param('id'), req.raw),
-  );
-  app.post(`${sessionPath}/page`, ({ req }) =>
-    attachPage(runtime, req.param('id'), req.raw),
-  );
-  app.post(`${sessionPath}/end`, ({ req }) =>
-    end(runtime, req.param('id'), req.raw),
-  );
-  app.post(`${sessionPath}/complete`, ({ req }) =>
-    complete(runtime, req.param('id'), req.raw),
-  );
-  app.post(`${sessionPath}/wait`, ({ req }) =>
-    wait(runtime, req.param('id'), req.raw),
-  );
+export function sessionRoutes(runtime: Runtime) {
+  const { store } = runtime;
+  const workspace = sessionAccess(runtime, true);
+  const control = sessionAccess(runtime, false);
+  // Exact workspace paths keep their key policy for unsupported methods.
+  return new Hono()
+    .basePath(`/api/sessions/${SESSION_PARAM}`)
+    .get('/', workspace, async (c) => {
+      const id = c.req.param('id');
+      if (c.req.header(SESSION_HEADER)) runtime.viewed.set(id, Date.now());
+      return json(await snapshot(runtime, id));
+    })
+    .all('/', workspace, unknownOperation)
+    .post('/reviews', workspace, jsonBody<Save>(), async (c) => {
+      const id = c.req.param('id');
+      const reviewId = store.addReview(id, c.req.valid('json'));
+      return json({ reviewId, ...(await view(runtime, id)) });
+    })
+    .all('/reviews', workspace, unknownOperation)
+    .patch('/reviews/:review', workspace, jsonBody<Edit>(), async (c) => {
+      const { id, review } = c.req.param();
+      store.editReview(id, review, c.req.valid('json'));
+      return json(await view(runtime, id));
+    })
+    .delete('/reviews/:review', workspace, revisionQuery, async (c) => {
+      const { id, review } = c.req.param();
+      store.removeReview(id, review, c.req.valid('query').revision);
+      return json(await view(runtime, id));
+    })
+    .all('/reviews/:review', workspace, unknownOperation)
+    .put(
+      '/instruction',
+      workspace,
+      jsonBody<{ instruction: string }>(),
+      async (c) => {
+        const id = c.req.param('id');
+        store.setInstruction(id, c.req.valid('json').instruction);
+        return json(await view(runtime, id));
+      },
+    )
+    .all('/instruction', workspace, unknownOperation)
+    .post('/send', workspace, jsonBody<{ revision?: string }>(), async (c) => {
+      const id = c.req.param('id');
+      const feedback = await send(runtime, id, c.req.valid('json').revision);
+      return json({ feedback, ...(await view(runtime, id)) });
+    })
+    .all('/send', workspace, unknownOperation)
+    .post('/page', workspace, jsonBody<{ documentId: string }>(), async (c) => {
+      const id = c.req.param('id');
+      const page = await pageServer(runtime, id);
+      page.activate(c.req.valid('json').documentId);
+      return json(await view(runtime, id));
+    })
+    .all('/page', workspace, unknownOperation)
+    .post('/end', workspace, jsonBody(), async (c) => {
+      const id = c.req.param('id');
+      store.end(id);
+      return json(await view(runtime, id));
+    })
+    .all('/end', workspace, unknownOperation)
+    .post('/complete', control, jsonBody<{ receipt: string }>(), (c) => {
+      const id = c.req.param('id');
+      store.complete(id, c.req.valid('json').receipt);
+      return json(store.view(id));
+    })
+    .post('/wait', control, jsonBody(), ({ req }) =>
+      waitResponse(req.raw, store, req.param('id')),
+    )
+    .all('/:operation{.+}', control, unknownOperation);
 }

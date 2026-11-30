@@ -28,11 +28,19 @@ const TYPES: Record<string, string> = {
 const ASSET = /^assets\/[\w-]+(\.(?:js|css))$/;
 
 /** Read built browser code by its path below the prefix. */
-export async function asset(pathname: string) {
+export async function asset(
+  pathname: string,
+  { missingOnly = false }: { missingOnly?: boolean } = {},
+) {
   const name = pathname.slice(ASSET_PREFIX.length);
   const type = TYPES[ASSET.exec(name)?.[1] ?? ''];
   const body =
-    type && (await fs.readFile(path.join(CLIENT, name)).catch(() => null));
+    type &&
+    (await fs.readFile(path.join(CLIENT, name)).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (missingOnly && code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+      return null;
+    }));
   ensure(type && body, 'Not found', 'NOT_FOUND', 404);
   return { body, headers: noStore(type) };
 }
