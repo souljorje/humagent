@@ -1,4 +1,9 @@
-import type { Draft, DraftInput, Plugin, ViewContext } from '@/plugin-api';
+import type {
+  DraftInput,
+  FormContext,
+  Plugin,
+  ViewContext,
+} from '@/plugin-api';
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
@@ -7,9 +12,11 @@ import type { MarkerPosition } from '@/shared/marker';
 import { effect, signal, type Signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
 import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
-import { changeInput, pluginApi } from '../page/changes';
+import { formModel } from '../forms/model';
+import { pluginApi } from '../page/changes';
 import type { Page } from '../page/page';
 import type { Selection } from '../page/targets';
+import { draftForView, type ReviewIngress } from '../reviews';
 import {
   createComposer,
   updateComposer,
@@ -21,6 +28,7 @@ import {
   tooltipAnchor,
   type ControlEvents,
 } from './controls';
+import pluginViewCss from './plugin-view.css?inline';
 import { summaryText } from './summary';
 
 const MARGIN = 12;
@@ -30,6 +38,7 @@ interface Editor {
   readonly plugin: Plugin;
   readonly selection: Selection;
   readonly draft?: SavedReview;
+  form?: FormContext;
   cleanup?: () => void;
   inline?: HTMLElement;
   submitting?: boolean;
@@ -56,6 +65,7 @@ interface Overlay {
   readonly session: OwnerState;
   readonly actions: Actions;
   readonly page: Page;
+  readonly ingress: ReviewIngress;
   readonly on: ControlEvents;
   readonly active: Signal<Plugin | undefined>;
   readonly open: Signal<OpenPanel | undefined>;
@@ -70,7 +80,13 @@ interface Overlay {
   readonly composer: ReturnType<typeof createComposer>;
   readonly panel: HTMLElement;
   readonly field: HTMLTextAreaElement;
-  readonly custom: HTMLElement;
+  readonly custom: {
+    readonly host: HTMLElement;
+    readonly root: ShadowRoot;
+    readonly content: HTMLElement;
+    readonly styles: CSSStyleSheet;
+  };
+  readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
   readonly detail: HTMLParagraphElement;
   readonly error: HTMLParagraphElement;
   readonly close: HTMLButtonElement;
@@ -105,12 +121,16 @@ function placePanel(
 }
 
 function closePanel(view: Overlay) {
-  const { open, session, markerNodes, tools, fallback, custom } = view;
+  const { open, session, markerNodes, tools, fallback, custom, field } = view;
   const current = open();
   if (!current || ('plugin' in current && current.submitting)) return;
   if ('plugin' in current) current.cleanup?.();
   open.set(undefined);
-  custom.replaceChildren();
+  custom.host.after(field);
+  custom.host.hidden = true;
+  custom.content.replaceChildren();
+  custom.content.removeAttribute('data-humagent-plugin');
+  custom.root.adoptedStyleSheets = [custom.styles];
   const id = 'review' in current ? current.review.id : current.draft?.id;
   const marker = id && markerNodes.get(id);
   const tool = 'plugin' in current ? tools.get(current.plugin.id) : fallback;
@@ -128,8 +148,8 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
     return false;
   const comment =
     current.plugin.comment === false
-      ? ''
-      : (input.comment ?? view.field.value).trim();
+      ? current.draft?.summary.comment
+      : view.field.value.trim();
   current.submitting = true;
   updateEditorSave(view, current);
   const editable = current.inline?.getAttribute('contenteditable');
@@ -137,12 +157,14 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
     current.inline?.setAttribute('contenteditable', 'false');
   let saved: boolean;
   try {
+    const data = input.data === undefined ? current.form?.values() : input.data;
     saved = await view.actions.save(
       current.plugin,
       current.selection,
       {
         ...input,
-        ...(comment ? { comment } : { comment: undefined }),
+        data,
+        comment,
       },
       current.draft,
     );
@@ -165,8 +187,10 @@ function saveEditor(view: Overlay) {
   const current = view.open();
   if (!current || !('plugin' in current) || view.save.hidden) return;
   if (current.plugin.view) {
-    if (current.save?.input) void submit(view, current, current.save.input);
-  } else if (view.field.value.trim()) void submit(view, current);
+    if (current.save?.input || (!current.save && current.form))
+      void submit(view, current, current.save?.input);
+  } else if (current.form || view.field.value.trim())
+    void submit(view, current);
 }
 
 function commentKey(view: Overlay, event: Event) {
@@ -245,7 +269,7 @@ function editSelection(view: Overlay, review: SavedReview) {
   const session = view.session.snapshot()?.session;
   const draft = session?.pending.find(({ id }) => review.id === id);
   const plugin = view.plugins.get(review.tool);
-  if (!session || !draft || !plugin) return;
+  if (!session || !draft || !plugin || !view.ingress.editable(draft)) return;
   const selection = view.page.selection(draft, session.pending, session.sent);
   if (selection) return { plugin, selection, draft };
 }
@@ -257,11 +281,15 @@ function placeOpenPanel(view: Overlay, point: MarkerPosition) {
 function updateEditorSave(view: Overlay, current: Editor, blocked?: string) {
   const { field, save } = view;
   const custom = !!current.plugin.view;
-  save.hidden = custom ? !current.save : field.hidden;
+  save.hidden = custom
+    ? !current.save && !current.form
+    : field.hidden && !current.form;
   save.disabled =
     !!blocked ||
     !!current.submitting ||
-    (custom ? !current.save?.input : !field.value.trim());
+    (custom && current.save
+      ? !current.save.input
+      : !current.form && !field.value.trim());
   const label = current.save?.label ?? 'Save';
   if (save.ariaLabel !== label) {
     save.ariaLabel = label;
@@ -290,6 +318,7 @@ function updatePanel(view: Overlay) {
     save.hidden = true;
     edit.hidden =
       !plugin ||
+      !view.ingress.editable(review) ||
       !point ||
       !inspection?.pending.some(({ id }) => id === review.id);
     detail.hidden = false;
@@ -309,7 +338,8 @@ function updatePanel(view: Overlay) {
       else view.saveAnchor.parentElement?.append(view.saveAnchor);
     }
     panel.ariaLabel = plugin.label;
-    field.ariaLabel = plugin.view ? 'Review comment' : plugin.label;
+    field.ariaLabel =
+      plugin.view || current.form ? 'Review comment' : plugin.label;
     field.hidden = plugin.comment === false;
     field.readOnly = !!blocked;
     updateEditorSave(view, current, blocked);
@@ -321,13 +351,18 @@ function updatePanel(view: Overlay) {
     setText(error, message);
     error.hidden = !message;
     if (opening) {
-      if (!field.hidden) {
+      const firstField = view.custom.content.querySelector<HTMLElement>(
+        'input,select,textarea,button',
+      );
+      if (current.form && firstField) focus = firstField;
+      else if (!field.hidden) {
         autosize(field);
         focus = field;
       } else if (!current.cleanup)
         focus =
-          view.custom.querySelector<HTMLElement>('input,textarea,button') ??
-          undefined;
+          view.custom.content.querySelector<HTMLElement>(
+            'input,textarea,button',
+          ) ?? undefined;
     }
   }
 
@@ -361,26 +396,28 @@ function updateControls(view: Overlay) {
   hint.hidden = !active() || !writable || !!current;
 }
 
-function draftForView(draft: SavedReview | undefined): Draft | undefined {
-  if (!draft) return;
-  return {
-    id: draft.id,
-    changes: draft.changes.map(changeInput),
-    data: draft.data,
-    comment: draft.summary.comment,
-  };
-}
-
 function openEditor(view: Overlay, current: Editor) {
   const { active, field, open, custom, page } = view;
+  const { content, host, root, styles } = custom;
   const { plugin, selection, draft } = current;
   active.set(undefined);
   field.value = draft?.summary.comment ?? '';
+  content.dataset.humagentPlugin = plugin.id;
+  const sheet = view.sheets.get(plugin.id);
+  root.adoptedStyleSheets = sheet ? [styles, sheet] : [styles];
+  const spec = view.ingress.fields(plugin);
+  const form = formModel(content.ownerDocument, spec ?? {}, draft?.data, () =>
+    plugin.comment === false ? undefined : field,
+  );
+  if (spec) current.form = form;
   open.set(current);
+  if (!plugin.view && spec)
+    content.append(...Object.keys(spec).map((name) => form.field(name)));
   const contents = plugin.view?.({
     api: pluginApi,
     elements: () => [selection.element],
-    draft: draftForView(draft),
+    draft: draft && draftForView(draft),
+    form,
     textNode: selection.textNode,
     inline(editor) {
       if (!selection.textNode || current.cleanup) return;
@@ -395,14 +432,22 @@ function openEditor(view: Overlay, current: Editor) {
     submit: (input) => submit(view, current, input),
     cancel: () => closePanel(view),
   } satisfies ViewContext);
-  if (!contents) return;
-  const fragment = document.createDocumentFragment();
-  fragment.append(...(contents instanceof Node ? [contents] : contents));
-  for (const control of fragment.querySelectorAll<HTMLButtonElement>(
-    'button:not(.marker)',
-  ))
-    tooltipAnchor(control);
-  custom.append(fragment);
+  if (contents) {
+    const fragment = document.createDocumentFragment();
+    fragment.append(...(contents instanceof Node ? [contents] : contents));
+    // Keep the comment in the overlay's style tree and project it into the layout.
+    // Trusted plugin CSS can still override the comment with ::slotted(*) and !important.
+    if (fragment.contains(field)) {
+      field.replaceWith(document.createElement('slot'));
+      host.append(field);
+    }
+    for (const control of fragment.querySelectorAll<HTMLButtonElement>(
+      'button:not(.marker)',
+    ))
+      tooltipAnchor(control);
+    content.append(fragment);
+  }
+  host.hidden = !content.hasChildNodes();
 }
 
 function updateComment(view: Overlay) {
@@ -432,6 +477,8 @@ export function createOverlay(
   plugins: ReadonlyMap<string, Plugin>,
   session: OwnerState,
   page: Page,
+  ingress: ReviewIngress,
+  sheets: ReadonlyMap<string, CSSStyleSheet>,
   actions: Actions,
 ) {
   const on = controlEvents(shadow);
@@ -442,7 +489,9 @@ export function createOverlay(
     ariaLabel: 'Humagent tools',
   });
   const tools = new Map(
-    [...plugins.values()].map((plugin) => [plugin.id, toolButton(plugin)]),
+    [...plugins.values()]
+      .filter(({ toolbar }) => toolbar !== false)
+      .map((plugin) => [plugin.id, toolButton(plugin)]),
   );
   const hint = createElement('span', {
     role: 'status',
@@ -463,12 +512,18 @@ export function createOverlay(
     placeholder: 'Add a comment…',
     rows: 1,
     maxLength: LIMITS.comment,
+    dataset: { humagentHostControl: '' },
   });
   const detail = createElement('p', {
     className: 'review-detail',
     hidden: true,
   });
-  const custom = createElement('div', { className: 'plugin-view' });
+  const host = createElement('div', { hidden: true });
+  const root = host.attachShadow({ mode: 'open' });
+  const styles = new CSSStyleSheet();
+  styles.replaceSync(pluginViewCss);
+  const content = createElement('div', { className: 'plugin-view' });
+  root.append(content);
   const error = createElement('p', {
     className: 'error',
     role: 'alert',
@@ -482,7 +537,7 @@ export function createOverlay(
   const panelActions = createElement('div', { className: 'actions' });
   const saveAnchor = tooltipAnchor(save);
   panelActions.append(tooltipAnchor(close), tooltipAnchor(edit), saveAnchor);
-  panel.append(field, detail, custom, error, panelActions);
+  panel.append(host, field, detail, error, panelActions);
 
   const markers = createElement('div', { className: 'markers' });
   shadow.append(markers, dock, panel);
@@ -492,6 +547,7 @@ export function createOverlay(
     session,
     actions,
     page,
+    ingress,
     on,
     active: signal(undefined),
     open: signal(undefined),
@@ -507,7 +563,8 @@ export function createOverlay(
     panel,
     field,
     detail,
-    custom,
+    custom: { host, root, content, styles },
+    sheets,
     error,
     close,
     save,
@@ -517,10 +574,12 @@ export function createOverlay(
     markers,
     markerNodes: new Map(),
   };
-  for (const plugin of plugins.values())
-    on('click', tools.get(plugin.id)!, () =>
+  for (const [id, control] of tools) {
+    const plugin = plugins.get(id)!;
+    on('click', control, () =>
       view.active.set(view.active() === plugin ? undefined : plugin),
     );
+  }
   on('click', close, () => closePanel(view));
   on('click', edit, () => editReview(view));
   on('click', save, () => saveEditor(view));
@@ -543,7 +602,7 @@ export function createOverlay(
       if (event.type === 'click') return active;
       if (!active)
         return [...plugins.values()].find(
-          ({ trigger }) => trigger === 'dblclick',
+          ({ trigger, toolbar }) => toolbar !== false && trigger === 'dblclick',
         );
     },
     open: (plugin: Plugin, selection: Selection) =>

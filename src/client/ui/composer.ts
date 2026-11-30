@@ -1,7 +1,7 @@
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
-import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
+import { writeBlock, type OwnerState } from '../core/session';
 import { button, tooltipAnchor, type ControlEvents } from './controls';
 import { summaryText } from './summary';
 
@@ -20,9 +20,11 @@ interface DraftRow {
 export interface ComposerActions {
   readonly setInstruction: (instruction: string) => void;
   readonly send: (
-    choices: ReadonlyMap<string, boolean | undefined>,
+    choiceFor: (id: string) => boolean | undefined,
     instruction: string | undefined,
   ) => void;
+  readonly pending: () => boolean;
+  readonly sending: () => boolean;
   readonly remove: (id: string) => void;
 }
 
@@ -39,6 +41,8 @@ interface Composer {
   readonly rows: Map<string, DraftRow>;
   readonly on: ControlEvents;
   readonly remove: (id: string) => void;
+  readonly pending: () => boolean;
+  readonly sending: () => boolean;
   sessionId?: string;
   dirty: boolean;
   writable?: boolean;
@@ -163,7 +167,7 @@ function syncActions(view: Composer) {
   const { session, save, send, instruction, dirty, rows } = view;
   const writable = !writeBlock(session);
   save.disabled = !writable || !dirty;
-  send.disabled = !writable || !hasSendContent(view);
+  send.disabled = !!sendBlock(view) || !hasSendContent(view);
   instruction.disabled =
     session.connection() === 'stopped' || !!session.snapshot()?.session.ended;
   if (view.writable !== writable) {
@@ -181,15 +185,27 @@ function instructionInput(view: Composer) {
 }
 
 function hasSendContent(view: Composer) {
-  return hasSelectedDraft(view) || !!view.instruction.value.trim();
+  return (
+    view.pending() || hasSelectedDraft(view) || !!view.instruction.value.trim()
+  );
+}
+
+function sendBlock(view: Composer) {
+  if (view.sending()) return 'Send is in progress.';
+  return writeBlock(view.session, view.pending());
 }
 
 function sendFeedback(view: Composer, send: ComposerActions['send']) {
-  if (refuseWrite(view.session) || !hasSendContent(view)) return;
-  const choices = new Map(
-    Array.from(view.rows, ([id, row]) => [id, row.choice]),
+  const blocked = sendBlock(view);
+  if (blocked) {
+    view.session.error.set(blocked);
+    return;
+  }
+  if (!hasSendContent(view)) return;
+  send(
+    (id) => view.rows.get(id)?.choice,
+    view.dirty ? view.instruction.value : undefined,
   );
-  send(choices, view.dirty ? view.instruction.value : undefined);
 }
 
 function instructionKey(
@@ -260,6 +276,8 @@ export function createComposer(
     send,
     rows: new Map(),
     remove: actions.remove,
+    pending: actions.pending,
+    sending: actions.sending,
     dirty: false,
   };
   on('click', save, () => actions.setInstruction(instruction.value));

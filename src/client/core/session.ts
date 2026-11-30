@@ -24,6 +24,8 @@ interface Runtime {
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
   readonly error: Signal<string>;
   readonly busy: Signal<boolean>;
+  readonly accept: (snapshot: OwnerSnapshot) => void;
+  writing?: Promise<boolean>;
   socket?: WebSocket;
   retry?: ReturnType<typeof setTimeout>;
   deadline?: ReturnType<typeof setTimeout>;
@@ -83,6 +85,7 @@ function receive(runtime: Runtime, next: OwnerSnapshot) {
   if (runtime.connection() === 'stopped') return;
   const current = runtime.snapshot();
   if (current && next.version <= current.version) return;
+  runtime.accept(next);
   runtime.snapshot.set(next);
   if (!next.session.ended) return;
   if (next.session.sent.length) runtime.error.set('Session ended.');
@@ -159,12 +162,10 @@ function open(runtime: Runtime) {
   }
 }
 
-async function write(
+async function performWrite(
   runtime: Runtime,
   request: (options: { signal: AbortSignal }) => Promise<OwnerSnapshot>,
 ) {
-  if (refuseWrite(runtime)) return false;
-  runtime.busy.set(true);
   runtime.error.set('');
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
@@ -188,7 +189,17 @@ async function write(
   }
 }
 
-export function ownerSession(origin: string, key: string | null) {
+function write(runtime: Runtime, request: Parameters<typeof performWrite>[1]) {
+  if (refuseWrite(runtime)) return Promise.resolve(false);
+  runtime.busy.set(true);
+  return (runtime.writing = performWrite(runtime, request));
+}
+
+export function ownerSession(
+  origin: string,
+  key: string | null,
+  accept: Runtime['accept'],
+) {
   const client = createClient({
     origin,
     auth: { role: 'owner', key: key ?? '' },
@@ -201,6 +212,7 @@ export function ownerSession(origin: string, key: string | null) {
     snapshot: signal(undefined),
     error: signal(''),
     busy: signal(false),
+    accept,
     attempt: 0,
   };
   if (key) open(runtime);
@@ -210,6 +222,7 @@ export function ownerSession(origin: string, key: string | null) {
     connection: runtime.connection,
     snapshot: runtime.snapshot,
     busy: runtime.busy,
+    writing: () => runtime.writing,
     error: runtime.error,
     saveDraft: (input: Input<'saveDraft'>) =>
       write(runtime, (options) => client.saveDraft(input, options)),
@@ -233,11 +246,11 @@ export type OwnerState = Pick<
   'connection' | 'snapshot' | 'busy' | 'error'
 >;
 
-export function writeBlock(session: OwnerState) {
+export function writeBlock(session: OwnerState, allowBusy = false) {
   const connection = session.connection();
   if (connection === 'stopped') return session.error() || 'Disconnected.';
   if (session.snapshot()?.session.ended) return 'Session ended.';
-  if (session.busy()) return 'Another write is in progress.';
+  if (session.busy() && !allowBusy) return 'Another write is in progress.';
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }
 

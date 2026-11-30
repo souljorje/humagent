@@ -637,6 +637,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
     'Comment',
     'Text edit',
+    'Review brief',
   ]);
 
   const tooltip = page.getByRole('tooltip');

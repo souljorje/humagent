@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RESERVED_PATH } from '@/protocol';
 import { ensure } from '@/shared/validate';
+import { version } from './version';
 
 export const noStore = (type: string, extra: Record<string, string> = {}) => ({
   'content-type': type,
@@ -16,6 +17,8 @@ export const ASSET_PREFIX = `${RESERVED_PATH}/assets/`;
 const CLIENT = fileURLToPath(new URL('../client/', import.meta.url));
 export const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));
 export const MANIFEST = path.join(CLIENT, '.vite/manifest.json');
+export const demoSource = (directory: string) =>
+  path.join(directory, 'demos', version, 'index.html');
 
 interface Entry {
   file: string;

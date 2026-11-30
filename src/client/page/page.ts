@@ -1,16 +1,12 @@
-import type {
-  ChangeContext,
-  ChangeInput,
-  ChangeType,
-  Plugin,
-} from '@/plugin-api';
+import type { Plugin } from '@/plugin-api';
 import type { OwnerBootstrap } from '@/protocol';
 import type { Context, PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
+import type { ReviewIngress } from '../reviews';
 import { restoreAnchor, textRuns } from './anchors';
-import { pluginApi } from './changes';
 import css from './page.css?inline';
+import { previewContent } from './plugin-styles';
 import { applyPreviews, undoPreviews, type PreviewChange } from './previews';
 import {
   findTarget,
@@ -43,7 +39,8 @@ interface LocatedReview {
 
 interface PageState {
   readonly bootstrap: OwnerBootstrap;
-  readonly plugins: ReadonlyMap<string, Plugin>;
+  readonly ingress: ReviewIngress;
+  readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
   readonly observer: MutationObserver;
   readonly editors: Map<Node, Text>;
   readonly update: () => void;
@@ -55,11 +52,11 @@ interface PageState {
   dirty: boolean;
 }
 
-export function mountOverlay(styles: CSSStyleSheet) {
+export function mountOverlay(styles: readonly CSSStyleSheet[]) {
   const host = createElement('div', { dataset: { humagentUi: '' } });
   host.popover = 'manual';
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.adoptedStyleSheets = [styles];
+  shadow.adoptedStyleSheets = [...styles];
   // The top layer keeps the host fixed to the viewport even if html is transformed.
   document.documentElement.append(host);
   host.showPopover();
@@ -73,34 +70,6 @@ export function pageContext({ page, revision }: OwnerBootstrap): Context {
     title: document.title,
     viewport: { width: innerWidth, height: innerHeight },
   };
-}
-
-function changeType(
-  plugin: Plugin | undefined,
-  name: string,
-): ChangeType | undefined {
-  const builtIn: Readonly<Record<string, ChangeType>> = pluginApi.changes;
-  if (Object.hasOwn(builtIn, name)) return builtIn[name];
-  const types = plugin?.changes;
-  if (types && Object.hasOwn(types, name)) return types[name];
-}
-
-export function validateChange(
-  plugin: Plugin | undefined,
-  change: ChangeInput,
-  { element, content }: LocatedTarget,
-) {
-  const type = changeType(plugin, change.type);
-  const { value, oldValue } = change;
-  const values = { api: pluginApi, value, oldValue };
-  if (!type?.validate(value, values)) return;
-  const context: ChangeContext = {
-    ...values,
-    element,
-    textNode: content?.text?.node,
-    textNodeIndex: content?.text?.index,
-  };
-  return { type, values, context };
 }
 
 function pointInRect(
@@ -207,13 +176,20 @@ function collectChanges(
   review: SavedReview,
   targets: readonly (LocatedTarget | undefined)[],
 ) {
-  const plugin = state.plugins.get(review.tool);
-  return review.changes.flatMap((change): PreviewChange[] => {
+  const changes = state.ingress.changes(review);
+  const sheet = state.sheets.get(review.tool);
+  return review.changes.flatMap((change, index): PreviewChange[] => {
     const match = targets[change.target];
-    if (!match) return [];
-    const validated = validateChange(plugin, change, match);
-    if (!validated) return [];
-    const prepared = validated.type.prepare(validated.context);
+    const validated = changes[index];
+    if (!match || !validated) return [];
+    const { element, content } = match;
+    const prepared = validated.type.prepare({
+      ...validated.values,
+      element,
+      textNode: content?.text?.node,
+      textNodeIndex: content?.text?.index,
+      preview: (node) => previewContent(review.tool, sheet, node),
+    });
     return prepared
       ? [{ prepared, element: match.element, order: change.order }]
       : [];
@@ -266,9 +242,10 @@ function drawSource(state: PageState) {
   for (const [index, review] of reviews.entries()) {
     if (review.context.page !== page) continue;
     const equalRevision = review.context.revision === revision;
+    const validChanges = state.ingress.changes(review);
     const textTargets = new Set(
-      review.changes.flatMap((change) =>
-        change.type === 'text' ? [change.target] : [],
+      review.changes.flatMap((change, index) =>
+        validChanges[index] && change.type === 'text' ? [change.target] : [],
       ),
     );
     const targets = review.targets.map((target) =>
@@ -467,7 +444,8 @@ function listenForTools(
 
 export function createPage(
   bootstrap: OwnerBootstrap,
-  plugins: ReadonlyMap<string, Plugin>,
+  ingress: ReviewIngress,
+  sheets: ReadonlyMap<string, CSSStyleSheet>,
   update: () => void,
 ) {
   let frame: number | undefined;
@@ -484,7 +462,8 @@ export function createPage(
   });
   const state: PageState = {
     bootstrap,
-    plugins,
+    ingress,
+    sheets,
     observer,
     update: schedule,
     editors: new Map(),

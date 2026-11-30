@@ -90,8 +90,30 @@ h2 {
 }
 .existing,
 .controls,
+.answers,
 .receive {
   padding-top: var(--ha-section-gap);
+}
+.answers form,
+.answers label {
+  display: grid;
+  gap: var(--ha-spacing-2);
+}
+.answers form {
+  max-width: 420px;
+  margin-top: var(--ha-spacing-4);
+}
+.answers input,
+.answers select,
+.answers button {
+  padding: var(--ha-spacing-2);
+  font: inherit;
+}
+.answers button {
+  justify-self: start;
+}
+.answers output {
+  color: var(--ha-red-400);
 }
 .steps {
   display: grid;

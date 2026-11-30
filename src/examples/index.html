@@ -98,6 +98,27 @@
         </div>
       </section>
 
+      <section class="answers" aria-labelledby="answers-title">
+        <h2 id="answers-title">Answer a marked form</h2>
+        <p class="note">Answers save to Drafts as you edit.</p>
+        <form
+          aria-label="Launch questionnaire"
+          data-humagent-form="launch"
+          data-humagent-form-comment="Use these answers to revise the launch page."
+        >
+          <label>Launch goal <input name="goal" required /></label>
+          <label>Team size <input name="team" type="number" min="1" /></label>
+          <label>
+            Launch channel
+            <select name="channel">
+              <option value="email">Email newsletter</option>
+              <option value="web">Website</option>
+            </select>
+          </label>
+          <button type="submit">Save answers</button>
+        </form>
+      </section>
+
       <section class="receive" aria-labelledby="receive-title">
         <h2 id="receive-title">What the agent receives</h2>
         <p class="note">

@@ -1,3 +1,4 @@
+import brief from '../../examples/plugins/brief';
 import copyNotes from '../../examples/plugins/copy-notes';
 import title from '../../examples/plugins/title';
 import type { OwnerBootstrap } from '../../src/protocol';
@@ -19,4 +20,4 @@ export { applyPreviews, undoPreviews } from '../../src/client/page/previews';
 export { findTarget, resolveTargetText } from '../../src/client/page/targets';
 
 const bootstrap = readBootstrap<OwnerBootstrap>();
-if (bootstrap?.page) start(bootstrap, [copyNotes, title]);
+if (bootstrap?.page) start(bootstrap, [brief, copyNotes, title]);

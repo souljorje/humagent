@@ -1,6 +1,9 @@
+import { defineConfig } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { defineConfig } from '@playwright/test';
+// Concurrent runs must not clean up each other's traces. Workers inherit the run ID.
+const run = (process.env.HUMAGENT_PLAYWRIGHT_RUN ??= randomUUID());
 
 export default defineConfig({
   testDir: fileURLToPath(new URL('./browser/', import.meta.url)),
@@ -12,7 +15,7 @@ export default defineConfig({
   timeout: 30000,
   expect: { timeout: 10000 },
   outputDir: fileURLToPath(
-    new URL('../.local/playwright-results/', import.meta.url),
+    new URL(`../.local/playwright-results/${run}/`, import.meta.url),
   ),
   reporter: 'list',
   use: {

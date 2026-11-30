@@ -10,7 +10,7 @@ import {
   type Operation,
   type WaitResult,
 } from '@/protocol';
-import { EXAMPLES, MANIFEST } from '@/server/assets';
+import { demoSource, EXAMPLES, MANIFEST } from '@/server/assets';
 import { connect } from '@/server/client';
 import { isHtml, isUrl } from '@/server/pages/sources';
 import { readRecord, stopLegacyServer } from '@/server/record';
@@ -111,12 +111,12 @@ async function wait(client: Client, input: Input<'wait'>, { flags }: Options) {
 }
 
 async function demo(options: Options) {
-  const destination = path.join(options.directory, 'demos', version);
-  fs.cpSync(EXAMPLES, destination, { recursive: true, force: false });
+  const source = demoSource(options.directory);
+  fs.cpSync(EXAMPLES, path.dirname(source), { recursive: true, force: false });
   await wait(
     (await service(options.directory)).client,
     {
-      source: path.join(destination, 'index.html'),
+      source,
       openOnly: true,
       network: options.flags.has('network'),
     },

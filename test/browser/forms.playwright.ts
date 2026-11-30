@@ -1,0 +1,350 @@
+import type { Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { RPC_PATH, type Input, type OpenOnlyResult } from '../../src/protocol';
+import { fixture, ownerClient } from '../fixtures';
+import { expect, test } from './fixtures';
+
+const formOnPage = (page: Page) =>
+  page.getByRole('form', { name: 'Launch questionnaire' });
+const drafts = (page: Page) =>
+  page.getByRole('region', { name: 'Feedback composer' }).getByRole('listitem');
+const sendButton = (page: Page) =>
+  page.getByRole('button', { name: 'Send', exact: true });
+
+test('the demo validates and reopens a brief and sends the latest keyed answers after a pending save', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const source = opened.source.value;
+  const { client } = ownerClient(opened);
+  const toolbar = page.getByRole('toolbar');
+  await expect(toolbar.getByRole('button')).toHaveText([
+    'Comment',
+    'Text edit',
+    'Review brief',
+  ]);
+  const panel = page.getByRole('dialog', { name: 'Review brief' });
+  const audience = panel.getByRole('textbox', { name: 'Audience' });
+  const priority = panel.getByRole('combobox', { name: 'Priority' });
+  const comment = panel.getByRole('textbox', { name: 'Review comment' });
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  await toolbar.getByRole('button', { name: 'Review brief' }).click();
+  await page.locator('#headline').click();
+  await save.click();
+  await expect(panel.getByRole('alert')).toHaveText('Audience is required.');
+  await expect(drafts(page)).toHaveCount(0);
+  await audience.fill('New customers');
+  await priority.selectOption({ label: 'No priority' });
+  await comment.fill('Check this with marketing.');
+  await save.click();
+  const brief = drafts(page).filter({ hasText: 'Review brief' });
+  await expect(brief).toContainText('Priority: No priority');
+  await page.getByRole('button', { name: /Draft .*Review brief/ }).click();
+  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(audience).toHaveValue('New customers');
+  await expect(priority.locator('option:checked')).toHaveText('No priority');
+  await expect(comment).toHaveValue('Check this with marketing.');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+
+  const form = formOnPage(page);
+  const goal = form.getByRole('textbox', { name: 'Launch goal' });
+  const team = form.getByRole('spinbutton', { name: 'Team size' });
+  const channel = form.getByRole('combobox', { name: 'Launch channel' });
+  const savedForm = drafts(page).filter({ hasText: 'Launch questionnaire' });
+  await goal.fill('Draft launch goal');
+  await goal.evaluate((input: HTMLInputElement) => {
+    const team =
+      input.form!.querySelector<HTMLInputElement>('input[name=team]')!;
+    input.addEventListener(
+      'input',
+      () => {
+        team.value = '7';
+      },
+      { once: true },
+    );
+  });
+  await goal.press('End');
+  await goal.press('!');
+  await expect(savedForm).toContainText('Launch goal: Draft launch goal!');
+  await expect(savedForm).toContainText('Team size: 7');
+  const first = (await client.view({})).session.pending.find(
+    ({ tool }) => tool === 'form',
+  );
+  expect(first).toMatchObject({ key: 'launch', targets: [] });
+
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(`**${RPC_PATH}/saveDraft`, async (route) => {
+    const input = route.request().postDataJSON() as Input<'saveDraft'>;
+    if (
+      input.key !== 'launch' ||
+      (input.review.data as { team?: string })?.team !== '2'
+    ) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    held.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  const receive = await humagent.wait(source);
+  try {
+    await team.fill('2');
+    await held.promise;
+    await goal.fill('Latest launch goal');
+    await team.fill('8');
+    await channel.selectOption('web');
+    await form.evaluate((original) => {
+      const extra = original.cloneNode(true) as HTMLFormElement;
+      extra.setAttribute('data-humagent-form', 'follow-up');
+      extra.setAttribute('aria-label', 'Follow-up questionnaire');
+      original.after(extra);
+      const goal = extra.querySelector<HTMLInputElement>('input[name=goal]')!;
+      goal.value = 'Follow-up answer';
+      goal.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await expect(
+      drafts(page).filter({ hasText: 'Follow-up questionnaire' }),
+    ).toHaveCount(0);
+    await sendButton(page).click();
+    await expect(sendButton(page)).toBeDisabled();
+    await brief.getByRole('checkbox').uncheck();
+    const pending = (await client.view({})).session.pending;
+    expect(pending.find(({ tool }) => tool === 'form')).toMatchObject({
+      id: first?.id,
+      data: { goal: 'Draft launch goal!', team: '2' },
+    });
+    expect(pending).toHaveLength(2);
+  } finally {
+    release.resolve();
+  }
+
+  const received = await receive();
+  if (!('receipt' in received)) throw new Error('Missing receipt');
+  expect(received.feedback[0].reviews).toMatchObject([
+    {
+      id: first?.id,
+      tool: 'form',
+      targets: [],
+      data: { goal: 'Latest launch goal', team: '8', channel: 'web' },
+      summary: {
+        title: 'Launch questionnaire',
+        items: [
+          { label: 'Launch goal', value: 'Latest launch goal' },
+          { label: 'Team size', value: '8' },
+          { label: 'Launch channel', value: 'Website' },
+        ],
+        comment: 'Use these answers to revise the launch page.',
+      },
+      context: { page: source, revision: first?.context.revision },
+    },
+    {
+      tool: 'form',
+      data: { goal: 'Follow-up answer' },
+      summary: { title: 'Follow-up questionnaire' },
+    },
+  ]);
+  await expect(drafts(page)).toHaveCount(1);
+  await expect(brief.getByRole('checkbox')).not.toBeChecked();
+
+  await humagent.stop();
+  const resumed = await humagent
+    .run('wait', source, '--no-open', '--no-wait')
+    .result<OpenOnlyResult>();
+  expect(resumed.session).toBe(opened.session);
+  await page.goto(resumed.url);
+  await humagent.ready();
+  await expect(
+    toolbar.getByRole('button', { name: 'Review brief' }),
+  ).toBeVisible();
+});
+
+test('invalid and refused marked answers block Send until an explicit retry succeeds', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const { client } = ownerClient(opened);
+  const form = formOnPage(page);
+  const goal = form.getByRole('textbox', { name: 'Launch goal' });
+  const team = form.getByRole('spinbutton', { name: 'Team size' });
+  const status = form.getByRole('status');
+  const error = page
+    .getByRole('region', { name: 'Feedback composer' })
+    .getByRole('alert');
+  await goal.fill('Earlier answer');
+  await expect(drafts(page)).toContainText(['Earlier answer']);
+  let sends = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith(RPC_PATH + '/send')) sends++;
+  });
+
+  await team.fill('0');
+  await expect(status).toContainText('Team size');
+  await sendButton(page).click();
+  await expect(error).toHaveText('Resolve the form error before sending.');
+  expect(sends).toBe(0);
+  await expect(drafts(page)).toContainText(['Earlier answer']);
+
+  await page.route(
+    `**${RPC_PATH}/saveDraft`,
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: 'INVALID_INPUT', message: 'The save was rejected.' },
+      }),
+    { times: 1 },
+  );
+  await team.fill('3');
+  await expect(status).toContainText('The save was rejected.');
+  await sendButton(page).click();
+  await expect(error).toHaveText('Resolve the form error before sending.');
+  expect(sends).toBe(0);
+  expect((await client.view({})).session.pending[0].data).toMatchObject({
+    team: '',
+  });
+
+  await form.getByRole('button', { name: 'Save answers' }).click();
+  await expect(status).toBeHidden();
+  await expect(drafts(page)).toContainText(['Team size: 3']);
+  await form.evaluate((el: HTMLFormElement) => el.reset());
+  await expect(goal).toHaveValue('');
+  await expect(status).toContainText('Launch goal');
+  await sendButton(page).click();
+  await expect(error).toHaveText('Resolve the form error before sending.');
+  expect(sends).toBe(0);
+  await expect(drafts(page)).toContainText(['Team size: 3']);
+
+  await form.evaluate((el) => el.setAttribute('data-humagent-form', ''));
+  await goal.fill('Answer without a key');
+  await expect(status).toContainText('The form needs a key.');
+  await sendButton(page).click();
+  await expect(sendButton(page)).toBeEnabled();
+  await expect(error).toHaveText('Resolve the form error before sending.');
+  expect(sends).toBe(0);
+
+  await form.evaluate((el) => el.setAttribute('data-humagent-form', 'launch'));
+  await goal.fill('Answer after reset');
+  await expect(status).toBeHidden();
+  await expect(drafts(page)).toContainText(['Answer after reset']);
+  const receive = await humagent.wait(opened.source.value);
+  await sendButton(page).click();
+  const received = await receive();
+  if (!('receipt' in received)) throw new Error('Missing receipt');
+  expect(received.feedback[0].reviews).toMatchObject([
+    { tool: 'form', data: { goal: 'Answer after reset', team: '' } },
+  ]);
+  expect(sends).toBe(1);
+});
+
+test('a normal copy of the demo loads the tool-less form and reads public named controls', async ({
+  page,
+  humagent,
+}) => {
+  const directory = fixture('source');
+  try {
+    fs.cpSync(new URL('../../dist/examples/', import.meta.url), directory, {
+      recursive: true,
+    });
+    const source = path.join(directory, 'index.html');
+    const html = fs
+      .readFileSync(source, 'utf8')
+      .replace(
+        'aria-label="Launch questionnaire"',
+        'id="questions" aria-label="Launch questionnaire"',
+      )
+      .replace(
+        '<button type="submit">Save answers',
+        `
+        <fieldset><legend>Delivery</legend>
+          <label><input type="radio" name="delivery" value="p" checked>Pickup</label>
+          <label><input type="radio" name="delivery" value="d">Delivery</label>
+        </fieldset>
+        <fieldset><legend>Formats</legend>
+          <label><input type="checkbox" name="format" value="a" checked>Audio</label>
+          <label><input type="checkbox" name="format" value="v">Video</label>
+        </fieldset>
+        <label><input type="checkbox" name="notify" checked>Notify me</label>
+        <label>Regions <select multiple name="regions">
+          <option value="eu" selected>Europe</option>
+          <option value="ap" selected>Asia Pacific</option>
+        </select></label>
+        <textarea name="details">First</textarea>
+        <input name="details" value="Second">
+        <input name="matches" value="Initial match">
+        <input name="elements" value="Elements answer">
+        <input type="password" name="password" value="stay-private">
+        <input type="hidden" name="token" value="stay-private">
+        <input type="file" name="attachment">
+        <fieldset disabled><input name="disabled" value="stay-private"></fieldset>
+        <button type="submit">Save answers`,
+      )
+      .replace(
+        '</form>',
+        '</form><input form="questions" name="external" value="Outside">',
+      );
+    fs.writeFileSync(source, html);
+    const opened = await humagent
+      .run('wait', source, '--no-open', '--no-wait')
+      .result<OpenOnlyResult>();
+    const briefRequests: string[] = [];
+    page.on('request', (request) => {
+      if (/\/assets\/brief-/.test(request.url()))
+        briefRequests.push(request.url());
+    });
+    await page.goto(opened.url);
+    await humagent.ready();
+    await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
+      'Comment',
+      'Text edit',
+    ]);
+    expect(briefRequests).toEqual([]);
+
+    const goal = formOnPage(page).getByRole('textbox', { name: 'Launch goal' });
+    const matches = formOnPage(page).locator('input[name=matches]');
+    await goal.fill('Copy session answer');
+    await expect(drafts(page)).toContainText(['Delivery: Pickup']);
+    await matches.evaluate((input: HTMLInputElement) => {
+      input.value = 'Changed match';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(drafts(page)).toContainText(['matches: Changed match']);
+    const { client } = ownerClient(opened);
+    const pending = (await client.view({})).session.pending;
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      tool: 'form',
+      key: 'launch',
+      targets: [],
+    });
+    expect(pending[0].data).toEqual({
+      goal: 'Copy session answer',
+      channel: 'email',
+      team: '',
+      delivery: 'p',
+      format: ['a'],
+      notify: true,
+      regions: ['eu', 'ap'],
+      details: ['First', 'Second'],
+      matches: 'Changed match',
+      elements: 'Elements answer',
+      external: 'Outside',
+    });
+    expect(pending[0].summary.items).toEqual(
+      expect.arrayContaining([
+        { label: 'Launch channel', value: 'Email newsletter' },
+        { label: 'Formats', value: 'Audio' },
+        { label: 'Regions', value: 'Europe, Asia Pacific' },
+      ]),
+    );
+    await page.reload();
+    await humagent.ready();
+    await expect(goal).toHaveValue('Copy session answer');
+    await expect(matches).toHaveValue('Changed match');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

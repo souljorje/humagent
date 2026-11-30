@@ -39,10 +39,27 @@ const change: ChangeType<string> = {
     ...(oldValue === undefined ? {} : { oldValue }),
   }),
   prepare(context) {
-    return context.api.changes.attribute.prepare({
+    const attribute = context.api.changes.attribute.prepare({
       ...context,
       value: { name: 'title', value: context.value },
     });
+    if (!attribute) return;
+    return {
+      keys: attribute.keys,
+      apply(winners) {
+        const undo = attribute.apply(winners);
+        if (!winners.has(context.api.keys.attribute('title'))) return undo;
+        const badge = document.createElement('strong');
+        badge.dataset.titlePreview = '';
+        badge.textContent = 'Title draft';
+        const preview = context.preview(badge);
+        context.element.append(preview);
+        return () => {
+          preview.remove();
+          undo();
+        };
+      },
+    };
   },
 };
 
@@ -50,6 +67,12 @@ export default {
   id: 'title',
   label: 'Change title',
   comment: false,
+  styles: `
+    @keyframes review-motion { from, to { opacity: 0.9; } }
+    input, textarea, button, strong { color: rgb(202, 80, 216) !important; }
+    input, strong { animation: 1s both paused review-motion; }
+    strong { font: 14px system-ui; margin-inline-start: 8px; }
+  `,
   view: titleView,
   changes: { 'rename-title': change },
   summary: (_, summary) => ({

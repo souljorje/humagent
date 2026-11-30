@@ -27,6 +27,7 @@ export interface OwnerBootstrap {
   /** Stable identity of this source page across session origins. */
   readonly page: string;
   readonly revision: string;
+  readonly demo?: true;
 }
 
 export interface JoinBootstrap {

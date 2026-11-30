@@ -72,7 +72,7 @@
     "test:node": "node --test test/cli.test.ts test/server.test.ts test/migration-to-protocol.test.ts test/protocol.test.ts",
     "test:browser:built": "playwright test --config test/playwright.config.ts",
     "check": "turbo run format:check lint build typecheck test:fast --continue=$([ -n \"$CI\" ] && echo never || echo dependencies-successful)",
-    "test:fast": "bun test test/session.test.ts test/session-boundary.test.ts test/protocol.test.ts --timeout 15000 ${CI:+--bail=1}",
+    "test:fast": "bun test test/session.test.ts test/session-boundary.test.ts test/protocol.test.ts test/forms.test.ts --timeout 15000 ${CI:+--bail=1}",
     "prepack": "bun run build",
     "release": "changeset publish",
     "prepublishOnly": "playwright install --with-deps --only-shell chromium && bun run check test:browser:built --force && bun run test:node"

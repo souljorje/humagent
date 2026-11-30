@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
-import { noStore, type DocumentAssets } from '@/server/assets';
+import { demoSource, noStore, type DocumentAssets } from '@/server/assets';
 import { digest, DOCUMENT_LIMIT, inject, sourcePolicy } from './documents';
 import {
   isHtml,
@@ -56,6 +56,7 @@ async function serveFile(
   decoded: string,
   network: boolean,
   assets: DocumentAssets,
+  demo: string | undefined,
   { head, destination, origin }: Parameters<PageSource['fallback']>[1],
 ) {
   const file = await safeFile(root, decoded);
@@ -79,7 +80,12 @@ async function serveFile(
     bytes && attach && isHtml(file)
       ? inject(
           bytes.toString('utf8'),
-          { origin, page: file, revision: digest(bytes) },
+          {
+            origin,
+            page: file,
+            revision: digest(bytes),
+            ...(file === demo ? { demo: true } : {}),
+          },
           assets,
         )
       : bytes;
@@ -107,6 +113,7 @@ export function bindFileSource(
         decoded === '/' ? entry : decoded,
         network,
         assets,
+        value === demoSource(directory) ? value : undefined,
         request,
       ),
   };

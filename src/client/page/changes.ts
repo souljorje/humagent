@@ -1,5 +1,6 @@
 import type { ChangeInput, ChangeValues, Json, PluginApi } from '@/plugin-api';
 import { LIMITS } from '@/shared/limits';
+import { fields } from '../forms/fields';
 
 const noop = () => {};
 
@@ -432,6 +433,7 @@ export function changeInput({
 }
 
 export const pluginApi: PluginApi = {
+  fields,
   changes: {
     text: textChange,
     style: styleChange,

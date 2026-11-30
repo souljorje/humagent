@@ -1,6 +1,7 @@
 /* Shared by the demo and the overlay. */
 :root,
-:host > * {
+:host > *,
+:host [data-humagent-host-control] {
   /* Primitives */
   --ha-white: #fff;
   --ha-black: #000;

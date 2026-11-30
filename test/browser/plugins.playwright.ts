@@ -58,6 +58,7 @@ test('plain-object plugins mount on each document and use host Save and custom c
   await humagent.ready();
   const toolbar = page.getByRole('toolbar');
   await expect(toolbar.getByRole('button')).toHaveText([
+    'Review brief',
     'Copy notes',
     'Change title',
   ]);
@@ -66,36 +67,88 @@ test('plain-object plugins mount on each document and use host Save and custom c
 
   await toolbar.getByRole('button', { name: 'Copy notes' }).click();
   await controls.click();
-  await page
-    .getByRole('textbox', { name: 'Copy notes' })
-    .fill('Use a direct tone.');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.drafts li')).toHaveCount(1);
+  const copyPanel = page.getByRole('dialog', { name: 'Copy notes' });
+  const notes = copyPanel.getByRole('textbox', { name: 'Review comment' });
+  const limit = copyPanel.getByRole('spinbutton', { name: 'Word limit' });
+  const instruction = page.getByRole('textbox', { name: 'Instruction' });
+  await instruction.evaluate((el) => {
+    const root = el.getRootNode() as ShadowRoot;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+      @keyframes review-motion { from, to { opacity: 0.8; } }
+      .composer textarea { animation: 1s both paused review-motion; }
+    `);
+    root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
+  });
+  const purple = 'rgb(202, 80, 216)';
+  await expect(limit).toHaveCSS('color', purple);
+  await expect(limit).toHaveCSS('opacity', '0.65');
+  await expect(instruction).toHaveCSS('opacity', '0.8');
+  await expect(limit).toHaveCSS('direction', 'rtl');
+  await expect(notes).toHaveCSS('direction', 'ltr');
+  await expect(notes).toHaveCSS(
+    'color',
+    await instruction.evaluate((el) => getComputedStyle(el).color),
+  );
+  await notes.fill('Use a direct tone.');
+  await limit.fill('32');
+  await copyPanel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.drafts li')).toContainText(['Word limit: 32']);
+  await expect(page.locator('.drafts li')).toContainText([
+    'Use a direct tone.',
+  ]);
 
   await toolbar.getByRole('button', { name: 'Change title' }).click();
   const headline = page.locator('#headline');
   await headline.click();
   const panel = page.getByRole('dialog', { name: 'Change title' });
+  const titleInput = panel.getByRole('textbox', { name: 'Title' });
   await expect(
     panel.getByRole('textbox', { name: 'Review comment' }),
   ).toBeHidden();
   const title = '<b>Plain title</b>';
-  await panel.getByRole('textbox', { name: 'Title' }).fill(title);
-  await panel.getByRole('button', { name: 'Save title' }).click();
+  const saveTitle = panel.getByRole('button', { name: 'Save title' });
+  await expect(titleInput).toHaveCSS('color', purple);
+  await expect(titleInput).toHaveCSS('opacity', '0.9');
+  await expect(instruction).toHaveCSS('opacity', '0.8');
+  await expect(titleInput).toHaveCSS('direction', 'ltr');
+  await expect(saveTitle).not.toHaveCSS('color', purple);
+  await expect(
+    toolbar.getByRole('button', { name: 'Change title' }),
+  ).not.toHaveCSS('color', purple);
+  await expect(page.locator('.mock-nav strong')).not.toHaveCSS('color', purple);
+  await titleInput.fill(title);
+  await saveTitle.click();
   await expect(headline).toHaveAttribute('title', title);
+  await expect(headline.locator('[data-title-preview]')).toHaveCSS(
+    'color',
+    purple,
+  );
+  await expect(headline.locator('[data-title-preview]')).toHaveCSS(
+    'opacity',
+    '0.9',
+  );
   const titleDraft = page.locator('.drafts li').filter({ hasText: title });
   const summary = 'Title revision Page title: null → ' + title;
   await expect(titleDraft).toContainText(summary);
   await page.getByRole('button', { name: /Draft .*Title revision/ }).click();
   await expect(panel).toContainText(summary);
-  await panel.getByRole('button', { name: 'Close' }).click();
+  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(titleInput).toHaveValue(title);
+  await expect(
+    panel.getByRole('textbox', { name: 'Review comment' }),
+  ).toBeHidden();
+  const revisedTitle = 'Revised title';
+  await titleInput.fill(revisedTitle);
+  await saveTitle.click();
+  await expect(headline).toHaveAttribute('title', revisedTitle);
   await page.reload();
   await humagent.ready();
   await expect(controls).toHaveAttribute('title', note);
-  await expect(headline).toHaveAttribute('title', title);
+  await expect(headline).toHaveAttribute('title', revisedTitle);
   await page
     .locator('.drafts li')
-    .filter({ hasText: title })
+    .filter({ hasText: revisedTitle })
     .getByRole('button', { name: 'Remove' })
     .click();
   await expect(headline).not.toHaveAttribute('title');
@@ -124,14 +177,22 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       changes: readonly {
         order: number;
         type: ChangeType;
-        context: Omit<ChangeContext, 'api'>;
+        context: Omit<ChangeContext, 'api' | 'preview'>;
       }[],
     ) =>
       applyPreviews(
         changes.flatMap(({ order, type, context }) => {
           const { element } = context;
           if (!type.validate(context.value, { api })) return [];
-          const prepared = type.prepare({ api, ...context });
+          const prepared = type.prepare({
+            api,
+            ...context,
+            preview(content) {
+              const host = document.createElement('span');
+              host.append(content);
+              return host;
+            },
+          });
           return prepared ? [{ order, element, prepared }] : [];
         }),
       );

@@ -1,5 +1,15 @@
 @import '@/shared/styles/input.css';
 @import '@/shared/styles/tooltips.css';
+@import './control-styles.css';
+
+@layer reset {
+  [data-humagent-host-control] {
+    all: initial;
+    color-scheme: dark;
+    direction: ltr;
+    unicode-bidi: normal;
+  }
+}
 
 :host {
   /* A page can match the host. Important shadow declarations keep it in place. */
@@ -17,38 +27,6 @@
 }
 :host::backdrop {
   pointer-events: none;
-}
-* {
-  box-sizing: border-box;
-}
-[hidden] {
-  display: none !important;
-}
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ha-spacing-1-5);
-  min-height: var(--ha-button-height);
-  padding: var(--ha-padding-compact);
-  border: 0;
-  border-radius: var(--ha-radius-button);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-button:hover,
-button[aria-pressed='true'] {
-  background: var(--ha-bg-hover);
-}
-button:disabled {
-  opacity: var(--ha-opacity-42);
-  cursor: default;
-}
-button:focus-visible {
-  outline: 2px solid var(--ha-focus-ring);
-  outline-offset: 2px;
 }
 .primary {
   background: var(--ha-bg-primary);
@@ -181,14 +159,6 @@ button:focus-visible {
 }
 .review-detail {
   white-space: pre-wrap;
-}
-.plugin-view:empty {
-  display: none;
-}
-.plugin-view {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ha-spacing-2);
 }
 .panel[data-inline] {
   display: flex;
