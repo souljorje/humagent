@@ -1,11 +1,14 @@
-import { test, beforeAll, afterAll } from 'bun:test';
+import { test, beforeAll, afterAll, spyOn } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { gzipSync } from 'node:zlib';
 import { createServer } from 'humagent';
 import { Store } from '@/server/sessions/store';
+import { DOCUMENT_LIMIT } from '@/server/pages/documents';
 import { safeFile } from '@/server/pages/files';
 import { sourceOf } from '@/server/pages/sources';
 import { LIMITS } from 'humagent/feedback';
@@ -35,7 +38,9 @@ async function call(
   method = 'GET',
   data?: unknown,
   headers: Record<string, string> = {},
-  body = data === undefined ? undefined : JSON.stringify(data),
+  body: BodyInit | undefined = data === undefined
+    ? undefined
+    : JSON.stringify(data),
 ) {
   const response = await runtime.app.request(runtime.origin + route, {
     method,
@@ -82,6 +87,16 @@ test('control routes refuse foreign origins, missing credentials, session keys o
     401,
   );
   assert.equal(await status(first.base, 'GET', undefined, first.key), 200);
+  const head = await runtime.app.request(first.base, {
+    method: 'HEAD',
+    headers: first.key,
+  });
+  assert.equal(head.status, 404);
+  assert.equal(await head.text(), '');
+  assert.equal(
+    (await runtime.app.request(first.base, { method: 'HEAD' })).status,
+    401,
+  );
   // A session key reads its own session only. Agent routes need the agent credential.
   for (const [route, data] of [
     [second.base],
@@ -97,6 +112,30 @@ test('control routes refuse foreign origins, missing credentials, session keys o
       401,
       route,
     );
+  const unknown = first.base + '-missing';
+  const operation = first.base + '/unlisted/nested';
+  for (const [route, method, message] of [
+    [unknown + '/reviews', 'GET', 'Session not found'],
+    [operation, 'GET', 'Unknown session operation'],
+    [first.base + '/reviews', 'GET', 'Unknown session operation'],
+    ['/unlisted', 'GET', 'Not found'],
+  ] as const) {
+    const result = await call(route, method);
+    assert.deepEqual(result, {
+      status: 404,
+      data: { error: 'NOT_FOUND', message },
+    });
+  }
+  assert.equal(await status(unknown + '/wait', 'POST', {}, first.key), 401);
+  assert.equal(await status('/unlisted', 'GET', undefined, first.key), 401);
+  assert.equal(
+    await status(first.base + '/reviews', 'GET', undefined, first.key),
+    404,
+  );
+  assert.deepEqual((await call(operation, 'GET', undefined, first.key)).data, {
+    error: 'UNAUTHORIZED',
+    message: 'This operation requires the control token',
+  });
   // Built browser code is public. Runtime modules are not.
   const asset = (route: string, headers = {}) =>
     new Promise<number>((resolve, reject) => {
@@ -117,8 +156,23 @@ test('control routes refuse foreign origins, missing credentials, session keys o
   );
   assert.ok(built.length >= 3, page);
   for (const route of built) assert.equal(await asset(route), 200, route);
+  for (const [route, allow, headStatus] of [
+    ['/health', 'GET, HEAD', 200],
+    [built[0]!, 'GET, HEAD', 200],
+    ['/', 'GET', 405],
+  ] as const) {
+    const url = runtime.origin + route;
+    const head = await fetch(url, { method: 'HEAD' });
+    assert.equal(head.status, headStatus, route);
+    assert.equal(await head.text(), '', route);
+    const response = await fetch(url, { method: 'DELETE' });
+    assert.equal(response.status, 405, route);
+    assert.equal(response.headers.get('allow'), allow, route);
+    assert.equal((await response.json()).error, 'METHOD');
+  }
   for (const [route, expected] of [
     ['/server/server.js', 401],
+    ['/__humagent', 401],
     ['/__humagent/../node/server.js', 401],
     ['/__humagent/%2e%2e/node/server.js', 401],
     ['/__humagent/ui/index.html', 404],
@@ -129,29 +183,121 @@ test('control routes refuse foreign origins, missing credentials, session keys o
     'https://localhost:3000',
     'http://example.com',
     'http://user:secret@localhost:3000',
+    'http://[',
   ])
     assert.equal(await status('/api/open', 'POST', { source }), 400, source);
+  assert.deepEqual(
+    await call('/api/open', 'POST', {
+      source: path.join(root, 'missing.html'),
+    }),
+    {
+      status: 404,
+      data: { error: 'NOT_FOUND', message: 'File not found' },
+    },
+  );
+
+  const failure = spyOn(runtime.store, 'list');
+  try {
+    const expected = {
+      status: 500,
+      data: { error: 'ERROR', message: 'Request failed' },
+    };
+    for (const thrown of [
+      new Error('private storage detail'),
+      'private value',
+    ]) {
+      failure.mockImplementation(() => {
+        throw thrown;
+      });
+      assert.deepEqual(await call('/api/sessions'), expected);
+    }
+    const response = await fetch(runtime.origin + '/api/sessions', {
+      headers: { authorization: 'Bearer ' + runtime.token },
+    });
+    assert.deepEqual(
+      { status: response.status, data: await response.json() },
+      expected,
+    );
+  } finally {
+    failure.mockRestore();
+  }
 });
 
 test('the server refuses a stale revision and a receipt from another session', async () => {
   const first = await open();
   const second = await open();
   const { revision } = (await call(first.base)).data;
-  const pending = call(`${first.base}/wait`, 'POST', {});
+  const waitPath = first.base + '/wait';
+  const waitRequest = {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + runtime.token,
+      'content-type': 'application/json',
+    },
+    body: '{}',
+  };
+  const aborted = await runtime.app.request(waitPath, {
+    ...waitRequest,
+    signal: AbortSignal.abort(),
+  });
+  try {
+    assert.equal((await call(first.base)).data.agent, 'idle');
+    assert.deepEqual(await aborted.json(), { status: 'interrupted' });
+  } finally {
+    if (!aborted.bodyUsed) await aborted.body?.cancel();
+  }
+
+  // Disconnect after the heartbeat on a real connection.
+  const disconnect = new AbortController();
+  const connected = await fetch(runtime.origin + waitPath, {
+    ...waitRequest,
+    signal: disconnect.signal,
+  });
+  assert.equal(connected.status, 200);
+  try {
+    const heartbeat = await connected.body!.getReader().read();
+    assert.equal(Buffer.from(heartbeat.value!).toString(), ' ');
+    assert.deepEqual(await call(waitPath, 'POST', {}), {
+      status: 409,
+      data: {
+        error: 'LISTENER_ACTIVE',
+        message: 'Another agent is already waiting',
+      },
+    });
+  } finally {
+    disconnect.abort();
+  }
   for (
     let attempt = 0;
-    (await call(first.base)).data.agent !== 'connected';
+    (await call(first.base)).data.agent !== 'idle';
     attempt++
   ) {
-    assert.ok(attempt < 200, 'Agent must start waiting');
+    assert.ok(attempt < 200, 'Disconnect must release the waiter');
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  await call(`${first.base}/instruction`, 'PUT', {
-    instruction: 'Check this',
+
+  // A failure after registration still arrives as JSON in the 200 response.
+  const late = await runtime.app.request(waitPath, waitRequest);
+  const failure = spyOn(runtime.store, 'take').mockImplementation(() => {
+    throw new Error('private delivery detail');
   });
+  try {
+    await call(first.base + '/instruction', 'PUT', {
+      instruction: 'Check this',
+    });
+    assert.equal(late.status, 200);
+    assert.deepEqual(await late.json(), {
+      error: 'ERROR',
+      message: 'Request failed',
+    });
+  } finally {
+    failure.mockRestore();
+  }
+
+  const pending = await runtime.app.request(waitPath, waitRequest);
   const send = () => call(`${first.base}/send`, 'POST', { revision });
   assert.equal((await send()).status, 200);
-  const batch = (await pending).data;
+  const batch = await pending.json();
   assert.equal(batch.status, 'feedback');
   assert.deepEqual(batch.source, { kind: 'file', value: first.source });
   assert.equal(batch.feedback[0].revision, revision);
@@ -202,13 +348,48 @@ test('file serving refuses non-HTML sources, hidden files, traversal, and symlin
       request,
     );
   await assert.rejects(() => safeFile(root, '/missing.css'), { status: 404 });
+
+  const { base } = await open();
+  const { page: frame } = (await call(base)).data;
+  const failure = spyOn(fs.promises, 'readFile').mockImplementation(
+    async () => {
+      throw Object.assign(new Error('File access failed'), { code: 'EACCES' });
+    },
+  );
+  try {
+    const page = await fetch(frame.frameUrl);
+    assert.equal(page.status, 502);
+    assert.equal(await page.text(), 'File access failed');
+    const asset = '/__humagent/assets/unreadable.js';
+    const pageAsset = await fetch(frame.origin + asset);
+    assert.equal(pageAsset.status, 404);
+    assert.equal(await pageAsset.text(), 'Not found');
+    const controlAsset = await fetch(runtime.origin + asset);
+    assert.equal(controlAsset.status, 500);
+    assert.deepEqual(await controlAsset.json(), {
+      error: 'ERROR',
+      message: 'Request failed',
+    });
+  } finally {
+    failure.mockRestore();
+  }
 });
 
 test('the app proxy keeps its fixed destination', async () => {
+  const compressed = gzipSync(Buffer.alloc(DOCUMENT_LIMIT + 1));
   const listen = async (text: string) => {
-    const server = http.createServer((_, response) =>
-      response.setHeader('content-type', 'text/html').end(text),
-    );
+    const server = http.createServer((request, response) => {
+      if (request.url === '/unavailable') {
+        request.socket.destroy();
+        return;
+      }
+      response.setHeader('content-type', 'text/html');
+      if (request.url === '/compressed') {
+        response.setHeader('content-encoding', 'gzip').end(compressed);
+        return;
+      }
+      response.end(text);
+    });
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', resolve),
     );
@@ -219,10 +400,31 @@ test('the app proxy keeps its fixed destination', async () => {
   const app = await listen('app');
   const other = await listen('other');
   try {
+    const upstream = await call('/api/open', 'POST', {
+      source: `http://127.0.0.1:${portOf(app)}/unavailable`,
+    });
+    assert.deepEqual(upstream, {
+      status: 502,
+      data: {
+        error: 'UPSTREAM',
+        message: 'Could not reach the local application',
+      },
+    });
     const { data } = await call('/api/open', 'POST', {
       source: `http://127.0.0.1:${portOf(app)}/`,
     });
     const { page } = (await call(`/api/sessions/${data.session}`)).data;
+    const oversized = await call('/api/open', 'POST', {
+      source: `http://127.0.0.1:${portOf(app)}/compressed`,
+    });
+    assert.equal(oversized.status, 413);
+    assert.equal(oversized.data.error, 'TOO_LARGE');
+    const proxied = await fetch(page.origin + '/compressed', {
+      headers: { 'sec-fetch-dest': 'iframe' },
+    });
+    assert.equal(proxied.status, 502);
+    assert.equal(proxied.headers.get('content-type'), 'text/plain');
+    await proxied.text();
     const { hostname, port } = new URL(page.frameUrl);
     // A URL would normalize the path before the request.
     const status = (path: string) =>
@@ -247,15 +449,43 @@ test('the app proxy keeps its fixed destination', async () => {
   }
 });
 
+function chunked(body: string) {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const bytes = Buffer.from(body);
+      for (let offset = 0; offset < bytes.length; offset += 127)
+        controller.enqueue(bytes.subarray(offset, offset + 127));
+      controller.close();
+    },
+  });
+}
+
 test('JSON requests enforce content type, syntax, object shape, review rules, and the byte limit', async () => {
   const error = async (...args: Parameters<typeof call>) => {
     const { status, data } = await call(...args);
     return `${status} ${data.error}`;
   };
-  assert.equal(
-    await error('/api/open', 'POST', {}, { 'content-type': 'text/plain' }),
-    '415 CONTENT_TYPE',
-  );
+  for (const type of [
+    'text/plain',
+    'application/json-seq',
+    'application/json, application/json',
+    'application/json; charset=utf-8, text/plain',
+    'application/json; charset',
+    'application/json; label="unterminated',
+  ])
+    assert.equal(
+      await error('/api/open', 'POST', {}, { 'content-type': type }),
+      '415 CONTENT_TYPE',
+    );
+  for (const type of [
+    'application/json;',
+    'application/json; charset=utf-8;',
+    'Application/JSON; charset=UTF-8; label="a,b"; note="c\\"d"',
+  ])
+    assert.equal(
+      await error('/api/open', 'POST', {}, { 'content-type': type }),
+      '400 INVALID_INPUT',
+    );
   for (const [body, expected] of [
     ['{', '400 INVALID_JSON'],
     ['', '400 INVALID_JSON'],
@@ -326,17 +556,55 @@ test('JSON requests enforce content type, syntax, object shape, review rules, an
   // An ended session answers a wait at once, so the wait route can take padded bodies.
   await call(`${base}/end`, 'POST', {});
   const padded = (padding: string) => JSON.stringify({ padding });
-  const atLimit = padded('x'.repeat(LIMITS.bodyBytes - padded('').length));
+  const atLimit = padded(
+    'x'.repeat(LIMITS.bodyBytes - Buffer.byteLength(padded('🧪'))) + '🧪',
+  );
   assert.equal(Buffer.byteLength(atLimit), LIMITS.bodyBytes);
-  const accepted = await call(`${base}/wait`, 'POST', undefined, {}, atLimit);
+  const accepted = await call(
+    `${base}/wait`,
+    'POST',
+    undefined,
+    {},
+    chunked(atLimit),
+  );
   assert.equal(accepted.data.status, 'ended');
   // Fewer characters than the limit, but more bytes.
   const tooLarge = padded('🧪'.repeat(LIMITS.bodyBytes / 4));
   assert.ok(tooLarge.length < LIMITS.bodyBytes);
   assert.equal(
-    await error(`${base}/wait`, 'POST', undefined, {}, tooLarge),
+    await error(`${base}/wait`, 'POST', undefined, {}, chunked(tooLarge)),
     '413 TOO_LARGE',
   );
+
+  const cancellation = Promise.withResolvers<void>();
+  const stalled = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(LIMITS.bodyBytes + 1));
+    },
+    cancel: () => cancellation.promise,
+  });
+  try {
+    assert.equal(
+      await Promise.race([
+        error(`${base}/wait`, 'POST', undefined, {}, stalled),
+        delay(1000, 'Cancellation delayed the response', { ref: false }),
+      ]),
+      '413 TOO_LARGE',
+    );
+  } finally {
+    cancellation.resolve();
+  }
+
+  const overflow = await fetch(runtime.origin + base + '/wait', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + runtime.token,
+      'content-type': 'application/json',
+    },
+    body: chunked(tooLarge),
+  });
+  assert.equal(overflow.status, 413);
+  assert.equal((await overflow.json()).error, 'TOO_LARGE');
 });
 
 test('the store carries a new kind of review without a transport change', async () => {

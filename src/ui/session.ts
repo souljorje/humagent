@@ -1,6 +1,9 @@
 /** Credentialed access to one session. */
-import { SESSION_HEADER, type SaveReply, type WriteReply } from '@/shared/api';
+import { hc } from 'hono/client';
+import type { ControlApp } from '@/server/control/app';
+import { SESSION_HEADER, SESSION_PARAM, type WriteReply } from '@/shared/api';
 import type { WorkspaceView } from '@/shared/feedback';
+import { readReply, type RpcReply } from '@/shared/rpc';
 import type { prepareEdit, prepareSave } from './reviews';
 
 interface Options {
@@ -10,7 +13,6 @@ interface Options {
   failed(): void;
 }
 interface Access {
-  readonly id: string;
   readonly credential: string;
   readonly options: Options;
   /** The number of the last sent request. */
@@ -21,48 +23,28 @@ interface Access {
   writes: Promise<unknown>;
 }
 
-async function request<T>(
+async function request<T extends WriteReply | WorkspaceView>(
   access: Access,
-  action: string,
-  method: string,
-  data?: unknown,
+  send: () => Promise<RpcReply<T>>,
 ) {
-  const { credential, id, options } = access;
-  if (!credential)
+  if (!access.credential)
     throw new Error('Open this session through the Humagent CLI.');
   const ticket = ++access.sent;
-  const response = await fetch(
-    `/api/sessions/${id}${action ? '/' + action : ''}`,
-    {
-      method,
-      headers: {
-        [SESSION_HEADER]: credential,
-        'content-type': 'application/json',
-      },
-      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-    },
-  );
-  const body = await response.json();
-  if (!response.ok) throw new Error(`${body.error}: ${body.message}`);
-  const view: WorkspaceView | undefined = action ? body.session : body;
+  const body = await readReply(send());
   // A slow read never replaces the result of a newer write.
-  if (view && ticket > access.shown) {
+  if (ticket > access.shown) {
     access.shown = ticket;
-    options.view(view);
+    access.options.view('session' in body ? body.session : body);
   }
-  return body as T;
+  return body;
 }
 
 /** Writes run one at a time, in order. Every write returns the fresh session view. */
-async function write<T extends WriteReply = WriteReply>(
+async function write<T extends WriteReply>(
   access: Access,
-  action: string,
-  method: string,
-  data?: unknown,
+  send: () => Promise<RpcReply<T>>,
 ) {
-  const result = access.writes.then(() =>
-    request<T>(access, action, method, data),
-  );
+  const result = access.writes.then(() => request(access, send));
   access.writes = result.catch(() => {});
   try {
     return await result;
@@ -72,8 +54,6 @@ async function write<T extends WriteReply = WriteReply>(
   }
 }
 
-const review = (reviewId: string) => `reviews/${encodeURIComponent(reviewId)}`;
-
 export function createSession(id: string, options: Options) {
   const key = `humagent:key:${id}`;
   // The URL fragment carries the credential once. Session storage keeps it for this tab.
@@ -82,35 +62,48 @@ export function createSession(id: string, options: Options) {
     history.replaceState(null, '', location.pathname + location.search);
   }
   const access: Access = {
-    id,
     credential: sessionStorage.getItem(key) ?? '',
     options,
     sent: 0,
     shown: 0,
     writes: Promise.resolve(),
   };
+  const session = hc<ControlApp>('', {
+    headers: { [SESSION_HEADER]: access.credential },
+  }).api.sessions[SESSION_PARAM];
+  const param = { id: encodeURIComponent(id) };
+  const review = session.reviews[':review'];
   return {
-    read: () => request<WorkspaceView>(access, '', 'GET'),
+    read: () => request(access, () => session.$get({ param })),
     attachPage: (documentId: string) =>
-      write(access, 'page', 'POST', { documentId }),
+      write(access, () => session.page.$post({ param, json: { documentId } })),
     saveReview: (
       checked: ReturnType<typeof prepareSave> & { revision: string },
-    ) => write<SaveReply>(access, 'reviews', 'POST', checked),
+    ) => write(access, () => session.reviews.$post({ param, json: checked })),
     editReview: (
       reviewId: string,
       changes: ReturnType<typeof prepareEdit> & { revision: string },
-    ) => write(access, review(reviewId), 'PATCH', changes),
+    ) =>
+      write(access, () =>
+        review.$patch({
+          param: { ...param, review: encodeURIComponent(reviewId) },
+          json: changes,
+        }),
+      ),
     removeReview: (reviewId: string, revision: string) =>
-      write(
-        access,
-        `${review(reviewId)}?revision=${encodeURIComponent(revision)}`,
-        'DELETE',
+      write(access, () =>
+        review.$delete({
+          param: { ...param, review: encodeURIComponent(reviewId) },
+          query: { revision },
+        }),
       ),
     setInstruction: (instruction: string) =>
-      write(access, 'instruction', 'PUT', { instruction }),
+      write(access, () =>
+        session.instruction.$put({ param, json: { instruction } }),
+      ),
     send: (revision: string | undefined) =>
-      write(access, 'send', 'POST', { revision }),
-    end: () => write(access, 'end', 'POST', {}),
+      write(access, () => session.send.$post({ param, json: { revision } })),
+    end: () => write(access, () => session.end.$post({ param, json: {} })),
   };
 }
 export type Session = ReturnType<typeof createSession>;

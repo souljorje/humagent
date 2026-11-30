@@ -1,10 +1,16 @@
 /** Documents of a local app, within the size limit. */
 import http, { type IncomingMessage } from 'node:http';
 import { gunzipSync, inflateSync, brotliDecompressSync } from 'node:zlib';
-import { ensure } from '@/shared/validate';
+import { ensure, Failure } from '@/shared/validate';
 import { DOCUMENT_LIMIT } from './documents';
 
-export async function collect(stream: IncomingMessage) {
+const decompressors = new Map<string, typeof gunzipSync>([
+  ['gzip', gunzipSync],
+  ['deflate', inflateSync],
+  ['br', brotliDecompressSync],
+]);
+
+async function collectBytes(stream: IncomingMessage) {
   const parts: Buffer[] = [];
   let count = 0;
   for await (const part of stream) {
@@ -18,16 +24,31 @@ export async function collect(stream: IncomingMessage) {
     );
     parts.push(buf);
   }
-  const bytes = Buffer.concat(parts);
-  switch (stream.headers['content-encoding']) {
-    case 'gzip':
-      return gunzipSync(bytes, { maxOutputLength: DOCUMENT_LIMIT });
-    case 'deflate':
-      return inflateSync(bytes, { maxOutputLength: DOCUMENT_LIMIT });
-    case 'br':
-      return brotliDecompressSync(bytes, { maxOutputLength: DOCUMENT_LIMIT });
-    default:
-      return bytes;
+  return Buffer.concat(parts);
+}
+
+function decode(bytes: Buffer, encoding: string | undefined) {
+  const decompress = decompressors.get(encoding ?? '');
+  return decompress
+    ? decompress(bytes, { maxOutputLength: DOCUMENT_LIMIT })
+    : bytes;
+}
+
+export async function collect(stream: IncomingMessage) {
+  return decode(await collectBytes(stream), stream.headers['content-encoding']);
+}
+
+function decodeDocument(bytes: Buffer, encoding: string | undefined) {
+  try {
+    return decode(bytes, encoding);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE')
+      throw new Failure(413, 'TOO_LARGE', 'Upstream document exceeds 8 MiB');
+    throw new Failure(
+      502,
+      'UPSTREAM',
+      'Invalid compressed local application response',
+    );
   }
 }
 async function readDocument(response: IncomingMessage) {
@@ -45,9 +66,17 @@ async function readDocument(response: IncomingMessage) {
       'UPSTREAM',
       502,
     );
-    return await collect(response);
+    const bytes = await collectBytes(response);
+    return decodeDocument(bytes, headers['content-encoding']);
   } catch (error) {
+    const interrupted = response.aborted || response.errored === error;
     response.destroy();
+    if (interrupted && !(error instanceof Failure))
+      throw new Failure(
+        502,
+        'UPSTREAM',
+        'Local application response interrupted',
+      );
     throw error;
   }
 }
@@ -59,8 +88,16 @@ export async function fetchDocument(url: URL): Promise<Buffer> {
   });
   request.on('response', (response) => resolve(readDocument(response)));
   request.on('timeout', () =>
-    request.destroy(new Error('Local application timed out')),
+    request.destroy(
+      new Failure(502, 'UPSTREAM', 'Local application timed out'),
+    ),
   );
-  request.on('error', reject);
+  request.on('error', (error) =>
+    reject(
+      error instanceof Failure
+        ? error
+        : new Failure(502, 'UPSTREAM', 'Could not reach the local application'),
+    ),
+  );
   return promise;
 }

@@ -1,65 +1,51 @@
 /** A client of a running server, for the agent's commands. It holds the control token. */
-import type { OpenedSession, WriteReply } from '@/shared/api';
-import type { SessionView, WorkspaceView } from '@/shared/feedback';
+import { hc } from 'hono/client';
+import type { ControlApp } from '@/server/control/app';
+import { SESSION_PARAM } from '@/shared/api';
+import { readReply, rpcError } from '@/shared/rpc';
 import { readRecord, type ServerRecord } from './record';
-import type { Store } from './sessions/store';
-
-type WaitResult = Awaited<ReturnType<Store['wait']>>;
 
 /** The longest time for a reply. */
 const REPLY_LIMIT = 65000;
-
-/** Send a request. A limit of zero waits without a limit. */
-async function request<T>(
-  { origin, token }: ServerRecord,
-  route: string,
-  method = 'GET',
-  data?: unknown,
-  limit = REPLY_LIMIT,
-) {
-  const response = await fetch(origin + route, {
-    method,
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-    },
-    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-    ...(limit ? { signal: AbortSignal.timeout(limit) } : {}),
-  });
-  const result = (await response.json()) as {
-    message?: string;
-    error?: string;
-  };
-  // A wait reports late errors in its body, after a 200 status.
-  if (!response.ok || result.error)
-    throw new Error(`${result.error}: ${result.message}`);
-  return result as T;
-}
-
-const sessionRoute = (id: string, operation = '') =>
-  `/api/sessions/${encodeURIComponent(id)}${operation}`;
-
-const createClient = (server: ServerRecord) => ({
-  version: server.version,
-  open: (source: string, network: boolean) =>
-    request<OpenedSession>(server, '/api/open', 'POST', { source, network }),
-  sessions: () =>
-    request<{
-      sessions: SessionView[];
-      errors: { id: string; message: string }[];
-    }>(server, '/api/sessions'),
-  session: (id: string) => request<WorkspaceView>(server, sessionRoute(id)),
-  complete: (id: string, receipt: string) =>
-    request<SessionView>(server, sessionRoute(id, '/complete'), 'POST', {
-      receipt,
-    }),
-  /** Wait without a limit until the human sends feedback or the session ends. */
-  wait: (id: string) =>
-    request<WaitResult>(server, sessionRoute(id, '/wait'), 'POST', {}, 0),
-  end: (id: string) =>
-    request<WriteReply>(server, sessionRoute(id, '/end'), 'POST', {}),
-  stop: () => request<{ stopped: boolean }>(server, '/api/stop', 'POST', {}),
+const timeout = (ms = REPLY_LIMIT) => ({
+  init: { signal: AbortSignal.timeout(ms) },
 });
+const sessionParam = (id: string) => ({ id: encodeURIComponent(id) });
+
+function createClient({ origin, token, version }: ServerRecord) {
+  const { api } = hc<ControlApp>(origin, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const session = api.sessions[SESSION_PARAM];
+  return {
+    version,
+    open: (source: string, network: boolean) =>
+      readReply(api.open.$post({ json: { source, network } }, timeout())),
+    sessions: () => readReply(api.sessions.$get({}, timeout())),
+    session: (id: string) =>
+      readReply(session.$get({ param: sessionParam(id) }, timeout())),
+    complete: (id: string, receipt: string) =>
+      readReply(
+        session.complete.$post(
+          { param: sessionParam(id), json: { receipt } },
+          timeout(),
+        ),
+      ),
+    /** Wait without a timeout. A late error arrives in the body after a 200 status. */
+    wait: async (id: string) => {
+      const result = await readReply(
+        session.wait.$post({ param: sessionParam(id), json: {} }),
+      );
+      if ('error' in result) throw rpcError(result);
+      return result;
+    },
+    end: (id: string) =>
+      readReply(
+        session.end.$post({ param: sessionParam(id), json: {} }, timeout()),
+      ),
+    stop: () => readReply(api.stop.$post({ json: {} }, timeout())),
+  };
+}
 export type Client = ReturnType<typeof createClient>;
 
 /** Return a client only when the recorded server of this directory answers its health check. */
@@ -67,11 +53,9 @@ export async function connect(directory: string): Promise<Client | null> {
   const record = readRecord(directory);
   if (!record) return null;
   try {
-    const response = await fetch(`${record.origin}/health`, {
-      signal: AbortSignal.timeout(1000),
-    });
-    const info = (await response.json()) as { app?: string; pid?: number };
-    return response.ok && info.app === 'humagent' && info.pid === record.pid
+    const health = hc<ControlApp>(record.origin).health;
+    const info = await readReply(health.$get({}, timeout(1000)));
+    return info.app === 'humagent' && info.pid === record.pid
       ? createClient(record)
       : null;
   } catch {
