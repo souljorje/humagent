@@ -3,6 +3,7 @@
  * The SDK asks tools in registry order. `comment` builds a review from any comment, so it stays after `edit`.
  */
 import type { Plugin } from '@/shared/plugin';
+
 import { comment } from './comment';
 import { edit } from './edit';
 import { form } from './form';

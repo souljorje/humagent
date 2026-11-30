@@ -1,9 +1,11 @@
 /** What the human gives feedback on: an HTML file or a localhost app. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+import { localUrl } from '@/server/validate';
 import type { Source } from '@/shared/feedback';
 import { ensure, Failure } from '@/shared/validate';
-import { localUrl } from '@/server/validate';
+
 import { digest } from './documents';
 import { fetchDocument } from './upstream';
 

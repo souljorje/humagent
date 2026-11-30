@@ -1,6 +1,7 @@
 /** HTML documents: their size limit, their revision, and the SDK that each one loads. */
 import { createHash } from 'node:crypto';
-import { BOOTSTRAP_ID, type Bootstrap } from '@/shared/bridge';
+
+import { type Bootstrap, BOOTSTRAP_ID } from '@/shared/bridge';
 
 /** The URLs of the page SDK. */
 export interface Sdk {

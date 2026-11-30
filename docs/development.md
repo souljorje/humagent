@@ -50,7 +50,7 @@ bunx --no-install playwright install chromium
 | `bun run test` | Run all checks, including browser tests, through Turbo. |
 | `bun run check --force` | Run every main-check task without cached results. |
 
-Turbo caches successful tasks and build outputs in `.turbo/`. Source, configuration, lockfile, and runtime changes invalidate results. Markdown files and `docs/` do not invalidate results. Test files and `tsconfig.test.json` do not invalidate the build. Browser tests never reuse cached results.
+Turbo caches successful tasks and build outputs in `.turbo/`. It clears `dist/` before building or restoring cached outputs. Source, configuration, and lockfile changes invalidate results. CI also keys its cache by Node version and Bun revision. Markdown files and `docs/` do not invalidate results. Test files and `tsconfig.test.json` do not invalidate the build. Browser tests never reuse cached results.
 
 Formatting, lint, and build can run together. Type checks, fast tests, and browser tests run together after the build. Local checks finish independent tasks after failures and show full logs. CI stops at the first test failure and cancels remaining tasks.
 

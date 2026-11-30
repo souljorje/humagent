@@ -3,7 +3,7 @@ import { autosize, createElement, setText } from '@/shared/dom';
 import type { WorkspaceView } from '@/shared/feedback';
 import { icon } from '@/shared/icons';
 import type { Plugin } from '@/shared/plugin';
-import { effect, signal, type Signal } from '@/shared/signal';
+import { effect, type Signal, signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
 import type {
   AgentStatus,
@@ -11,6 +11,7 @@ import type {
   BarModel,
   BarView,
 } from '@/ui/workspace/model';
+
 import { $ } from './controls';
 import { guardOutsidePress } from './outside-press';
 import { renderPending } from './pending';

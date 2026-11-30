@@ -3,6 +3,7 @@ import { createElement } from '@/shared/dom';
 import { icon } from '@/shared/icons';
 import type { Plugin } from '@/shared/plugin';
 import type { BarActions, SavedReviewModel } from '@/ui/workspace/model';
+
 import { $ } from './controls';
 
 interface Row extends SavedReviewModel {

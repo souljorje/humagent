@@ -1,5 +1,6 @@
 /** What annotating asks the tools of the plugins. */
 import type { NewReview, SavedReview, Target } from '@/shared/feedback';
+
 import type { Editor, Pick, Tool } from './types';
 
 export type RegisteredTool = Tool & { kind: string };

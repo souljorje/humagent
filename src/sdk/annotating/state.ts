@@ -2,9 +2,10 @@
 import type { OverlayView } from '@/sdk/overlay';
 import { resolveTarget } from '@/sdk/targets';
 import type { Bootstrap, PageEvents, Requests } from '@/shared/bridge';
-import type { NewReview, SaveResult, SavedReview } from '@/shared/feedback';
+import type { NewReview, SavedReview, SaveResult } from '@/shared/feedback';
 import type { MarkerPosition } from '@/shared/marker';
 import type { Signal } from '@/shared/signal';
+
 import type { CaptureState } from './capture';
 import type { CursorState } from './cursor';
 import type { PlacementState } from './placement';

@@ -1,5 +1,6 @@
 /** Text previews on the page. Own only the edited text node. Restore it only while no one else wrote to it. */
 import type { SavedReview } from '@/shared/feedback';
+
 import { editOf, textNodeOf } from './data';
 
 interface Preview {

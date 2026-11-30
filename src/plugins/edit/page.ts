@@ -2,16 +2,17 @@
 import type { Annotating, Editor, Hit, Pick } from '@/sdk/annotating/types';
 import { LIMITS, type SavedReview } from '@/shared/feedback';
 import type { PageHost, PagePlugin, PluginView } from '@/shared/plugin';
+
 import { editOf, type EditTarget } from './data';
 import { createEditor, editorText, selectText, setReadOnly } from './editor';
 import {
   createPreviews,
+  type Editing,
   originalText,
   ownedNode,
+  type Previews,
   reconcile,
   reviewAt,
-  type Editing,
-  type Previews,
 } from './previews';
 import { hitTestText, isEditableText, selectedRun } from './text-hit';
 

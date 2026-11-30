@@ -6,7 +6,9 @@ import http, {
   type ServerResponse,
 } from 'node:http';
 import type { Duplex } from 'node:stream';
+
 import { ensure } from '@/shared/validate';
+
 import type { Decorate } from './documents';
 import { fail } from './failure';
 import { collect } from './upstream';

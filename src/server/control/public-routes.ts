@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+
 /** Public health, workspace, and browser code routes. */
 import { Hono } from 'hono';
-import fs from 'node:fs';
-import { Failure } from '@/shared/validate';
-import { ASSET_PREFIX, asset, noStore, WORKSPACE } from '@/server/assets';
+
+import { asset, ASSET_PREFIX, noStore, WORKSPACE } from '@/server/assets';
 import { version } from '@/server/version';
+import { Failure } from '@/shared/validate';
+
 import { fail, JSON_HEADERS } from './http';
 
 const POLICY =

@@ -1,3 +1,4 @@
+import { localUrl } from '@/server/validate';
 /** One session: its stored form, its revision rule, and what the workspace sees of it. */
 import type {
   Feedback,
@@ -5,9 +6,8 @@ import type {
   SessionView,
   Source,
 } from '@/shared/feedback';
-import { ensure, object } from '@/shared/validate';
 import { isMarkerPosition } from '@/shared/marker';
-import { localUrl } from '@/server/validate';
+import { ensure, object } from '@/shared/validate';
 
 export const FORMAT = 5;
 

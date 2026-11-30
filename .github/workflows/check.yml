@@ -62,6 +62,15 @@ jobs:
       - run: bun run test
         env:
           TURBO_FORCE: ${{ github.event_name == 'workflow_dispatch' || needs.scope.result != 'success' }}
+      - name: Verify cached build output
+        run: |
+          expected=$(mktemp -d .local/cache-restore.XXXXXX)
+          mv dist "$expected/dist"
+          mkdir dist
+          touch dist/stale-output
+          bun run turbo run build --output-logs=hash-only --log-order=stream --log-prefix=task | tee "$expected/build.log"
+          grep -F 'build: cache hit' "$expected/build.log"
+          diff -qr "$expected/dist" dist
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

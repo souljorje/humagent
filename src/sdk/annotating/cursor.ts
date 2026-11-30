@@ -1,5 +1,6 @@
 /** The keyboard cursor over the elements that a review can target, and its hint. */
 import { isTarget } from '@/sdk/targets';
+
 import { hover, schedule } from './placement';
 import { render } from './render';
 import type { Annotator } from './state';

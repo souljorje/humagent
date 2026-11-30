@@ -5,8 +5,8 @@ import type {
   Requests,
   WorkspaceEvents,
 } from '@/shared/bridge';
-import type { WorkspaceView } from '@/shared/feedback';
 import { errorMessage } from '@/shared/errors';
+import type { WorkspaceView } from '@/shared/feedback';
 
 type Page = WorkspaceView['page'];
 interface Options {

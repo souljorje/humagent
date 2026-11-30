@@ -1,5 +1,6 @@
 /** The inline text editor: one editable span in place of a text node. It reports input and makes no requests. */
 import { createElement } from '@/shared/dom';
+
 import { caretAtPoint } from './text-hit';
 
 interface EditorActions {

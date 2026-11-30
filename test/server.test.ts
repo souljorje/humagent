@@ -1,4 +1,4 @@
-import { test, beforeAll, afterAll, spyOn } from 'bun:test';
+import { afterAll, beforeAll, spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -6,13 +6,16 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
+
 import { createServer } from 'humagent';
-import { Store } from '@/server/sessions/store';
+import { LIMITS } from 'humagent/feedback';
+
 import { DOCUMENT_LIMIT } from '@/server/pages/documents';
 import { safeFile } from '@/server/pages/files';
 import { sourceOf } from '@/server/pages/sources';
-import { LIMITS } from 'humagent/feedback';
+import { Store } from '@/server/sessions/store';
 import type { ObjectValue } from '@/shared/json';
+
 import { fixture } from './fixtures';
 
 const dir = fixture('server');

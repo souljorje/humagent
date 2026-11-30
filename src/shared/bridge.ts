@@ -1,8 +1,8 @@
 /** postMessage contract between the page SDK and the workspace. The random channel identifies both sides. */
 import type {
   Availability,
-  SavedReview,
   NewReview,
+  SavedReview,
   SaveResult,
   Unsaved,
 } from './feedback';

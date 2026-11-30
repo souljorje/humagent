@@ -1,9 +1,11 @@
-import { test as base, expect, type Frame, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { expect, type Frame, type Page, test as base } from '@playwright/test';
 import { createServer } from 'humagent';
 import type { Delivered } from 'humagent/feedback';
+
 import { fixture } from '../fixtures';
 
 /** One server, one copy of the demo page, and the actions of a human and an agent. */
