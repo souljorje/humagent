@@ -2,10 +2,12 @@ import { test, beforeAll, afterAll } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createServer } from '../dist/server/server.js';
-import { Store } from '../dist/server/store.js';
-import { sourceOf, safeFile } from '../dist/server/pages.js';
+import { Store } from '../dist/server/sessions/store.js';
+import { safeFile } from '../dist/server/pages/files.js';
+import { sourceOf } from '../dist/server/pages/sources.js';
 import { LIMITS } from '../dist/shared/feedback.js';
 import { fixture } from './fixtures.ts';
 
@@ -85,6 +87,8 @@ test('control routes refuse foreign origins, missing credentials, session keys o
     ['/api/sessions'],
     [`${first.base}/wait`, {}],
     [`${first.base}/complete`, {}],
+    // An operation without a rule needs the agent credential too.
+    [`${first.base}/unlisted`, {}],
     ['/api/open', { source: second.source }],
   ] as [string, unknown?][])
     assert.equal(
@@ -92,6 +96,17 @@ test('control routes refuse foreign origins, missing credentials, session keys o
       401,
       route,
     );
+  // Browser modules are public at any depth. Runtime modules are not.
+  const module = async (route: string) =>
+    (await runtime.app.request(runtime.origin + route)).status;
+  assert.equal(await module('/plugins/edit/index.js'), 200);
+  for (const route of [
+    '/server/server.js',
+    '/ui/../server/server.js',
+    '/ui/%2e%2e/server/server.js',
+    '/ui/workspace/workspace.d.ts',
+  ])
+    assert.equal(await module(route), 401, route);
   for (const source of [
     'https://localhost:3000',
     'http://example.com',
@@ -163,7 +178,55 @@ test('file serving refuses non-HTML sources, hidden files, traversal, and symlin
   fs.writeFileSync(path.join(dir, 'outside.txt'), 'no');
   fs.symlinkSync(path.join(dir, 'outside.txt'), path.join(root, 'escape.txt'));
   for (const request of ['/.secret', '/%2e%2e/outside.txt', '/escape.txt'])
-    await assert.rejects(() => safeFile(root, request), request);
+    await assert.rejects(
+      () => safeFile(root, request),
+      { status: 403 },
+      request,
+    );
+  await assert.rejects(() => safeFile(root, '/missing.css'), { status: 404 });
+});
+
+test('the app proxy keeps its fixed destination', async () => {
+  const listen = async (text: string) => {
+    const server = http.createServer((_, response) =>
+      response.setHeader('content-type', 'text/html').end(text),
+    );
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    return server;
+  };
+  const portOf = (server: http.Server) =>
+    (server.address() as AddressInfo).port;
+  const app = await listen('app');
+  const other = await listen('other');
+  try {
+    const { data } = await call('/api/open', 'POST', {
+      source: `http://127.0.0.1:${portOf(app)}/`,
+    });
+    const { page } = (await call(`/api/sessions/${data.session}`)).data;
+    const { hostname, port } = new URL(page.frameUrl);
+    // A URL would normalize the path before the request.
+    const status = (path: string) =>
+      new Promise<number>((resolve, reject) => {
+        http
+          .get({ hostname, port, path }, (response) => {
+            response.resume();
+            resolve(response.statusCode!);
+          })
+          .on('error', reject);
+      });
+    assert.equal(await status('/path'), 200);
+    for (const path of ['//', '/..//', '/a/../..//'])
+      assert.equal(
+        await status(`${path}127.0.0.1:${portOf(other)}/`),
+        400,
+        path,
+      );
+  } finally {
+    app.close();
+    other.close();
+  }
 });
 
 test('JSON requests enforce content type, syntax, object shape, review rules, and the byte limit', async () => {
