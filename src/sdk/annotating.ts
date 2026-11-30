@@ -56,6 +56,59 @@ interface Capture {
 }
 const HINT = 'Arrow keys choose an element. Enter comments. Escape exits.';
 
+function observeLayout(schedule: () => void) {
+  document.addEventListener('scroll', schedule, {
+    capture: true,
+    passive: true,
+  });
+  window.addEventListener('resize', schedule);
+  window.visualViewport?.addEventListener('resize', schedule);
+  const observer = new MutationObserver((records) => {
+    if (
+      records.every(
+        (record) =>
+          record.target instanceof Element &&
+          record.target.closest('[data-humagent-ui]') &&
+          !record.target.closest('[data-humagent-text]'),
+      )
+    )
+      return;
+    schedule();
+  });
+  observer.observe(document.body || document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: [
+      'class',
+      'style',
+      'id',
+      'data-humagent-id',
+      'hidden',
+      'role',
+      'contenteditable',
+      'href',
+    ],
+  });
+}
+
+function enableTextSelection(enabled: () => boolean) {
+  const selectionStyle = new CSSStyleSheet();
+  selectionStyle.replaceSync(
+    '*:not([data-humagent-ui],input,textarea,select,option){user-select:text!important;-webkit-user-select:text!important}',
+  );
+  // Pages can block text selection with CSS. Selection must work while annotating.
+  effect(() => {
+    const active = enabled();
+    const sheets = document.adoptedStyleSheets;
+    if (active === sheets.includes(selectionStyle)) return;
+    document.adoptedStyleSheets = active
+      ? [...sheets, selectionStyle]
+      : sheets.filter((sheet) => sheet !== selectionStyle);
+  });
+}
+
 export function createAnnotating(bridge: AnnotatingBridge) {
   const { boot, notice, post } = bridge;
   const tools: RegisteredTool[] = [];
@@ -130,12 +183,27 @@ export function createAnnotating(bridge: AnnotatingBridge) {
     return [...node.childNodes].map(textOf).join('');
   }
   const resolve = (saved: SavedReview) => resolveTarget(saved, boot);
-  /** Ask the tool with the open editor to build a review, then the other tools in registry order. */
+  /**
+   * The open editor builds the review first. Then a saved review asks only the tool of its kind.
+   * A new review asks each tool in registry order.
+   */
   function build(target: Target): NewReview | undefined {
     if (!captured) return undefined;
-    const fields = captured.editor?.build(comment);
-    if (fields && captured.tool)
-      return { ...fields, kind: captured.tool.kind, target };
+    const { editor, tool: owner, saved } = captured;
+    const fields = editor?.build(comment);
+    if (fields && owner) return { ...fields, kind: owner.kind, target };
+    if (saved) {
+      if (editor) return undefined;
+      const { kind } = saved.review;
+      const tool = tools.find((tool) => tool.kind === kind);
+      // A kind without its own builder can still change its comment.
+      const review = tool?.build
+        ? tool.build(comment)
+        : comment.trim()
+          ? { comment }
+          : undefined;
+      return review && { ...review, kind, target };
+    }
     for (const tool of tools) {
       const review = tool.build?.(comment);
       if (review) return { ...review, kind: tool.kind, target };
@@ -326,22 +394,18 @@ export function createAnnotating(bridge: AnnotatingBridge) {
     }
     showEditor(!editor.element);
   }
-  /** Give a pick to the first tool that claims it. Without a claim, the pick opens a comment. */
-  function pick(next: Pick) {
+  /** The first tool to claim or block a pick decides it. */
+  function firstHit(next: Pick) {
     for (const tool of tools) {
       const hit = tool.hit?.(next);
-      if (hit === 'blocked') return;
-      if (hit) return showTool(tool, hit, next.point);
+      if (hit) return { tool, hit };
     }
-    show(next.el, next.range, next.point);
   }
-  /** Whether a tool claims a press at this point. */
-  const claims = (el: Element | undefined, point: Point) =>
-    !!el &&
-    tools.some((tool) => {
-      const hit = tool.hit?.({ el, point });
-      return !!hit && hit !== 'blocked';
-    });
+  function pick(next: Pick) {
+    const match = firstHit(next);
+    if (!match) return show(next.el, next.range, next.point);
+    if (match.hit !== 'blocked') showTool(match.tool, match.hit, next.point);
+  }
   /** Reopen a saved pending review. */
   function edit(reviewId: string, point?: Point) {
     const saved = pending.find((d) => d.review.id === reviewId);
@@ -478,14 +542,13 @@ export function createAnnotating(bridge: AnnotatingBridge) {
       case 'mousedown':
         if (changed()) stop(event, true);
         // A press on a control's plain label may start an inline editor, so only that keeps its default.
-        else if (enabled() && from === 'control')
-          stop(
-            event,
-            !claims(eventElement(event), {
-              x: event.clientX,
-              y: event.clientY,
-            }),
-          );
+        else if (enabled() && from === 'control') {
+          const el = eventElement(event);
+          const match =
+            el &&
+            firstHit({ el, point: { x: event.clientX, y: event.clientY } });
+          stop(event, !match || match.hit === 'blocked');
+        }
         return;
       case 'click': {
         if (markerPress || (captured && outside())) return stop(event, true);
@@ -537,39 +600,34 @@ export function createAnnotating(bridge: AnnotatingBridge) {
     render();
     schedule();
   }
-  document.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Escape') {
-        if (captured) {
-          event.preventDefault();
-          close();
-        } else if (enabled()) {
-          event.preventDefault();
-          setMode(false);
-        }
-        return;
-      }
-      if (!enabled() || captured || !isTarget(event.target)) return;
-      if (
-        ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(event.key)
-      ) {
+  function keydown(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      if (captured) {
         event.preventDefault();
-        if (!candidates.length) setMode(true, true);
-        else cursorAt(['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1);
-        hint = hintText;
-        render();
-      } else if (event.key === 'Enter' && hovered) {
+        close();
+      } else if (enabled()) {
         event.preventDefault();
-        pick({ el: hovered, keyboard: true });
+        setMode(false);
       }
-    },
-    true,
-  );
-  function position() {
-    scheduled = false;
-    for (const tool of tools) tool.layout?.();
+      return;
+    }
+    if (!enabled() || captured || !isTarget(event.target)) return;
+    if (
+      ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(event.key)
+    ) {
+      event.preventDefault();
+      if (!candidates.length) setMode(true, true);
+      else cursorAt(['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1);
+      hint = hintText;
+      render();
+    } else if (event.key === 'Enter' && hovered) {
+      event.preventDefault();
+      pick({ el: hovered, keyboard: true });
+    }
+  }
+  document.addEventListener('keydown', keydown, true);
+  function reviewMarkers() {
     const available: Availability[] = [];
     const markers: MarkerModel[] = [];
     for (const [index, saved] of pending.entries()) {
@@ -592,6 +650,12 @@ export function createAnnotating(bridge: AnnotatingBridge) {
         ...markerPoint(rect, (saved.local as MarkerLocal | undefined)?.marker),
       });
     }
+    return { available, markers };
+  }
+  function position() {
+    scheduled = false;
+    for (const tool of tools) tool.layout?.();
+    const { available, markers } = reviewMarkers();
     const target = captured ? findTarget(captured.target) : hovered;
     const highlighted = highlightedReview
       ? pending.find((saved) => saved.review.id === highlightedReview)
@@ -649,59 +713,13 @@ export function createAnnotating(bridge: AnnotatingBridge) {
       requestAnimationFrame(position);
     }
   }
-  document.addEventListener('scroll', schedule, {
-    capture: true,
-    passive: true,
-  });
-  window.addEventListener('resize', schedule);
-  window.visualViewport?.addEventListener('resize', schedule);
+  observeLayout(schedule);
   window.addEventListener('beforeunload', (event) => {
     if (!saving && !changed()) return;
     event.preventDefault();
     event.returnValue = '';
   });
-  const observer = new MutationObserver((records) => {
-    if (
-      records.every(
-        (record) =>
-          record.target instanceof Element &&
-          record.target.closest('[data-humagent-ui]') &&
-          !record.target.closest('[data-humagent-text]'),
-      )
-    )
-      return;
-    schedule();
-  });
-  const observation = {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: [
-      'class',
-      'style',
-      'id',
-      'data-humagent-id',
-      'hidden',
-      'role',
-      'contenteditable',
-      'href',
-    ],
-  };
-  const selectionStyle = new CSSStyleSheet();
-  selectionStyle.replaceSync(
-    '*:not([data-humagent-ui],input,textarea,select,option){user-select:text!important;-webkit-user-select:text!important}',
-  );
-  observer.observe(document.body || document.documentElement, observation);
-  // Pages can block text selection with CSS. Selection must work while annotating.
-  effect(() => {
-    const active = enabled();
-    const sheets = document.adoptedStyleSheets;
-    if (active === sheets.includes(selectionStyle)) return;
-    document.adoptedStyleSheets = active
-      ? [...sheets, selectionStyle]
-      : sheets.filter((sheet) => sheet !== selectionStyle);
-  });
+  enableTextSelection(enabled);
   /** What page plugins use. */
   const api: Annotating = {
     resolve,
