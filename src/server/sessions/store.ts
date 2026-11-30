@@ -105,12 +105,8 @@ export class Store {
           s.source.network === source.network,
       );
     if (existing) return existing;
-    let id: string;
-    do {
-      id = randomBytes(6).toString('hex');
-    } while (this.sessions.has(id) || this.failures.has(id));
     return this.commit({
-      id,
+      id: randomUUID(),
       title:
         source.kind === 'file'
           ? path.basename(source.value)
