@@ -1,5 +1,9 @@
 /** Workspace logic: session state, page attachment, and the feedback flow. It builds no markup. */
-import type { SavedReview, WorkspaceView } from '../shared/feedback.js';
+import type {
+  SavedReview,
+  Unsaved,
+  WorkspaceView,
+} from '../shared/feedback.js';
 import type { PageMessage, Presentation } from '../shared/bridge.js';
 import type { Plugin } from '../shared/plugin.js';
 import { prepareEdit, prepareSave } from './reviews.js';
@@ -10,6 +14,14 @@ import { effect, signal } from '../shared/signal.js';
 
 export type AgentStatus =
   'ended' | 'offline' | 'connected' | 'sent' | 'working' | 'idle';
+function agentStatus(
+  current: WorkspaceView | undefined,
+  connected: boolean,
+): AgentStatus {
+  if (current?.ended) return 'ended';
+  if (!connected) return 'offline';
+  return current?.agent ?? 'idle';
+}
 export interface SavedReviewModel {
   saved: SavedReview;
   /** The pending review belongs to another page revision. */
@@ -89,6 +101,8 @@ export function createWorkspace(
   const connected = signal(false);
   const annotating = signal(false);
   const editorDirty = signal(false);
+  /** Plugin input on the page that the server does not hold yet. */
+  const unsaved = signal<Unsaved | null>(null);
   const sending = signal(false);
   const sent = signal(false);
   /** The typed instruction is not saved yet. */
@@ -99,9 +113,13 @@ export function createWorkspace(
   const connecting = signal(true);
   const scrollbars = signal({ right: 0, bottom: 0 });
   const available = signal(new Map<string, boolean>());
+  /** Resolve the Send that waits for plugin input. */
+  let resume: (() => void) | undefined;
   // Not shown in the bar, so no effect depends on these.
   let attaching: string | undefined,
     instruction = '',
+    /** Counts edits, so an older save cannot confirm newer text. */
+    instructionEdit = 0,
     instructionTimer: ReturnType<typeof setTimeout> | undefined,
     lastPresentation = '',
     /** The source revision that last reloaded the page on its own. */
@@ -163,25 +181,23 @@ export function createWorkspace(
       writable: !current.ended,
     };
   }
+  function pendingReview(saved: SavedReview): SavedReviewModel {
+    const stale = !fresh(saved.revision);
+    return {
+      saved,
+      stale,
+      unavailable: !stale && available().get(saved.review.id) === false,
+    };
+  }
   function model(): BarModel {
     const current = session();
     const attached = page();
-    const mutable = !!current && !current.ended;
-    const agent = connected() && mutable && current.agent !== 'idle';
-    const pending = (current?.pending ?? []).map((saved) => {
-      const stale = !fresh(saved.revision);
-      return {
-        saved,
-        stale,
-        unavailable: !stale && available().get(saved.review.id) === false,
-      };
-    });
+    const status = agentStatus(current, connected());
+    const agent =
+      status === 'connected' || status === 'sent' || status === 'working';
+    const pending = current?.pending.map(pendingReview) ?? [];
     return {
-      status: current?.ended
-        ? 'ended'
-        : !connected()
-          ? 'offline'
-          : (current?.agent ?? 'idle'),
+      status,
       agent,
       session: current,
       attached: !!attached,
@@ -197,7 +213,8 @@ export function createWorkspace(
         !editorDirty() &&
         fresh(attached?.revision) &&
         !pending.some((saved) => saved.stale),
-      instructionPending: instructionPending(),
+      // An ended session accepts no instruction.
+      instructionPending: !!current && !current.ended && instructionPending(),
       instructionStatus: instructionStatus(),
       error: message(),
       bridgeStatus: bridgeStatus(),
@@ -210,12 +227,13 @@ export function createWorkspace(
     const next = model();
     const current = session();
     // An HTML file reloads on its own when its source changes, once per revision.
-    // Unfinished input blocks it. App pages keep the button: their HTML can differ on each request.
+    // Unfinished or unsaved input blocks it. App pages keep the button: their HTML can differ on each request.
     if (
       current &&
       next.changed &&
       current.source.kind === 'file' &&
       !editorDirty() &&
+      !unsaved() &&
       reloadedFor !== current.revision
     ) {
       reloadedFor = current.revision;
@@ -233,10 +251,14 @@ export function createWorkspace(
 
   function saveInstruction() {
     clearTimeout(instructionTimer);
-    instructionTimer = undefined;
-    instructionPending.set(false);
+    const edit = instructionEdit;
     return write('instruction', 'PUT', { instruction }).then(
-      () => instructionStatus.set('Saved.'),
+      () => {
+        // A newer edit still needs its own save.
+        if (edit !== instructionEdit) return;
+        instructionPending.set(false);
+        instructionStatus.set('Saved.');
+      },
       (e) => {
         instructionStatus.set('Not saved');
         throw e;
@@ -250,7 +272,17 @@ export function createWorkspace(
     sent.set(false);
     clearTimeout(sentTimer);
     try {
-      if (instructionTimer !== undefined) await saveInstruction();
+      if (instructionPending()) await saveInstruction();
+      if (unsaved() === 'saving') {
+        const waiting = page()?.documentId;
+        // A page that went away never reports the end of its save.
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+          setTimeout(resolve, 5000);
+        });
+        if (unsaved() || page()?.documentId !== waiting)
+          throw new Error('Some page input is not saved. Check it, then send.');
+      }
       if (editorDirty())
         throw new Error('Save or cancel your review before sending.');
       await write('send', 'POST', { revision: page()?.revision });
@@ -267,6 +299,7 @@ export function createWorkspace(
     instruction(value) {
       sent.set(false);
       instruction = value;
+      instructionEdit++;
       clearTimeout(instructionTimer);
       instructionTimer = setTimeout(() => {
         saveInstruction().catch((e) => fail(errorMessage(e)));
@@ -314,6 +347,7 @@ export function createWorkspace(
     // The bar stops guarding the old page's unfinished input.
     page.set(undefined);
     editorDirty.set(false);
+    setUnsaved(null);
     lastPresentation = '';
     available.set(new Map());
     try {
@@ -333,6 +367,10 @@ export function createWorkspace(
     const params = presentation(current);
     lastPresentation = JSON.stringify(params);
     bridge.post('init', { ...params, annotating: annotating() });
+  }
+  function setUnsaved(state: Unsaved | null) {
+    unsaved.set(state);
+    if (state !== 'saving') resume?.();
   }
   function connect() {
     bridge = connectPage({
@@ -384,6 +422,7 @@ export function createWorkspace(
         editing({ dirty }) {
           editorDirty.set(dirty);
         },
+        unsaved: ({ state }) => setUnsaved(state),
         notice({ message: text }) {
           fail(text);
         },

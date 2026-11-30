@@ -15,8 +15,16 @@ test('a text edit, a comment, and form choices reach the agent as one feedback w
   await humagent.addComment('.mock-cta', 'Make this button stand out.');
   await humagent.annotate(false);
   const choice = humagent.frame.getByRole('radio', { name: 'Split' });
+  const formStatus = humagent.frame.locator('[data-humagent-form-status]');
+  await choice.evaluate((el) => el.setAttribute('name', 'prototype'));
   await choice.check();
+  await expect(formStatus).toHaveText('Reserved field name');
+  await expect(page.locator('#error')).toHaveText('Reserved field name');
+  expect(humagent.session().pending).toHaveLength(2);
+  await choice.evaluate((el) => el.setAttribute('name', 'layout'));
   await humagent.frame.getByRole('radio', { name: 'Outline' }).check();
+  await expect(formStatus).toBeEmpty();
+  await expect(page.locator('#error')).toBeHidden();
   await humagent.frame.getByRole('radio', { name: /The interactions/ }).check();
   const values = { layout: 'split', button: 'outline', workflow: 'behavior' };
   await expect
@@ -34,7 +42,21 @@ test('a text edit, a comment, and form choices reach the agent as one feedback w
   await humagent.annotate();
   await page.locator('#instruction').fill('Apply these together.');
   await humagent.connect();
-  await page.locator('#send').click();
+  await expect.poll(() => humagent.session().instruction).not.toBe('');
+  // Send waits for typed form text that is not saved yet.
+  await humagent.evaluate(() => {
+    const form = document.querySelector('form')!;
+    form.append(
+      Object.assign(document.createElement('input'), { name: 'note' }),
+    );
+  });
+  await Promise.all([
+    humagent.frame.locator('[name=note]').evaluate((el: HTMLInputElement) => {
+      el.value = 'Typed last.';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }),
+    page.locator('#send').click(),
+  ]);
   const delivered = await humagent.receive();
   expect(delivered.feedback).toHaveLength(1);
   const [sent] = delivered.feedback;
@@ -46,7 +68,7 @@ test('a text edit, a comment, and form choices reach the agent as one feedback w
     {
       kind: 'form',
       comment: expect.stringMatching(/^Apply these/),
-      data: values,
+      data: { ...values, note: 'Typed last.' },
     },
   ]);
   // `data` comes before `target`. An edit without a note has no `comment`.
@@ -175,9 +197,25 @@ test('sending requires a connected agent, and an ended session accepts no input'
   expect(humagent.session().feedback).toHaveLength(0);
 
   await humagent.connect();
+  // A failed save keeps the typed instruction, and Send saves it first.
+  const instruction = page.locator('#instruction');
+  await page.route('**/api/sessions/*/instruction', (route) => route.abort(), {
+    times: 1,
+  });
+  await instruction.fill('Check this again');
+  await expect(page.locator('#instruction-status')).toHaveText('Not saved');
+  await instruction.blur();
+  await page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      response.url().includes('/api/sessions/'),
+  );
+  await expect(instruction).toHaveValue('Check this again');
+  expect(humagent.session().instruction).toBe('Check this');
   await send.click();
   const delivered = await humagent.receive();
-  expect(delivered.feedback[0].instruction).toBe('Check this');
+  expect(delivered.feedback[0].instruction).toBe('Check this again');
+  await expect(instruction).toHaveValue('');
   // A delivered event means that the agent works on it.
   await expect(status).toHaveText('Agent working');
   await humagent.complete(delivered);
@@ -246,6 +284,20 @@ test('a stale form review blocks Send and its removal preserves the current form
   await page.getByRole('button', { name: 'Delete review 1' }).click();
   await expect(page.locator('.review')).toHaveCount(0);
   await expect(choice).toBeChecked();
+
+  // Input that failed to save blocks the automatic reload. A manual reload still works.
+  await page.route('**/api/sessions/*/reviews', (route) => route.abort(), {
+    times: 1,
+  });
+  await choice.dispatchEvent('change');
+  await expect(
+    humagent.frame.locator('[data-humagent-form-status]'),
+  ).not.toBeEmpty();
+  fs.appendFileSync(humagent.file, '<p>Changed again.</p>');
+  await expect(page.locator('#update')).toBeVisible();
+  await expect(choice).toBeChecked();
+  await page.locator('#update').getByRole('button').click();
+  await expect(humagent.frame.getByText('Changed again.')).toBeVisible();
 });
 
 test('the page cannot use control routes, learn the session key, save through a foreign message, or save a review that breaks its plugin rules', async ({
