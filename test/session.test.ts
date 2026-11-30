@@ -16,7 +16,7 @@ import {
   type Session,
   type Write,
 } from '@/session/index';
-import { LIMITS } from '@/shared/feedback';
+import { LIMITS } from '@/shared/limits';
 
 const source = {
   kind: 'file',
@@ -360,28 +360,25 @@ test('advance only the change whose value changed and deliver changes in that or
   assert.equal(orders().second, initial.second);
   assert.ok(orders().first > initial.second);
   session = save(session, 'unchecked', edit);
-  const { delivery } = take(
-    send(session, 'batch', ['changes', 'later-draft']),
-    'receipt',
-  );
+  session = send(session, 'first-batch', ['changes']);
+  session = send(session, 'second-batch', ['later-draft']);
+  const { delivery } = take(session, 'receipt');
+  const [changed, later] = delivery.feedback.flatMap(({ reviews }) => reviews);
   assert.deepEqual(
-    delivery.feedback[0].reviews[0].changes.map(({ id, value }) => [id, value]),
+    changed.changes.map(({ id, value, order }) => [id, value, order]),
     [
-      ['second', 'Second'],
-      ['first', 'Latest'],
+      ['second', 'Second', 2],
+      ['first', 'Latest', 4],
     ],
   );
-  assert.deepEqual(delivery.changeOrder, [
-    { reviewId: 'changes', changeId: 'second' },
-    { reviewId: 'later-draft', changeId: 'first' },
-    { reviewId: 'changes', changeId: 'first' },
-  ]);
+  assert.equal(later.changes[0].order, 3);
+  assert.equal(Object.hasOwn(delivery, 'changeOrder'), false);
 });
 
 test('default missing targets off only on their own page and honor explicit checks across revisions', () => {
   let session = save(start(), 'missing', {
     ...edit,
-    targets: [target, { selector: 'h2' }],
+    targets: [target, { selector: 'h2' }, { selector: 'h3' }],
   });
   const remote = {
     ...edit,
@@ -456,8 +453,11 @@ test('default missing targets off only on their own page and honor explicit chec
   };
   for (const stale of [
     resolution.reviews.resolved,
-    { ...current, revision: context.revision },
-    { ...current, targets: [{ target, found: true }] },
+    {
+      revision: context.revision,
+      targets: [{ target: newTarget, found: false }],
+    },
+    { ...current, targets: [{ target, found: false }] },
   ]) {
     assert.deepEqual(
       draftSelection(replacement, {
@@ -466,6 +466,14 @@ test('default missing targets off only on their own page and honor explicit chec
       }),
       { checked: false, missing: true },
     );
+    const sent = update(session, {
+      type: 'send',
+      id: 'stale-draft-lookup',
+      revision: 'r6',
+      checked: [replacement.id],
+      resolution: { ...resolution, reviews: { resolved: stale } },
+    });
+    assert.deepEqual(ownerView(sent).sent[0].targets, [newTarget]);
   }
   assert.deepEqual(
     draftSelection(replacement, {
@@ -487,12 +495,20 @@ test('default missing targets off only on their own page and honor explicit chec
   const staleReviews = take(staleSend, 'stale-receipt').delivery.feedback[0]
     .reviews;
   assert.deepEqual(staleReviews[0].context, context);
-  assert.deepEqual(staleReviews[0].targets, [
-    { ...target, found: false },
-    { selector: 'h2', found: false },
-  ]);
+  assert.deepEqual(staleReviews[0].targets, missing.targets);
   assert.deepEqual(staleReviews[1].context, remote.context);
   assert.deepEqual(staleReviews[1].targets, remote.targets);
+
+  for (const unresolved of [undefined, { ...resolution, reviews: {} }]) {
+    const sent = update(session, {
+      type: 'send',
+      id: 'unknown-lookup',
+      revision: 'r6',
+      checked: ['missing'],
+      ...(unresolved === undefined ? {} : { resolution: unresolved }),
+    });
+    assert.deepEqual(ownerView(sent).sent[0].targets, missing.targets);
+  }
 
   session = update(session, {
     type: 'send',
@@ -508,11 +524,12 @@ test('default missing targets off only on their own page and honor explicit chec
   assert.deepEqual(reviews[0].targets, [
     target,
     { selector: 'h2', found: false },
+    { selector: 'h3' },
   ]);
   assert.deepEqual(reviews[1].context, remote.context);
   assert.deepEqual(reviews[1].targets, remote.targets);
   assert.deepEqual(reviews[2].context, newContext);
-  assert.deepEqual(reviews[2].targets, [{ ...newTarget, found: false }]);
+  assert.deepEqual(reviews[2].targets, [newTarget]);
   assert.deepEqual(
     ownerView(session).pending.map(({ id }) => id),
     ['general'],
@@ -557,9 +574,6 @@ test('take the oldest unfinished feedback up to the receipt limit and deliver it
     expected,
   );
   assert.equal(first.delivery.receipt, 'first-receipt');
-  assert.deepEqual(first.delivery.changeOrder, [
-    { reviewId: 'change', changeId: 'first' },
-  ]);
   assert.deepEqual(first.delivery.source, {
     kind: 'file',
     value: source.value,
@@ -653,7 +667,7 @@ test('complete exactly the current receipt, even if more feedback was sent after
   assert.deepEqual(session.receipt?.feedbackIds, ['batch-two']);
 });
 
-test('end deletes the session and either role must confirm draft discard', () => {
+test('end deletes sessions without unfinished feedback and requires draft discard confirmation', () => {
   const empty = start();
   const drafts = save(empty, 'draft');
   for (const role of ['owner', 'agent'] as const) {
@@ -665,10 +679,76 @@ test('end deletes the session and either role must confirm draft discard', () =>
       null,
     );
   }
+});
+
+test('end discards drafts and keeps unfinished feedback through its final completion', () => {
+  const sent = send(save(start(), 'first'), 'first-batch', ['first']);
+  let session = take(sent, 'first-receipt').session;
+  session = send(save(session, 'second'), 'second-batch', ['second']);
+  session = save(session, 'draft');
+  session = update(session, { type: 'setInstruction', instruction: 'Unsent' });
+  const before = structuredClone(session);
+  refusal(session, { type: 'end' }, 'DISCARD_REQUIRED', 'agent');
+  assert.deepEqual(session, before);
+
+  session = update(session, { type: 'end', discard: true }, 'agent');
+  assert.equal(session.ended, true);
+  assert.equal(session.instruction, '');
+  assert.deepEqual(session.feedback, before.feedback);
+  assert.deepEqual(session.receipt, before.receipt);
+  assert.deepEqual(ownerView(session).pending, []);
+  assert.deepEqual(session.reviews, before.reviews.slice(0, 2));
+  for (const operation of [
+    { type: 'saveDraft', id: 'new', review: comment },
+    { type: 'editDraft', id: 'draft', draftVersion: 1, patch: {} },
+    { type: 'removeDraft', id: 'draft' },
+    { type: 'setInstruction', instruction: 'New' },
+    { type: 'send', id: 'third-batch', revision: 'r2', checked: [] },
+  ] satisfies Operation[])
+    refusal(session, operation, 'ENDED');
+
+  session = update(
+    session,
+    { type: 'complete', receipt: 'first-receipt' },
+    'agent',
+  );
+  assert.equal(session.ended, true);
+  assert.deepEqual(session.feedback, before.feedback.slice(1));
+  assert.deepEqual(session.reviews, before.reviews.slice(1, 2));
+  const taken = take(session, 'final-receipt');
+  assert.deepEqual(
+    taken.delivery.feedback.map(({ id }) => id),
+    ['second-batch'],
+  );
   assert.equal(
-    success(send(drafts, 'batch', ['draft']), { type: 'end' }, 'agent').session,
+    success(
+      taken.session,
+      { type: 'complete', receipt: 'final-receipt' },
+      'agent',
+    ).session,
     null,
   );
+});
+
+test('version starts at zero and advances only on committed writes', () => {
+  const initial = start();
+  assert.equal(initial.version, 0);
+  const saved = save(initial, 'draft');
+  const removed = update(saved, { type: 'removeDraft', id: 'draft' });
+  assert.deepEqual(
+    [initial.version, saved.version, removed.version],
+    [0, 1, 2],
+  );
+  refusal(removed, { type: 'removeDraft', id: 'draft' }, 'NOT_FOUND');
+  for (const operation of [
+    { type: 'take', receipt: 'unused' },
+    { type: 'clean' },
+  ] satisfies Operation[]) {
+    assert.strictEqual(update(removed, operation, 'agent'), removed);
+  }
+  assert.equal(removed.version, 2);
+  assert.equal(save(removed, 'another').version, 3);
+  assert.equal(success(removed, { type: 'end' }).session, null);
 });
 
 test('expire empty sessions at three days since their last write and clean only ended sessions', () => {
@@ -750,7 +830,12 @@ test('show active input and preview data to the owner and status to the agent', 
   assert.equal(status.agent, 'sent');
 
   const taken = take(session, 'receipt');
-  assert.equal(agentView(taken.session).agent, 'working');
+  assert.deepEqual(taken.session.receipt, {
+    id: 'receipt',
+    feedbackIds: ['preview-batch'],
+  });
+  assert.equal(agentView(taken.session).agent, 'sent');
+  assert.equal(agentView(taken.session, false, true).agent, 'working');
   assert.equal(agentView(taken.session).sent[0].status, 'delivered');
   assert.deepEqual(
     taken.delivery.feedback.flatMap(({ reviews }) =>
@@ -795,10 +880,11 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
   };
   const legacyEdit = {
     kind: 'edit',
-    data: { before: 'Original', after: 'Replacement' },
+    data: { before: 'Original', after: 'Replacement', extra: 'Unused' },
     target: legacyTarget,
     comment: 'Change wording',
   };
+  const targetlessEdit = { kind: 'edit', data: legacyEdit.data };
   const createdAt = '2026-11-30T10:00:00.000Z';
   const marker = { x: 0, y: 13 };
   const local = { caption: 'Private marker caption' };
@@ -844,6 +930,10 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
               review: { ...legacyComment, id: 'pending-comment' },
               revision: 'r8',
             },
+            {
+              review: { ...targetlessEdit, id: 'pending-targetless-edit' },
+              revision: 'r8',
+            },
           ],
           instruction: 'Saved instruction',
           feedback: [
@@ -869,6 +959,7 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
               reviews: [
                 { ...legacyEdit, id: 'sent-edit' },
                 { ...legacyComment, id: 'sent-comment' },
+                { ...targetlessEdit, id: 'sent-targetless-edit' },
               ],
             },
           ],
@@ -886,6 +977,7 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
     let session = migrateSession(file, format === 4 ? externalTime : undefined);
     assert.deepEqual(file, before);
     assert.equal(session.id, id);
+    assert.equal(session.version, 0);
     assert.equal(session.sessionKey, 'legacy-secret');
     assert.equal(session.pagePath, pagePath);
     assert.equal(
@@ -895,7 +987,6 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
     assert.deepEqual(session.receipt, {
       id: 'outstanding',
       feedbackIds: ['sent-feedback'],
-      started: false,
     });
     assert.deepEqual(session.completedReceipts, ['already-completed']);
     assert.deepEqual(
@@ -907,9 +998,11 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
       [
         'sent-edit',
         'sent-comment',
+        'sent-targetless-edit',
         pendingId,
         'legacy-form',
         'pending-comment',
+        'pending-targetless-edit',
       ],
     );
     assert.ok(!JSON.stringify(session).includes('Already completed'));
@@ -953,7 +1046,8 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
       { review: owner.pending[0], revision: 'r6' },
       { review: sent, revision: 'r8' },
     ]) {
-      assert.equal(review.tool, 'edit');
+      assert.equal(review.tool, 'text-edit');
+      assert.equal(Object.hasOwn(review, 'data'), false);
       assert.deepEqual(review.targets, [legacyTarget]);
       assert.deepEqual(review.context, { page: context.page, revision });
       assert.partialDeepStrictEqual(review.changes, [
@@ -964,6 +1058,16 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
         comment: 'Change wording',
         items: [{ label: 'Text', value: 'Replacement', oldValue: 'Original' }],
       });
+    }
+    for (const review of [owner.pending[3], delivery.feedback[0].reviews[2]]) {
+      assert.equal(review.tool, 'text-edit');
+      assert.deepEqual(review.targets, []);
+      assert.deepEqual(review.changes, []);
+      assert.deepEqual(review.data, {
+        before: 'Original',
+        after: 'Replacement',
+      });
+      assert.deepEqual(review.context, detailsContext);
     }
     assert.equal(agentView(session).agent, 'sent');
     assert.strictEqual(
@@ -979,6 +1083,7 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
       { type: 'complete', receipt: 'outstanding' },
       'agent',
     );
+    assert.equal(session.version, 1);
     assert.deepEqual(ownerView(session).pending, owner.pending);
     assert.deepEqual(session.feedback, []);
     assert.deepEqual(session.completedReceipts, [
@@ -1014,18 +1119,41 @@ test('migrate format 5 and 4 with legacy edits, pending data, and receipt member
 
     const ended = migrateSession({
       ...file,
-      session: { ...file.session, ended: true },
+      session: {
+        ...file.session,
+        ended: true,
+        feedback: [
+          ...file.session.feedback,
+          {
+            id: 'queued-feedback',
+            status: 'queued',
+            deliveries: 0,
+            revision: 'r8',
+            instruction: 'Queued instruction',
+            reviews: [],
+          },
+        ],
+      },
     });
     assert.equal(success(ended, { type: 'clean' }, 'agent').session, null);
-    const completed = update(
+    const partial = update(
       ended,
       { type: 'complete', receipt: 'outstanding' },
       'agent',
     );
-    assert.deepEqual(completed.feedback, []);
-    assert.strictEqual(
-      update(completed, { type: 'complete', receipt: 'outstanding' }, 'agent'),
-      completed,
+    assert.equal(partial.ended, true);
+    const taken = take(partial, 'final-receipt');
+    assert.deepEqual(
+      taken.delivery.feedback.map(({ id }) => id),
+      ['queued-feedback'],
+    );
+    assert.equal(
+      success(
+        taken.session,
+        { type: 'complete', receipt: 'final-receipt' },
+        'agent',
+      ).session,
+      null,
     );
   }
 });

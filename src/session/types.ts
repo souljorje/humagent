@@ -1,4 +1,3 @@
-import type { Source } from '@/shared/feedback';
 import type { Json, ObjectValue } from '@/shared/json';
 import type { MarkerPosition } from '@/shared/marker';
 
@@ -44,6 +43,7 @@ export interface ChangeInput {
 }
 
 export interface Change extends ChangeInput {
+  /** Application order across reviews in a receipt. */
   readonly order: number;
 }
 
@@ -90,7 +90,13 @@ export interface Feedback {
 export interface Receipt {
   readonly id: string;
   readonly feedbackIds: readonly string[];
-  readonly started: boolean;
+}
+
+export interface Source {
+  readonly kind: 'file' | 'url';
+  readonly value: string;
+  readonly root?: string;
+  readonly network: boolean;
 }
 
 export interface SessionDetails {
@@ -106,6 +112,7 @@ export interface SessionDetails {
 
 export interface Session extends SessionDetails {
   readonly ended: boolean;
+  readonly version: number;
   readonly lastWriteAt: number;
   readonly reviews: readonly SavedReview[];
   readonly instruction: string;
@@ -175,11 +182,6 @@ export interface Delivery {
   readonly feedback: readonly (Omit<Feedback, 'reviewIds'> & {
     readonly reviews: readonly Review[];
   })[];
-  /** Application order across all reviews in this receipt. */
-  readonly changeOrder: readonly {
-    readonly reviewId: string;
-    readonly changeId: string;
-  }[];
 }
 
 export type Result =

@@ -1,6 +1,5 @@
-import { LIMITS } from '@/shared/feedback';
 import { cloneJson } from '@/shared/json';
-import { ensure, object, text } from '@/shared/validate';
+import { LIMITS } from '@/shared/limits';
 import type {
   Change,
   ChangeInput,
@@ -10,6 +9,7 @@ import type {
   SavedReview,
   Session,
 } from './types';
+import { ensure, object, text } from './validate';
 
 export function readJson<T>(value: T): T {
   try {
@@ -214,11 +214,12 @@ function resolutionFor(
       : undefined;
   return review.targets.map((target, index) => {
     const match = result?.targets[index];
-    return (
+    if (
       result?.revision === review.context.revision &&
-      match?.found === true &&
+      match &&
       equalJson(target, match.target)
-    );
+    )
+      return match.found;
   });
 }
 
@@ -228,7 +229,8 @@ export function draftSelection(
   resolution?: PageResolution,
   checked?: boolean,
 ) {
-  const missing = resolutionFor(review, resolution)?.includes(false) ?? false;
+  const missing =
+    resolutionFor(review, resolution)?.some((found) => found !== true) ?? false;
   return { checked: checked ?? !missing, missing };
 }
 
@@ -242,7 +244,7 @@ export function markMissingTargets(
   return {
     ...review,
     targets: review.targets.map((target, index): TargetWithResolution =>
-      found[index] ? target : { ...target, found: false },
+      found[index] === false ? { ...target, found: false } : target,
     ),
   };
 }

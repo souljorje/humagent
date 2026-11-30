@@ -47,13 +47,13 @@ export function ownerView(session: Session) {
   };
 }
 
-function agentState(session: Session, waiting: boolean) {
-  if (session.receipt?.started) return 'working';
+function agentState(session: Session, waiting: boolean, working: boolean) {
+  if (working) return 'working';
   if (session.feedback.length) return 'sent';
   return waiting ? 'connected' : 'idle';
 }
 
-export function agentView(session: Session, waiting = false) {
+export function agentView(session: Session, waiting = false, working = false) {
   return {
     ...detailsOf(session),
     pending: pendingReviews(session).map(reviewContent),
@@ -63,7 +63,7 @@ export function agentView(session: Session, waiting = false) {
       revision,
       status: deliveries ? ('delivered' as const) : ('queued' as const),
     })),
-    agent: agentState(session, waiting),
+    agent: agentState(session, waiting, working),
   };
 }
 
@@ -87,23 +87,10 @@ export function deliveryView(session: Session): Delivery | undefined {
       reviews: reviewIds.map((id) => deliveredReview(reviews.get(id)!)),
     };
   });
-  const changeOrder = feedback
-    .flatMap(({ reviews }) =>
-      reviews.flatMap(({ id: reviewId, changes }) =>
-        changes.map(({ id: changeId, order }) => ({
-          reviewId,
-          changeId,
-          order,
-        })),
-      ),
-    )
-    .sort((a, b) => a.order - b.order)
-    .map(({ reviewId, changeId }) => ({ reviewId, changeId }));
   return {
     status: 'feedback',
     source: sourceOf(session),
     receipt: session.receipt.id,
     feedback,
-    changeOrder,
   };
 }

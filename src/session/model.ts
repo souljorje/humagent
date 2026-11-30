@@ -1,6 +1,5 @@
-import { LIMITS } from '@/shared/feedback';
+import { LIMITS } from '@/shared/limits';
 import { isMarkerPosition } from '@/shared/marker';
-import { ensure, Failure, text } from '@/shared/validate';
 import {
   markMissingTargets,
   orderChanges,
@@ -19,6 +18,7 @@ import type {
   SessionDetails,
   Write,
 } from './types';
+import { ensure, Failure, text } from './validate';
 import { deliveryView } from './views';
 
 type Commit = Partial<Session>;
@@ -44,6 +44,7 @@ export function createSession(details: SessionDetails): Session {
   return {
     ...details,
     ended: false,
+    version: 0,
     lastWriteAt: details.createdAt,
     reviews: [],
     instruction: '',
@@ -67,6 +68,7 @@ function commit(session: Session, at: number, changes: Commit): Session {
   return {
     ...session,
     ...changes,
+    version: session.version + 1,
     lastWriteAt: Math.max(session.lastWriteAt, at),
   };
 }
@@ -243,7 +245,7 @@ function take(session: Session, write: Operation<'take'>): Result {
   const count = LIMITS.feedbackPerReceipt;
   const feedbackIds = session.feedback.slice(0, count).map(({ id }) => id);
   const next = commit(session, write.at, {
-    receipt: { id: write.receipt, feedbackIds, started: true },
+    receipt: { id: write.receipt, feedbackIds },
     supersededReceipts: session.receipt
       ? [...session.supersededReceipts, session.receipt.id]
       : session.supersededReceipts,
@@ -254,7 +256,10 @@ function take(session: Session, write: Operation<'take'>): Result {
   return { ok: true, session: next, delivery: deliveryView(next)! };
 }
 
-function complete(session: Session, write: Operation<'complete'>): Session {
+function complete(
+  session: Session,
+  write: Operation<'complete'>,
+): Session | null {
   if (session.completedReceipts.includes(write.receipt)) return session;
   const receipt = session.receipt;
   ensure(
@@ -263,6 +268,8 @@ function complete(session: Session, write: Operation<'complete'>): Session {
     'STALE_RECEIPT',
   );
   const feedbackIds = new Set(receipt.feedbackIds);
+  const feedback = session.feedback.filter(({ id }) => !feedbackIds.has(id));
+  if (session.ended && !feedback.length) return null;
   const reviewIds = new Set(
     session.feedback
       .filter(({ id }) => feedbackIds.has(id))
@@ -271,19 +278,25 @@ function complete(session: Session, write: Operation<'complete'>): Session {
   const { receipt: _, ...cleared } = session;
   return commit(cleared, write.at, {
     reviews: session.reviews.filter(({ id }) => !reviewIds.has(id)),
-    feedback: session.feedback.filter(({ id }) => !feedbackIds.has(id)),
+    feedback,
     completedReceipts: [...session.completedReceipts, receipt.id],
   });
 }
 
-function end(session: Session, discard: boolean | undefined): null {
-  const count = pendingReviews(session).length;
+function end(session: Session, write: Operation<'end'>): Session | null {
+  const drafts = new Set(pendingReviews(session));
+  const count = drafts.size;
   ensure(
-    !count || discard === true,
+    !count || write.discard === true,
     `Confirm discard of ${count} drafts`,
     'DISCARD_REQUIRED',
   );
-  return null;
+  if (!session.feedback.length) return null;
+  return commit(session, write.at, {
+    ended: true,
+    reviews: session.reviews.filter((review) => !drafts.has(review)),
+    instruction: '',
+  });
 }
 
 /** Apply one write. A null session means the caller must delete the stored record. */
@@ -299,12 +312,14 @@ export function apply(session: Session, write: Write): Result {
     ensure(Number.isSafeInteger(write.at), 'Invalid write time');
     if (write.type === 'clean')
       return { ok: true, session: session.ended ? null : session };
-    if (write.type === 'end')
-      return { ok: true, session: end(session, write.discard) };
-    // A file from today's app can be ended with an outstanding receipt.
+    if (write.type === 'end') return { ok: true, session: end(session, write) };
     if (write.type === 'complete')
       return { ok: true, session: complete(session, write) };
-    ensure(!session.ended, 'Session has ended', 'ENDED');
+    ensure(
+      !session.ended || (write.type === 'take' && session.feedback.length),
+      'Session has ended',
+      'ENDED',
+    );
     switch (write.type) {
       case 'saveDraft':
         return saveDraft(session, write);

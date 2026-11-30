@@ -1,12 +1,5 @@
-import type {
-  Feedback as LegacyFeedback,
-  Review as LegacyReview,
-  SavedReview as LegacyDraft,
-  Source,
-} from '@/shared/feedback';
-import type { Json } from '@/shared/json';
-import { isMarkerPosition } from '@/shared/marker';
-import { ensure, object } from '@/shared/validate';
+import type { Json, ObjectValue } from '@/shared/json';
+import { isMarkerPosition, type MarkerPosition } from '@/shared/marker';
 import { createSession } from './model';
 import { orderChanges } from './reviews';
 import type {
@@ -15,8 +8,35 @@ import type {
   ReviewInput,
   SavedReview,
   Session,
+  Source,
   Target,
 } from './types';
+import { ensure, object } from './validate';
+
+interface LegacyReview {
+  readonly id: string;
+  readonly kind: string;
+  readonly comment?: string;
+  readonly data?: Json;
+  readonly target?: Target;
+}
+
+interface LegacyDraft {
+  readonly review: LegacyReview;
+  readonly revision: string;
+  readonly key?: string;
+  readonly marker?: MarkerPosition;
+  readonly local?: Json;
+}
+
+interface LegacyFeedback {
+  readonly id: string;
+  readonly revision: string;
+  readonly instruction?: string;
+  readonly reviews: readonly LegacyReview[];
+  readonly status: 'queued' | 'delivered' | 'completed';
+  readonly deliveries: number;
+}
 
 interface LegacySession {
   readonly id: string;
@@ -81,22 +101,14 @@ function fileSession(value: unknown): LegacySession {
   return value as unknown as LegacySession;
 }
 
-function legacyEdit({ kind, data, target }: LegacyReview) {
-  if (
-    kind !== 'edit' ||
-    !target ||
-    !data ||
-    typeof data !== 'object' ||
-    Array.isArray(data)
-  )
-    return undefined;
-  if (
-    'before' in data &&
-    'after' in data &&
-    typeof data.before === 'string' &&
-    typeof data.after === 'string'
-  )
-    return { value: data.after, oldValue: data.before };
+function legacyEditData(data: Json | undefined) {
+  if (data === undefined) return undefined;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+  const { before, after } = data as ObjectValue;
+  return {
+    ...(before === undefined ? {} : { before }),
+    ...(after === undefined ? {} : { after }),
+  };
 }
 
 function legacyPage(revision: string, legacy: LegacySession): string {
@@ -140,13 +152,19 @@ function reviewInput(
     typeof review.id === 'string' && typeof review.kind === 'string',
     'Invalid stored review',
   );
-  const { kind, comment, data, target } = review;
+  const { kind, comment, data: legacyData, target } = review;
   if (target !== undefined) object(target, 'Stored target');
-  const edit = legacyEdit(review);
+  const editData = kind === 'edit' ? legacyEditData(legacyData) : undefined;
+  const { before, after } = editData ?? {};
+  const edit =
+    target && typeof before === 'string' && typeof after === 'string'
+      ? { value: after, oldValue: before }
+      : undefined;
+  const data = kind === 'edit' ? editData : legacyData;
   const title = edit ? 'Text edit' : kind === 'comment' ? 'Comment' : kind;
-  const targets = target ? [{ ...target } as Target] : [];
+  const targets = target ? [{ ...target }] : [];
   return {
-    tool: kind,
+    tool: kind === 'edit' ? 'text-edit' : kind,
     targets,
     changes: edit ? [{ id: 'text', type: 'text', target: 0, ...edit }] : [],
     summary: {
@@ -207,8 +225,7 @@ function receiptFor(
       feedbackIds.every((id) => ids.has(id)),
     'Invalid stored receipt',
   );
-  // The receipt is still valid after restart. Waiting and working are process state.
-  return { id: receipt, feedbackIds, started: false };
+  return { id: receipt, feedbackIds };
 }
 
 /** Migrate parsed files. Storage can supply the last-write time from file metadata. */

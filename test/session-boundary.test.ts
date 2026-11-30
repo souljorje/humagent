@@ -7,10 +7,9 @@ import { parseSync, Visitor } from 'vite';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const shared = new Set([
-  'src/shared/feedback.ts',
   'src/shared/json.ts',
+  'src/shared/limits.ts',
   'src/shared/marker.ts',
-  'src/shared/validate.ts',
 ]);
 
 function projectPath(file: string) {
@@ -109,6 +108,8 @@ test('the session boundary detects forbidden module specifiers in TypeScript and
     'type Value = import("./types").Value;',
     'import("./views");',
     'import type { Session } from "../server/sessions/session";',
+    'import type { Source } from "@/shared/feedback";',
+    'import { ensure } from "@/shared/validate";',
     'export type { Store } from "@/server/sessions/store";',
     'type Server = import("node:http").Server;',
     'async function load(specifier: string) { await import(specifier); }',
@@ -116,6 +117,8 @@ test('the session boundary detects forbidden module specifiers in TypeScript and
   ].join('\n');
   assert.deepEqual(unexpectedImports('src/session/sample.ts', typescript), [
     '../server/sessions/session',
+    '@/shared/feedback',
+    '@/shared/validate',
     '@/server/sessions/store',
     'node:http',
     'import(specifier)',
@@ -123,6 +126,7 @@ test('the session boundary detects forbidden module specifiers in TypeScript and
   ]);
   const javascript = [
     'import { cloneJson } from "@/shared/json";',
+    'import { LIMITS } from "@/shared/limits";',
     'export { apply } from "./model";',
     'import fs from "node:fs";',
     'export * from "node:path";',
