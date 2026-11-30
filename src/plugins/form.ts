@@ -1,5 +1,5 @@
 /** Forms: named values from a marked form or from `window.humagent.submit()`. */
-import { cloneJson, type Json, type ObjectValue } from '../shared/json.js';
+import { cloneJson, type ObjectValue } from '../shared/json.js';
 import type { SavedReview, SaveResult } from '../shared/feedback.js';
 import type {
   Plugin,
@@ -114,6 +114,40 @@ function groupName(el: FormControl) {
 const ownLabel = (el: FormControl) =>
   accessibleName(el) || labelText(el.labels?.[0]);
 
+function readChoices(group: HTMLInputElement[], radio: boolean) {
+  if (!radio && group.length === 1) {
+    const checked = group[0]!.checked;
+    return { value: checked, shown: checked ? 'Yes' : 'No' };
+  }
+  const checked = group.filter((el) => el.checked);
+  return {
+    value: radio ? (checked[0]?.value ?? null) : checked.map((el) => el.value),
+    shown: checked.map((el) => ownLabel(el) || el.value).join(', '),
+  };
+}
+
+function readValues(group: FormControl[]) {
+  const first = group[0]!;
+  const scalar =
+    group.length === 1 && !(hasTag(first, 'select') && first.multiple);
+  return {
+    value: scalar
+      ? first.value
+      : group.flatMap((el) =>
+          hasTag(el, 'select') && el.multiple
+            ? Array.from(el.selectedOptions, (option) => option.value)
+            : [el.value],
+        ),
+    shown: group
+      .flatMap((el) =>
+        hasTag(el, 'select')
+          ? Array.from(el.selectedOptions, text)
+          : [el.value],
+      )
+      .join(', '),
+  };
+}
+
 /** Read named values for the agent and readable labels for the bar. */
 function readForm(form: HTMLFormElement, key: string) {
   const values: ObjectValue = Object.create(null);
@@ -122,38 +156,19 @@ function readForm(form: HTMLFormElement, key: string) {
   for (const el of controls(form)) {
     if (['__proto__', 'prototype', 'constructor'].includes(el.name))
       throw new Error('Reserved field name');
-    groups.set(el.name, [...(groups.get(el.name) || []), el]);
+    const group = groups.get(el.name);
+    if (group) group.push(el);
+    else groups.set(el.name, [el]);
   }
   for (const [name, group] of groups) {
     const first = group[0]!;
     const single = group.length === 1;
     const radio = group.every((el) => isInput(el, 'radio'));
     const label = single && !radio ? ownLabel(first) : groupName(first);
-    let value: Json, shown: string;
-    if (radio || group.every((el) => isInput(el, 'checkbox'))) {
-      const checked = group.filter((el) => (el as HTMLInputElement).checked);
-      value = radio
-        ? (checked[0]?.value ?? null)
-        : checked.map((el) => el.value);
-      shown = checked.map((el) => ownLabel(el) || el.value).join(', ');
-      if (!radio && single) {
-        value = checked.length === 1;
-        shown = value ? 'Yes' : 'No';
-      }
-    } else {
-      const multiple = (el: FormControl) => hasTag(el, 'select') && el.multiple;
-      const options = (el: FormControl) =>
-        hasTag(el, 'select') ? [...el.selectedOptions] : [];
-      const parts = group.flatMap((el) =>
-        multiple(el) ? options(el).map((option) => option.value) : [el.value],
-      );
-      value = single && !multiple(first) ? parts[0]! : parts;
-      shown = group
-        .flatMap((el) =>
-          hasTag(el, 'select') ? options(el).map((o) => text(o)) : [el.value],
-        )
-        .join(', ');
-    }
+    const { value, shown } =
+      radio || group.every((el) => isInput(el, 'checkbox'))
+        ? readChoices(group, radio)
+        : readValues(group);
     values[name] = value;
     fields.push({ label: clip(label || name), value: clip(shown) });
   }
@@ -194,17 +209,31 @@ function page(host: PageHost): PagePlugin {
   const key = (form: HTMLFormElement) => form.getAttribute(host.attribute)!;
   // Forms with typed text that is not saved yet.
   const typing = new Map<HTMLFormElement, ReturnType<typeof setTimeout>>();
+  const saving = new Set<HTMLFormElement>();
+  const failed = new Set<HTMLFormElement>();
   const settle = (form: HTMLFormElement) => {
     clearTimeout(typing.get(form));
     typing.delete(form);
   };
-  // A failed save keeps its message until a later save succeeds.
-  const failed = new Set<HTMLFormElement>();
+  function report() {
+    for (const form of failed) if (!form.isConnected) failed.delete(form);
+    host.unsaved(
+      typing.size || saving.size
+        ? 'saving'
+        : failed.size
+          ? 'failed'
+          : undefined,
+    );
+  }
+  // An older reply must not clear an error from a newer form change.
+  const latestSave = new WeakMap<HTMLFormElement, symbol>();
   const forms = () => document.querySelectorAll<HTMLFormElement>(FORMS);
   // Restoring and resetting dispatch input events for page scripts. Those events must not save.
   let quiet = false;
   function silently(form: HTMLFormElement, change: () => void) {
     settle(form);
+    failed.delete(form);
+    report();
     quiet = true;
     try {
       change();
@@ -213,23 +242,31 @@ function page(host: PageHost): PagePlugin {
       quiet = false;
     }
   }
-  function save(form: HTMLFormElement) {
+  async function save(form: HTMLFormElement) {
     settle(form);
-    const { values, labels } = readForm(form, key(form));
-    const comment = form.getAttribute(`${host.attribute}-comment`);
-    return host
-      .save(
+    const attempt = Symbol();
+    latestSave.set(form, attempt);
+    failed.delete(form);
+    saving.add(form);
+    report();
+    let message = '';
+    try {
+      const formKey = key(form);
+      const { values, labels } = readForm(form, formKey);
+      const comment = form.getAttribute(`${host.attribute}-comment`);
+      await host.save(
         { ...(comment ? { comment } : {}), data: values },
-        { key: key(form), local: { labels } },
-      )
-      .then(
-        () => failed.delete(form),
-        (error: unknown) => {
-          failed.add(form);
-          showStatus(form, errorMessage(error));
-          host.notice(errorMessage(error));
-        },
+        { key: formKey, local: { labels } },
       );
+    } catch (error) {
+      message = errorMessage(error);
+    }
+    if (latestSave.get(form) !== attempt) return;
+    saving.delete(form);
+    if (message) failed.add(form);
+    report();
+    showStatus(form, message);
+    if (message) host.notice(message);
   }
   for (const type of ['input', 'change'])
     document.addEventListener(type, (event) => {
@@ -242,6 +279,7 @@ function page(host: PageHost): PagePlugin {
         form,
         setTimeout(() => void save(form), 300),
       );
+      report();
     });
   document.addEventListener(
     'submit',
@@ -275,10 +313,6 @@ function page(host: PageHost): PagePlugin {
         const values = formOf(pending.find((saved) => saved.key === key(form)));
         if (values) silently(form, () => fill(form, values));
       }
-    },
-    present() {
-      // A later successful save clears an earlier error.
-      for (const form of forms()) if (!failed.has(form)) showStatus(form, '');
     },
     /** Reset the form of a keyed pending review to its HTML defaults. */
     discard(saved) {
