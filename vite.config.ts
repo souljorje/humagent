@@ -72,8 +72,14 @@ export default defineConfig(({ command }) => ({
         manifest: true,
         rolldownOptions: {
           input: ['/ui/index.html', '/sdk/sdk.ts'],
-          // A test replaces `plugins`.
-          output: { minifyInternalExports: false },
+          // A browser test replaces the shared chunk's `plugins` export.
+          output: {
+            minifyInternalExports: false,
+            chunkFileNames: ({ moduleIds }) =>
+              moduleIds.some((id) => id.endsWith('/src/plugins/index.ts'))
+                ? 'assets/plugins-[hash].js'
+                : 'assets/[name]-[hash].js',
+          },
         },
       },
     },
