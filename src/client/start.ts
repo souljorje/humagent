@@ -1,19 +1,15 @@
-import type {
-  DraftInput,
-  Plugin,
-  PluginModule,
-  SavedReview,
-  Summary,
-} from '@/plugin-api';
+import type { DraftInput, Plugin, Summary } from '@/plugin-api';
+import type { SavedReview } from '@/session';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import variables from '@/shared/styles/variables.css?inline';
 import { ownerSession, type OwnerSession } from './core/session';
-import { pluginApi } from './page/changes';
+import { changeInput, pluginApi } from './page/changes';
 import {
-  changeType,
   createPage,
   mountOverlay,
   pageContext,
+  validateChange,
+  type LocatedTarget,
   type Page,
 } from './page/page';
 import type { Selection } from './page/targets';
@@ -31,27 +27,20 @@ function ownerKey() {
   }
 }
 
-function summarize(plugin: Plugin, selection: Selection, input: DraftInput) {
+function summarize(plugin: Plugin, target: LocatedTarget, input: DraftInput) {
   const items: Summary['items'][number][] = [];
   for (const change of input.changes ?? []) {
-    const type = changeType(plugin, change.type);
-    if (!type || change.target !== 0 || !type.validate(change.value)) return;
-    items.push(
-      type.describe({
-        element: selection.element,
-        target: selection.target,
-        textNode: selection.textNode,
-        value: change.value,
-        oldValue: change.oldValue,
-      }),
-    );
+    const validated =
+      change.target === 0 && validateChange(plugin, change, target);
+    if (!validated) return;
+    items.push(validated.type.describe(validated.values));
   }
   const summary: Summary = {
     title: plugin.label,
     items,
     ...(input.comment ? { comment: input.comment } : {}),
   };
-  return plugin.summary?.(input, summary) ?? summary;
+  return plugin.summary?.(input, summary, { api: pluginApi }) ?? summary;
 }
 
 async function saveDraft(
@@ -63,19 +52,18 @@ async function saveDraft(
   input: DraftInput,
   draft?: SavedReview,
 ) {
-  if (
-    !page.matchesSelection(
-      selection,
-      draft?.context.revision ?? bootstrap.revision,
-    )
-  ) {
+  const target = page.resolveSelection(
+    selection,
+    draft?.context.revision ?? bootstrap.revision,
+  );
+  if (!target) {
     session.error.set(
       'Target unavailable. Cancel this edit and inspect the page.',
     );
     return false;
   }
-  const changes = input.changes ?? draft?.changes ?? [];
-  const summary = summarize(plugin, selection, { ...input, changes });
+  const changes = input.changes ?? draft?.changes.map(changeInput) ?? [];
+  const summary = summarize(plugin, target, { ...input, changes });
   if (!summary) {
     session.error.set('Invalid change.');
     return false;
@@ -125,19 +113,13 @@ async function sendFeedback(
   await session.send({ revision: resolution.revision, resolution, checked });
 }
 
-export function start(
-  bootstrap: OwnerBootstrap,
-  modules: readonly PluginModule[],
-) {
-  const tools = modules.map((plugin) =>
-    typeof plugin === 'function' ? plugin(pluginApi) : plugin,
-  );
+export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   const plugins = new Map(tools.map((plugin) => [plugin.id, plugin]));
   const session = ownerSession(bootstrap.origin, ownerKey());
   const styles = new CSSStyleSheet();
   styles.replaceSync(variables + css);
   const shadow = mountOverlay(styles);
-  const page = createPage(bootstrap, plugins, () => overlay.render());
+  const page = createPage(bootstrap, plugins, () => overlay.renderPage());
   const overlay = createOverlay(shadow, plugins, session, page, {
     save: (plugin, selection, input, draft) =>
       saveDraft(session, bootstrap, page, plugin, selection, input, draft),
@@ -154,5 +136,6 @@ export function start(
     },
     () => session.error.set(TEXT_UNAVAILABLE),
   );
-  for (const plugin of plugins.values()) plugin.onMount?.({ document });
+  for (const plugin of plugins.values())
+    plugin.onMount?.({ api: pluginApi, document });
 }

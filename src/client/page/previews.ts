@@ -1,16 +1,16 @@
-import type { ChangeContext, ChangeType } from '@/plugin-api';
+import type { PreparedChange, PropertyKey } from '@/plugin-api';
 
 export interface PreviewChange {
   readonly order: number;
-  readonly type: ChangeType;
-  readonly context: ChangeContext;
+  readonly element: Element;
+  readonly prepared: PreparedChange;
 }
 
 /** A children replacement competes with text and nested replacements in its subtree. */
 function overlapsChildren(
-  claimed: ReadonlyMap<Element, ReadonlySet<string>>,
+  claimed: ReadonlyMap<Element, ReadonlySet<PropertyKey>>,
   element: Element,
-  property: string,
+  property: PropertyKey,
 ) {
   const replacesChildren = property === 'children';
   if (!replacesChildren && !property.startsWith('text:')) return false;
@@ -25,29 +25,26 @@ function overlapsChildren(
 
 /** Select winners per property on each resolved element, then apply in session order. */
 export function applyPreviews(changes: readonly PreviewChange[]) {
-  const claimed = new Map<Element, Set<string>>();
+  const claimed = new Map<Element, Set<PropertyKey>>();
   const winners = changes
     .toSorted((a, b) => b.order - a.order)
     .flatMap((change) => {
-      const { context, type } = change;
-      const element = context.element;
-      const seen = claimed.get(element) ?? new Set<string>();
+      const { element, prepared } = change;
+      const seen = claimed.get(element) ?? new Set<PropertyKey>();
       claimed.set(element, seen);
       const properties = new Set(
-        type
-          .properties(context)
-          .filter(
-            (property) =>
-              !seen.has(property) &&
-              !overlapsChildren(claimed, element, property),
-          ),
+        prepared.keys.filter(
+          (property) =>
+            !seen.has(property) &&
+            !overlapsChildren(claimed, element, property),
+        ),
       );
       for (const property of properties) seen.add(property);
-      return properties.size ? [{ ...change, properties }] : [];
+      return properties.size ? [{ prepared, properties }] : [];
     });
   return winners
     .reverse()
-    .map(({ context, type, properties }) => type.apply(context, properties));
+    .map(({ prepared, properties }) => prepared.apply(properties));
 }
 
 export function undoPreviews(undos: readonly (() => void)[]) {

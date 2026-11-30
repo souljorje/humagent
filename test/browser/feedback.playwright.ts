@@ -73,9 +73,13 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
   const request = page.waitForRequest(
     (outgoing) => new URL(outgoing.url()).pathname === `${RPC_PATH}/send`,
   );
+  const marker = markers(page);
+  await marker.focus();
+  await expect(marker).toBeFocused();
+  await expect(tooltip).toHaveText('Draft 1: Comment ' + first);
   await composer(page)
     .getByRole('button', { name: 'Send', exact: true })
-    .click();
+    .evaluate((button) => (button as HTMLButtonElement).click());
   const sent = (await request).postDataJSON() as Input<'send'>;
   expect(sent.checked).toEqual([reviewId]);
   expect(sent.resolution).toEqual({
@@ -115,7 +119,9 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
     ],
   });
   if (!('receipt' in delivery)) throw new Error('Missing receipt');
-  await expect(markers(page)).toHaveAttribute('data-sent', 'true');
+  await expect(marker).toHaveAttribute('data-sent', 'true');
+  await expect(marker).toBeFocused();
+  await expect(tooltip).toHaveText('Sent review 1: Comment ' + first);
   await expect(composer(page)).toContainText('No drafts yet.');
   const interrupted = await humagent.wait(source, '--done', delivery.receipt);
   await expect(markers(page)).toHaveCount(0);
@@ -383,6 +389,7 @@ test('tools work under source styles and events, and markers follow locator evid
   await expect(field(page)).toHaveValue(original);
   expect(attempts).toBe(1);
   await expect(markers(page)).toHaveCount(0);
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(panel(page)).toBeHidden();
   await expect(markers(page)).toHaveCount(1);
@@ -1058,9 +1065,9 @@ test('the built demo previews text, preserves checked drafts across source chang
     .toEqual(['Split copy']);
   await markers(page).click();
   await expect(editPanel).toBeVisible();
-  await expect(
-    editPanel.getByRole('button', { name: 'Edit', exact: true }),
-  ).toBeHidden();
+  await editPanel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(editPanel).toContainText(mixedTitle);
+  await expect(inline(page)).toHaveCount(0);
   await editPanel.getByRole('button', { name: 'Close' }).click();
 
   const receiveMixed = await humagent.wait(source, '--done', second.receipt);
@@ -1078,7 +1085,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(headline).not.toHaveAttribute('title');
 });
 
-test('a migrated text edit restores its summary and highlights its quote after the index shifts', async ({
+test('a migrated text edit uses a valid index for repeated quotes and highlights a unique shifted quote', async ({
   page,
   humagent,
 }) => {
@@ -1104,7 +1111,7 @@ test('a migrated text edit restores its summary and highlights its quote after t
   );
   const file = legacy.file;
   const draft = file.session.pending[0]!;
-  const { id: _, ...target } = legacy.legacyTarget;
+  const { id: _, text: _text, ...target } = legacy.legacyTarget;
   fs.writeFileSync(
     path.join(dataDirectory, 'sessions', opened.session + '.json'),
     JSON.stringify({
@@ -1150,6 +1157,55 @@ test('a migrated text edit restores its summary and highlights its quote after t
     element.prepend(document.createElement('span')),
   );
   await expect(edited).toHaveText('Original');
+  await expect(refined.getByRole('checkbox')).not.toBeChecked();
+  await expect(markers(page)).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+      ),
+    )
+    .toEqual(['Original']);
+
+  await markers(page).click();
+  const reviewPanel = page.getByRole('dialog', { name: 'Text edit' });
+  const edit = reviewPanel.getByRole('button', { name: 'Edit' });
+  await expect(edit).toBeVisible();
+  await edit.click();
+  await expect(reviewPanel).toContainText(
+    'Text: Original → Refined legacy edit',
+  );
+  await expect(inline(page)).toHaveCount(0);
+  await reviewPanel.getByRole('button', { name: 'Close' }).click();
+
+  await edited.evaluate((element) => {
+    const repeated = document.createElement('em');
+    repeated.textContent = ' Original';
+    element.append(repeated);
+  });
+  await expect(markers(page)).toHaveCount(0);
+  await expect(refined.getByRole('checkbox')).not.toBeChecked();
+  await expect(edited).toHaveText('Original Original');
+  await expect
+    .poll(() => page.evaluate(() => CSS.highlights.get('humagent-draft')?.size))
+    .toBe(0);
+
+  await edited.locator(':scope > span').evaluate((element) => element.remove());
+  await expect(edited).toHaveText('Refined legacy edit Original');
+  await expect(refined.getByRole('checkbox')).toBeChecked();
+  await expect(markers(page)).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+      ),
+    )
+    .toEqual(['Refined legacy edit']);
+
+  await edited.evaluate((element) => {
+    (element.childNodes[2] as Text).data = 'Original and more';
+  });
+  await expect(edited).toHaveText('Original and more Original');
   await expect(refined.getByRole('checkbox')).not.toBeChecked();
   await expect(markers(page)).toHaveCount(1);
   await expect

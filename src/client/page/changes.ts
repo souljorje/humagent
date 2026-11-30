@@ -1,4 +1,4 @@
-import type { ChangeContext, ChangeType, Json, PluginApi } from '@/plugin-api';
+import type { ChangeInput, ChangeValues, Json, PluginApi } from '@/plugin-api';
 import { LIMITS } from '@/shared/limits';
 
 const noop = () => {};
@@ -7,7 +7,7 @@ function isText(value: unknown): value is string {
   return typeof value === 'string' && value.length <= LIMITS.text;
 }
 
-function describe(label: string, { value, oldValue }: ChangeContext) {
+function describe(label: string, { value, oldValue }: ChangeValues) {
   return { label, value, ...(oldValue === undefined ? {} : { oldValue }) };
 }
 
@@ -32,24 +32,29 @@ function ownedWrite(
   };
 }
 
-const textChange: PluginApi['textChange'] = {
+const textChange: PluginApi['changes']['text'] = {
   validate: isText,
   describe: (change) => describe('Text', change),
-  properties: ({ textNode, textNodeIndex }) =>
-    textNode ? ['text:' + (textNodeIndex ?? 0)] : [],
-  apply({ textNode, value }) {
-    if (!textNode || !isText(value) || textNode.data === value) return noop;
-    const original = textNode.data;
-    return ownedWrite(
-      textNode,
-      { characterData: true },
-      () => {
-        textNode.data = value;
+  prepare({ api, textNode, textNodeIndex, value }) {
+    if (!textNode) return;
+    const key = api.keys.text(textNodeIndex ?? 0);
+    return {
+      keys: [key],
+      apply(winners) {
+        if (!winners.has(key) || textNode.data === value) return noop;
+        const original = textNode.data;
+        return ownedWrite(
+          textNode,
+          { characterData: true },
+          () => {
+            textNode.data = value;
+          },
+          () => {
+            textNode.data = original;
+          },
+        );
       },
-      () => {
-        textNode.data = original;
-      },
-    );
+    };
   },
 };
 
@@ -136,75 +141,97 @@ function trackStyleReplacement(
   };
 }
 
+interface OwnedStyle {
+  readonly name: string;
+  readonly before: ReturnType<typeof readStyle>;
+  preview: ReturnType<typeof readStyle>;
+  owned: boolean;
+}
+
+function retireStyleWrites(
+  owned: readonly OwnedStyle[],
+  records: readonly MutationRecord[],
+  current: string | null,
+  parser: CSSStyleDeclaration,
+) {
+  for (const [index, record] of records.entries()) {
+    if (!owned.some((property) => property.owned)) return;
+    const next = records[index + 1];
+    const after = next ? next.oldValue : current;
+    // A reported same-value write takes ownership. Chromium can omit it.
+    parser.cssText = after ?? '';
+    for (const property of owned)
+      property.owned &&=
+        record.oldValue !== after &&
+        matchingStyle(parser, property.name, property.preview);
+  }
+}
+
 function writeStyles(element: Element, entries: readonly StyleEntry[]) {
   const style = styleOf(element);
   if (!style || !entries.length) return noop;
   const originalAttribute = element.getAttribute('style');
-  const before = entries.map(([key]) => readStyle(style, key));
-  for (const [key, value, priority] of entries)
-    style.setProperty(key, value, priority);
-  const after = entries.map(([key]) => readStyle(style, key));
-  let replaced = false;
+  const owned = entries.map(([name]): OwnedStyle => {
+    const before = readStyle(style, name);
+    return { name, before, preview: before, owned: true };
+  });
+  for (const [name, value, priority] of entries)
+    style.setProperty(name, value, priority);
+  for (const property of owned)
+    property.preview = readStyle(style, property.name);
   const untrack = trackStyleReplacement(style, () => {
-    replaced = true;
+    for (const property of owned) property.owned = false;
   });
-
-  // Keep style changes to unrelated properties. A source rewrite of the same
-  // declaration also takes ownership when the browser reports the mutation.
-  // Chromium can omit the mutation for a same-value CSS write, so undo may
-  // restore the earlier value even after the source repeats the preview value.
-  const snapshots: (string | null)[] = [];
-  const observer = new MutationObserver((records) => {
-    for (const record of records) snapshots.push(record.oldValue);
-  });
+  const parser = document.createElement('div').style;
+  const process = (records: readonly MutationRecord[]) =>
+    retireStyleWrites(owned, records, element.getAttribute('style'), parser);
+  const observer = new MutationObserver(process);
   observer.observe(element, {
     attributeFilter: ['style'],
     attributeOldValue: true,
   });
   return () => {
-    untrack();
-    for (const record of observer.takeRecords())
-      snapshots.push(record.oldValue);
-    observer.disconnect();
-    if (replaced) return;
+    process(observer.takeRecords());
     const current = element.getAttribute('style');
-    const parser = document.createElement('div').style;
-    const owned = entries.map(([key], index) =>
-      matchingStyle(style, key, after[index]!),
-    );
-    for (const [index, snapshot] of snapshots.entries()) {
-      const repeated =
-        snapshot ===
-        (index + 1 < snapshots.length ? snapshots[index + 1] : current);
-      parser.cssText = snapshot ?? '';
-      for (const [index, [key]] of entries.entries())
-        owned[index] &&= !repeated && matchingStyle(parser, key, after[index]!);
-    }
-    for (const [index, [key]] of entries.entries()) {
-      const [value, priority] = before[index]!;
-      if (owned[index]) style.setProperty(key, value, priority);
-    }
+    observer.disconnect();
+    untrack();
+    for (const property of owned)
+      property.owned &&= matchingStyle(style, property.name, property.preview);
+    for (const {
+      name,
+      before: [value, priority],
+      owned: restore,
+    } of owned)
+      if (restore) style.setProperty(name, value, priority);
     if (
       !style.length &&
       originalAttribute === null &&
       current !== '' &&
-      owned.some(Boolean)
+      owned.some((item) => item.owned)
     )
       element.removeAttribute('style');
   };
 }
 
-const styleChange: PluginApi['styleChange'] = {
+const styleChange: PluginApi['changes']['style'] = {
   validate: isStyle,
   describe: (change) => describe('Style', change),
-  properties: ({ value }) =>
-    [...declarations(value).keys()].map((key) => 'style:' + key),
-  apply({ element, value }, properties) {
-    if (!isStyle(value)) return noop;
-    const entries = [...declarations(value)].filter(([key]) =>
-      properties.has('style:' + key),
-    );
-    return writeStyles(element, entries);
+  prepare({ api, element, value }) {
+    const entries = [...declarations(value)].map(([name, declaration]) => ({
+      key: api.keys.style(name),
+      name,
+      declaration,
+    }));
+    return {
+      keys: entries.map(({ key }) => key),
+      apply: (winners) =>
+        writeStyles(
+          element,
+          entries.flatMap(({ key, name, declaration }) =>
+            winners.has(key) ? [[name, declaration]] : [],
+          ),
+        ),
+    };
   },
 };
 
@@ -271,19 +298,24 @@ function writeAttribute(element: Element, name: string, value: string | null) {
   );
 }
 
-const attributeChange: PluginApi['attributeChange'] = {
+const attributeChange: PluginApi['changes']['attribute'] = {
   validate: isAttribute,
   describe: (change) => describe(change.value.name, change),
-  properties: ({ value }) => ['attribute:' + value.name],
-  apply({ element, value }) {
-    if (!isAttribute(value)) return noop;
-    if (
-      value.name === 'src' &&
-      !element.matches('img, audio, video, source, track')
-    )
-      return noop;
-    if (value.name === 'href' && !element.matches('a, area')) return noop;
-    return writeAttribute(element, value.name, value.value);
+  prepare({ api, element, value: { name, value } }) {
+    const key = api.keys.attribute(name);
+    return {
+      keys: [key],
+      apply(winners) {
+        if (!winners.has(key)) return noop;
+        if (
+          name === 'src' &&
+          !element.matches('img, audio, video, source, track')
+        )
+          return noop;
+        if (name === 'href' && !element.matches('a, area')) return noop;
+        return writeAttribute(element, name, value);
+      },
+    };
   },
 };
 
@@ -318,69 +350,100 @@ function inertMarkup(doc: Document, html: string) {
   return template;
 }
 
-const htmlChange: PluginApi['htmlChange'] = {
+const htmlChange: PluginApi['changes']['html'] = {
   validate: isText,
   describe: (change) => describe('HTML', change),
-  properties: () => ['children'],
-  apply({ element, value }) {
-    // Even text inserted in a raw-text element can be active.
-    if (
-      !isText(value) ||
-      element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
-      element.matches(
-        'script, style, iframe, object, embed, template, noscript, xmp, plaintext, textarea, title',
-      )
-    )
-      return noop;
-    const nodes = [...element.childNodes];
-    const markup = inertMarkup(element.ownerDocument, value);
-    const native = (element as Element & { setHTML?(html: string): void })
-      .setHTML;
-    return ownedWrite(
-      element,
-      { childList: true, subtree: true, attributes: true, characterData: true },
-      () => {
-        if (native) native.call(element, markup.innerHTML);
-        else element.replaceChildren(markup.content);
+  prepare({ api, element, value }) {
+    const key = api.keys.children;
+    return {
+      keys: [key],
+      apply(winners) {
+        // Even text inserted in a raw-text element can be active.
+        if (
+          !winners.has(key) ||
+          element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+          element.matches(
+            'script, style, iframe, object, embed, template, noscript, xmp, plaintext, textarea, title',
+          )
+        )
+          return noop;
+        const nodes = [...element.childNodes];
+        const markup = inertMarkup(element.ownerDocument, value);
+        const native = (element as Element & { setHTML?(html: string): void })
+          .setHTML;
+        return ownedWrite(
+          element,
+          {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            characterData: true,
+          },
+          () => {
+            if (native) native.call(element, markup.innerHTML);
+            else element.replaceChildren(markup.content);
+          },
+          () => element.replaceChildren(...nodes),
+          (record) => record.type !== 'attributes' || record.target !== element,
+        );
       },
-      () => element.replaceChildren(...nodes),
-      (record) => record.type !== 'attributes' || record.target !== element,
-    );
-  },
-};
-
-const removeChange: PluginApi['removeChange'] = {
-  validate: (value): value is boolean => value === true,
-  describe: (change) => describe('Remove', change),
-  properties: () => ['attribute:hidden', 'style:display'],
-  apply({ element, value }, properties) {
-    if (value !== true) return noop;
-    const attribute = properties.has('attribute:hidden')
-      ? writeAttribute(element, 'hidden', 'hidden')
-      : noop;
-    const style = properties.has('style:display')
-      ? writeStyles(element, [['display', 'none', 'important']])
-      : noop;
-    return () => {
-      style();
-      attribute();
     };
   },
 };
 
-export const pluginApi: PluginApi = {
-  textChange,
-  styleChange,
-  attributeChange,
-  htmlChange,
-  removeChange,
-  textLimit: LIMITS.text,
+const removeChange: PluginApi['changes']['remove'] = {
+  validate: (value): value is boolean => value === true,
+  describe: (change) => describe('Remove', change),
+  prepare({ api, element }) {
+    const hidden = api.keys.attribute('hidden');
+    const display = api.keys.style('display');
+    return {
+      keys: [hidden, display],
+      apply(winners) {
+        const attribute = winners.has(hidden)
+          ? writeAttribute(element, 'hidden', 'hidden')
+          : noop;
+        const style = winners.has(display)
+          ? writeStyles(element, [['display', 'none', 'important']])
+          : noop;
+        return () => {
+          style();
+          attribute();
+        };
+      },
+    };
+  },
 };
 
-export const builtInChanges: Readonly<Record<string, ChangeType>> = {
-  text: textChange,
-  style: styleChange,
-  attribute: attributeChange,
-  html: htmlChange,
-  remove: removeChange,
+export function changeInput({
+  id,
+  type,
+  target,
+  value,
+  oldValue,
+}: ChangeInput): ChangeInput {
+  return {
+    id,
+    type,
+    target,
+    value,
+    ...(oldValue === undefined ? {} : { oldValue }),
+  };
+}
+
+export const pluginApi: PluginApi = {
+  changes: {
+    text: textChange,
+    style: styleChange,
+    attribute: attributeChange,
+    html: htmlChange,
+    remove: removeChange,
+  },
+  keys: {
+    children: 'children',
+    text: (index) => `text:${index}`,
+    style: (name) => `style:${name}`,
+    attribute: (name) => `attribute:${name}`,
+  },
+  validateText: isText,
 };

@@ -1,6 +1,9 @@
 import { expect, test } from './fixtures';
 import { build } from 'vite';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { ChangeContext, ChangeType } from '../../src/plugin-api';
+import type { OpenOnlyResult } from '../../src/protocol';
 
 const clientPattern = '**/__humagent/assets/main-*.js';
 const fixtureUrl = 'http://humagent.test/fixture.js';
@@ -31,42 +34,38 @@ test.beforeAll(async () => {
   script = module.code;
 });
 
-test('plain and factory plugins register on each document and own their custom view and undo', async ({
+test('plain-object plugins mount on each document and use host Save and custom changes', async ({
   page,
   humagent,
 }) => {
-  await page.addInitScript(() => {
-    const observed = document.createElement('meta');
-    observed.name = 'copy-notes-mounts';
-    const mounts: unknown[] = [];
-    document.addEventListener('copy-notes-ready', (event) => {
-      mounts.push((event as CustomEvent<unknown>).detail);
-      observed.content = JSON.stringify(mounts);
-      if (!observed.isConnected) document.head.append(observed);
-    });
-  });
   await page.route(clientPattern, (route) =>
     route.fulfill({ contentType: 'text/javascript', body: script }),
   );
-  await humagent.demo();
+  const opened = await humagent
+    .run('demo', '--no-open')
+    .result<OpenOnlyResult>();
+  const source = opened.source.value;
+  const note = 'Keep these control labels direct.';
+  const html = fs.readFileSync(source, 'utf8');
+  fs.writeFileSync(
+    source,
+    html.replace(
+      'id="controls-title"',
+      'id="controls-title" data-copy-note="' + note + '"',
+    ),
+  );
+  await page.goto(opened.url);
+  await humagent.ready();
   const toolbar = page.getByRole('toolbar');
   await expect(toolbar.getByRole('button')).toHaveText([
     'Copy notes',
     'Change title',
   ]);
-  const mounted = page.locator('meta[name="copy-notes-mounts"]');
-  const expectedMounts = JSON.stringify([
-    {
-      label: 'Tone',
-      initial: 'Direct',
-      acceptsText: true,
-      acceptsNumber: false,
-    },
-  ]);
-  await expect(mounted).toHaveAttribute('content', expectedMounts);
+  const controls = page.locator('#controls-title');
+  await expect(controls).toHaveAttribute('title', note);
 
   await toolbar.getByRole('button', { name: 'Copy notes' }).click();
-  await page.locator('#controls-title').click();
+  await controls.click();
   await page
     .getByRole('textbox', { name: 'Copy notes' })
     .fill('Use a direct tone.');
@@ -90,10 +89,9 @@ test('plain and factory plugins register on each document and own their custom v
   await page.getByRole('button', { name: /Draft .*Title revision/ }).click();
   await expect(panel).toContainText(summary);
   await panel.getByRole('button', { name: 'Close' }).click();
-  await expect(mounted).toHaveAttribute('content', expectedMounts);
   await page.reload();
   await humagent.ready();
-  await expect(mounted).toHaveAttribute('content', expectedMounts);
+  await expect(controls).toHaveAttribute('title', note);
   await expect(headline).toHaveAttribute('title', title);
   await page
     .locator('.drafts li')
@@ -122,6 +120,21 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       applyPreviews,
       undoPreviews,
     }: Fixture = await import(url);
+    const apply = (
+      changes: readonly {
+        order: number;
+        type: ChangeType;
+        context: Omit<ChangeContext, 'api'>;
+      }[],
+    ) =>
+      applyPreviews(
+        changes.flatMap(({ order, type, context }) => {
+          const { element } = context;
+          if (!type.validate(context.value, { api })) return [];
+          const prepared = type.prepare({ api, ...context });
+          return prepared ? [{ order, element, prepared }] : [];
+        }),
+      );
     const main = document.querySelector('main')!;
     const element = document.createElement('p');
     const original = document.createTextNode('Original');
@@ -132,27 +145,42 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     element.style.setProperty('color', 'green', 'important');
     const context = {
       element,
-      target: {},
       textNode: original,
       textNodeIndex: 0,
     };
     const markup = '<img src=x onerror="window.changed = 1">';
     const text = {
       order: 2,
-      type: api.textChange,
+      type: api.changes.text,
       context: { ...context, value: markup },
     };
     const color = {
       order: 1,
-      type: api.styleChange,
+      type: api.changes.style,
       context: { ...context, value: { color: 'red', 'font-weight': '700' } },
     };
     const later = {
       order: 3,
-      type: api.styleChange,
+      type: api.changes.style,
       context: { ...context, value: { color: 'blue' } },
     };
-    let undo = applyPreviews([later, text, color]);
+    const receiverUndo = applyPreviews([
+      {
+        order: 1,
+        element,
+        prepared: {
+          keys: [api.keys.attribute('title')],
+          apply(winners) {
+            const key = this.keys[0]!;
+            if (winners.has(key)) element.title = key;
+            return () => element.removeAttribute('title');
+          },
+        },
+      },
+    ]);
+    const receiverTitle = element.title;
+    undoPreviews(receiverUndo);
+    let undo = apply([later, text, color]);
     const active = [
       original.data,
       element.style.color,
@@ -161,7 +189,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       element.children.length,
     ];
     undoPreviews(undo);
-    undo = applyPreviews([text, color]);
+    undo = apply([text, color]);
     const previous = [element.style.color, original.data];
     element.style.fontWeight = '500';
     original.data = 'Source text';
@@ -172,56 +200,67 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       element.style.getPropertyPriority('color'),
       element.style.fontWeight,
     ];
-    const expanded = applyPreviews([
+    const expanded = apply([
       { ...color, context: { ...context, value: { margin: '4px' } } },
       { ...later, context: { ...context, value: { 'margin-left': '8px' } } },
     ]);
     const shorthand = [element.style.marginTop, element.style.marginLeft];
     undoPreviews(expanded);
     const margin = element.style.margin;
-    const reasserted = applyPreviews([later]);
+    const reasserted = apply([later]);
     element.setAttribute('style', element.getAttribute('style')!);
     undoPreviews(reasserted);
     const sourceColor = element.style.color;
     element.style.cssText = 'color: red;';
-    const revised = applyPreviews([later]);
+    const revised = apply([later]);
     element.style.cssText = 'color: blue; font-weight: 500;';
     undoPreviews(revised);
     const replacedStyles = [element.style.color, element.style.fontWeight];
     element.style.color = 'red';
-    const adjacent = applyPreviews([color, later]);
+    const adjacent = apply([color, later]);
     element.style.fontWeight = '600';
     undoPreviews(adjacent);
     const adjacentStyles = [element.style.color, element.style.fontWeight];
+    const claimed = apply([color, later]);
+    element.style.fontWeight = '800';
+    await Promise.resolve();
+    element.style.fontWeight = '700';
+    undoPreviews(claimed);
+    const claimedStyles = [element.style.color, element.style.fontWeight];
 
     const title = { name: 'title', value: markup };
-    const attrUndo = api.attributeChange.apply(
-      { ...context, value: title },
-      new Set(['attribute:title']),
-    );
+    const attrUndo = apply([
+      {
+        order: 1,
+        type: api.changes.attribute,
+        context: { ...context, value: title },
+      },
+    ]);
     const attribute = [
       element.getAttribute('title'),
       element.getAttribute('name'),
     ];
     element.title = 'Source title';
-    attrUndo();
+    undoPreviews(attrUndo);
 
-    const removeUndo = api.removeChange.apply(
-      { ...context, value: true },
-      new Set(['attribute:hidden', 'style:display']),
-    );
+    const removeUndo = apply([
+      {
+        order: 1,
+        type: api.changes.remove,
+        context: { ...context, value: true },
+      },
+    ]);
     const removed = [
       element.hidden,
       element.isConnected,
       getComputedStyle(element).display,
     ];
-    removeUndo();
-    const adopted = api.textChange.apply(
-      { ...context, value: 'Adopted text' },
-      new Set(['text:0']),
-    );
+    undoPreviews(removeUndo);
+    const adopted = apply([
+      { ...text, context: { ...context, value: 'Adopted text' } },
+    ]);
     original.data = 'Adopted text';
-    adopted();
+    undoPreviews(adopted);
 
     const html =
       '<b class="x" onclick="window.changed = 1">Safe</b><script>window.changed = 1</script><img src=x><svg onload="window.changed = 1"></svg><iframe srcdoc="<script>window.changed = 1</script>"></iframe>';
@@ -234,33 +273,36 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
         native.call(this, html);
       },
     });
-    const undoNative = api.htmlChange.apply(
-      { ...context, value: html },
-      new Set(['children']),
-    );
+    const undoNative = apply([
+      {
+        order: 1,
+        type: api.changes.html,
+        context: { ...context, value: html },
+      },
+    ]);
     const nativeHTML = element.innerHTML;
     element.setAttribute('aria-label', 'Source label');
     await Promise.resolve();
-    undoNative();
+    undoPreviews(undoNative);
     const restoredNodes =
       element.firstChild === original && element.lastChild === sibling;
     Object.defineProperty(element, 'setHTML', { value: undefined });
     const htmlPreview = {
       order: 1,
-      type: api.htmlChange,
+      type: api.changes.html,
       context: { ...context, value: '<b>Preview HTML</b>' },
     };
-    const renderedHTML = applyPreviews([htmlPreview, later]);
+    const renderedHTML = apply([htmlPreview, later]);
     const htmlWithColor = [element.innerHTML, element.style.color];
     undoPreviews(renderedHTML);
     const htmlAndColorRestored = [
       element.firstChild === original && element.lastChild === sibling,
       element.style.color,
     ];
-    const laterText = applyPreviews([htmlPreview, text]);
+    const laterText = apply([htmlPreview, text]);
     const textWins = [element.textContent, element.firstChild === original];
     undoPreviews(laterText);
-    const laterHTML = applyPreviews([{ ...htmlPreview, order: 3 }, text]);
+    const laterHTML = apply([{ ...htmlPreview, order: 3 }, text]);
     const htmlWins = element.innerHTML;
     undoPreviews(laterHTML);
     const textRestored = original.data;
@@ -273,25 +315,29 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
         textNode: sibling.firstChild as Text,
       },
     };
-    const laterNestedText = applyPreviews([htmlPreview, nestedText]);
+    const laterNestedText = apply([htmlPreview, nestedText]);
     const nestedTextWins = [sibling.isConnected, sibling.textContent];
     undoPreviews(laterNestedText);
 
-    const updatedDescendant = applyPreviews([htmlPreview]);
+    const updatedDescendant = apply([htmlPreview]);
     element.firstElementChild!.setAttribute('aria-label', 'Source child');
     undoPreviews(updatedDescendant);
     const sourceDescendant = element.innerHTML;
     element.replaceChildren(original, sibling);
 
-    const undoFallback = api.htmlChange.apply(
-      { ...context, value: html },
-      new Set(['children']),
-    );
+    const undoFallback = apply([
+      {
+        order: 1,
+        type: api.changes.html,
+        context: { ...context, value: html },
+      },
+    ]);
     const fallbackHTML = element.innerHTML;
     element.append(document.createTextNode(' source update'));
-    undoFallback();
+    undoPreviews(undoFallback);
 
     return {
+      receiverTitle,
       active,
       previous,
       restored,
@@ -300,20 +346,27 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       sourceColor,
       replacedStyles,
       adjacentStyles,
+      claimedStyles,
       attribute,
       sourceTitle: element.title,
       removed,
       shown: !element.hidden,
       adopted: original.data,
       blocked: [
-        api.styleChange.validate({ background: 'url(/draft)' }),
-        api.styleChange.validate({ background: 'u\\72l(/draft)' }),
-        api.styleChange.validate({ background: 'var(--image)' }),
-        api.attributeChange.validate({ name: 'onclick', value: markup }),
-        api.attributeChange.validate({
-          name: 'href',
-          value: 'javascript:window.changed=1',
-        }),
+        api.changes.style.validate({ background: 'url(/draft)' }, { api }),
+        api.changes.style.validate({ background: 'u\\72l(/draft)' }, { api }),
+        api.changes.style.validate({ background: 'var(--image)' }, { api }),
+        api.changes.attribute.validate(
+          { name: 'onclick', value: markup },
+          { api },
+        ),
+        api.changes.attribute.validate(
+          {
+            name: 'href',
+            value: 'javascript:window.changed=1',
+          },
+          { api },
+        ),
       ],
       nativeCalls,
       nativeHTML,
@@ -333,6 +386,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
   }, fixtureUrl);
   const markup = '<img src=x onerror="window.changed = 1">';
   expect(changes).toEqual({
+    receiverTitle: 'attribute:title',
     active: [markup, 'blue', '700', 'Other run', 1],
     previous: ['red', markup],
     restored: ['Source text', 'green', 'important', '500'],
@@ -341,6 +395,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     sourceColor: 'blue',
     replacedStyles: ['blue', '500'],
     adjacentStyles: ['red', '600'],
+    claimedStyles: ['red', '700'],
     attribute: [markup, null],
     sourceTitle: 'Source title',
     removed: [true, true, 'none'],
@@ -487,13 +542,12 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     const first = document.createTextNode('cat');
     const second = document.createTextNode('cat');
     duplicates.append(first, ' and ', second);
-    const indexed = { textNode: 2, anchor: { quote: 'cat', prefix: ' and ' } };
+    const indexed = { textNode: 2, anchor: { quote: 'cat', suffix: ' and ' } };
     const beforeShift = resolveTargetText(duplicates, indexed, new Map());
-    duplicates.prepend(
-      document.createElement('b'),
-      document.createElement('i'),
-    );
+    duplicates.prepend(document.createElement('b'));
     const afterShift = resolveTargetText(duplicates, indexed, new Map());
+    second.data = 'dog';
+    const uniqueAfterShift = resolveTargetText(duplicates, indexed, new Map());
     return {
       anchor,
       original,
@@ -543,8 +597,9 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       revisionDisambiguates,
       shiftedLegacy: [
         beforeShift?.text?.node === second,
-        afterShift?.range?.start.node === second,
-        afterShift?.text === undefined,
+        afterShift === undefined,
+        uniqueAfterShift?.range?.start.node === first,
+        uniqueAfterShift?.text === undefined,
       ],
       legacy: resolveTargetText(
         paragraph,
@@ -587,7 +642,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     sameRevision: true,
     moved: [true, true, true, true],
     revisionDisambiguates: [true, true],
-    shiftedLegacy: [true, true, true],
+    shiftedLegacy: [true, true, true, true],
     legacy: ' text after.',
   });
 });

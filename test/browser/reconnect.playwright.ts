@@ -71,6 +71,14 @@ test('the live client backs off, reconnects on a snapshot, and stops on refusal'
     page.getByRole('button', { name: 'Send', exact: true }),
   ).toBeDisabled();
   await expect(save).toBeDisabled();
+  await expect(panel.getByRole('alert')).toHaveText(
+    'Reconnect before trying again.',
+  );
+  let draftRequests = 0;
+  await page.route(`**${RPC_PATH}/saveDraft`, (route) => {
+    draftRequests++;
+    return route.continue();
+  });
   await instruction.press('Control+Enter');
   await expect(panel.getByRole('alert')).toHaveText(
     'Reconnect before trying again.',
@@ -78,6 +86,7 @@ test('the live client backs off, reconnects on a snapshot, and stops on refusal'
   await editor.press('Enter');
   await expect(editor).toHaveText('A new headline');
   await expect(save).toBeDisabled();
+  expect(draftRequests).toBe(0);
 
   const delays = [1000, 2000, 5000, 10000, 15000];
   for (const [index, delay] of delays.entries()) {

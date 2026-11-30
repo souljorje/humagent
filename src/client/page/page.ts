@@ -1,10 +1,15 @@
-import type { ChangeContext, ChangeType, Plugin } from '@/plugin-api';
+import type {
+  ChangeContext,
+  ChangeInput,
+  ChangeType,
+  Plugin,
+} from '@/plugin-api';
 import type { OwnerBootstrap } from '@/protocol';
 import type { Context, PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
 import { restoreAnchor, textRuns } from './anchors';
-import { builtInChanges } from './changes';
+import { pluginApi } from './changes';
 import css from './page.css?inline';
 import { applyPreviews, undoPreviews, type PreviewChange } from './previews';
 import {
@@ -19,7 +24,7 @@ import {
 const LOOKUP_INDEX_LIMIT = 16;
 const HIGHLIGHT = 'humagent-draft';
 
-interface LocatedTarget {
+export interface LocatedTarget {
   readonly element: Element;
   readonly content: ReturnType<typeof resolveTargetText>;
 }
@@ -41,6 +46,7 @@ interface PageState {
   readonly plugins: ReadonlyMap<string, Plugin>;
   readonly observer: MutationObserver;
   readonly editors: Map<Node, Text>;
+  readonly update: () => void;
   pending: readonly SavedReview[];
   sent: readonly SavedReview[];
   report: ResolutionReport;
@@ -69,13 +75,32 @@ export function pageContext({ page, revision }: OwnerBootstrap): Context {
   };
 }
 
-export function changeType(
+function changeType(
   plugin: Plugin | undefined,
   name: string,
 ): ChangeType | undefined {
-  if (Object.hasOwn(builtInChanges, name)) return builtInChanges[name];
+  const builtIn: Readonly<Record<string, ChangeType>> = pluginApi.changes;
+  if (Object.hasOwn(builtIn, name)) return builtIn[name];
   const types = plugin?.changes;
   if (types && Object.hasOwn(types, name)) return types[name];
+}
+
+export function validateChange(
+  plugin: Plugin | undefined,
+  change: ChangeInput,
+  { element, content }: LocatedTarget,
+) {
+  const type = changeType(plugin, change.type);
+  const { value, oldValue } = change;
+  const values = { api: pluginApi, value, oldValue };
+  if (!type?.validate(value, values)) return;
+  const context: ChangeContext = {
+    ...values,
+    element,
+    textNode: content?.text?.node,
+    textNodeIndex: content?.text?.index,
+  };
+  return { type, values, context };
 }
 
 function pointInRect(
@@ -131,9 +156,19 @@ function visiblePoint(
     return point;
 }
 
-function sourceMutation({ target }: MutationRecord) {
-  const element = target instanceof Element ? target : target.parentElement;
-  return !element?.closest('[data-humagent-ui]');
+function ownNode(node: Node) {
+  const element = node instanceof Element ? node : node.parentElement;
+  return !!element?.closest('[data-humagent-ui]');
+}
+
+function sourceMutation(record: MutationRecord) {
+  if (ownNode(record.target)) return false;
+  return (
+    record.type !== 'childList' ||
+    [...record.addedNodes, ...record.removedNodes].some(
+      (node) => !ownNode(node),
+    )
+  );
 }
 
 function noteMutations(state: PageState, records: readonly MutationRecord[]) {
@@ -174,19 +209,14 @@ function collectChanges(
 ) {
   const plugin = state.plugins.get(review.tool);
   return review.changes.flatMap((change): PreviewChange[] => {
-    const type = changeType(plugin, change.type);
     const match = targets[change.target];
-    const target = review.targets[change.target];
-    if (!type || !match || !target || !type.validate(change.value)) return [];
-    const context: ChangeContext = {
-      element: match.element,
-      target,
-      textNode: match.content?.text?.node,
-      textNodeIndex: match.content?.text?.index,
-      value: change.value,
-      oldValue: change.oldValue,
-    };
-    return [{ type, context, order: change.order }];
+    if (!match) return [];
+    const validated = validateChange(plugin, change, match);
+    if (!validated) return [];
+    const prepared = validated.type.prepare(validated.context);
+    return prepared
+      ? [{ prepared, element: match.element, order: change.order }]
+      : [];
   });
 }
 
@@ -266,7 +296,7 @@ function drawSource(state: PageState) {
   showHighlights(reviews, located);
 }
 
-function withSource<T>(state: PageState, read: () => T) {
+function withSource<T>(state: PageState, read: () => T, notify = false) {
   noteMutations(state, state.observer.takeRecords());
   undoPreviews(state.undos);
   try {
@@ -276,6 +306,7 @@ function withSource<T>(state: PageState, read: () => T) {
     // Preview writes are synchronous and belong to this pass.
     state.observer.takeRecords();
     state.dirty = false;
+    if (notify) state.update();
   }
 }
 
@@ -303,18 +334,20 @@ function refresh(
     sameReviews(state.pending, pending) &&
     sameReviews(state.sent, sent)
   )
-    return;
+    return false;
   state.pending = pending;
   state.sent = sent;
   withSource(state, () => {});
+  return true;
 }
 
 function inspectPage(
   state: PageState,
   pending: readonly SavedReview[],
   sent: readonly SavedReview[],
+  measure: boolean,
 ) {
-  refresh(state, pending, sent);
+  if (!refresh(state, pending, sent) && !measure) return;
   const points = new Map<string, MarkerPosition>();
   for (const review of [...pending, ...sent]) {
     const located = state.located.get(review.id);
@@ -365,24 +398,29 @@ function savedSelection(
   };
 }
 
-function matchesSelection(
+function resolveSelection(
   state: PageState,
   selection: Selection,
   revision: string,
 ) {
-  return withSource(state, () => {
-    const match = locate(
-      state,
-      selection.target,
-      revision === state.bootstrap.revision,
-      (element) => readText(state.editors, element),
-    );
-    return (
-      match?.element === selection.element &&
-      !!match.content &&
-      (!selection.textNode || match.content.text?.node === selection.textNode)
-    );
-  });
+  return withSource(
+    state,
+    () => {
+      const match = locate(
+        state,
+        selection.target,
+        revision === state.bootstrap.revision,
+        (element) => readText(state.editors, element),
+      );
+      if (
+        match?.element === selection.element &&
+        !!match.content &&
+        (!selection.textNode || match.content.text?.node === selection.textNode)
+      )
+        return match;
+    },
+    true,
+  );
 }
 
 function mountInline(state: PageState, node: Text, editor: HTMLElement) {
@@ -394,12 +432,14 @@ function mountInline(state: PageState, node: Text, editor: HTMLElement) {
   state.editors.set(editor, node);
   node.replaceWith(editor);
   state.observer.takeRecords();
+  state.update();
   return () => {
     noteMutations(state, state.observer.takeRecords());
     if (editor.parentNode === parent) editor.replaceWith(node);
     state.editors.delete(editor);
     state.observer.takeRecords();
     state.dirty = true;
+    state.update();
   };
 }
 
@@ -416,7 +456,7 @@ function listenForTools(
         const plugin = pluginFor(event);
         if (!plugin || !isTarget(event.target)) return;
         const selection = pickTarget(event, plugin, state.editors, (read) =>
-          withSource(state, read),
+          withSource(state, read, true),
         );
         if (selection === 'unavailable') refuse();
         else if (selection) open(plugin, selection);
@@ -446,6 +486,7 @@ export function createPage(
     bootstrap,
     plugins,
     observer,
+    update: schedule,
     editors: new Map(),
     pending: [],
     sent: [],
@@ -474,16 +515,25 @@ export function createPage(
   window.addEventListener('resize', schedule);
   if (document.body) new ResizeObserver(schedule).observe(document.body);
   return {
-    inspect: (pending: readonly SavedReview[], sent: readonly SavedReview[]) =>
-      inspectPage(state, pending, sent),
+    inspect: (
+      pending: readonly SavedReview[],
+      sent: readonly SavedReview[],
+      measure: boolean,
+    ) => inspectPage(state, pending, sent, measure),
     lookup(drafts: readonly SavedReview[], sent: readonly SavedReview[]) {
-      schedule();
-      refresh(state, drafts, sent);
+      if (refresh(state, drafts, sent)) schedule();
       return state.report;
     },
-    matchesSelection: (selection: Selection, revision: string) =>
-      matchesSelection(state, selection, revision),
-    selection: (draft: SavedReview) => savedSelection(state, draft),
+    resolveSelection: (selection: Selection, revision: string) =>
+      resolveSelection(state, selection, revision),
+    selection(
+      draft: SavedReview,
+      pending: readonly SavedReview[],
+      sent: readonly SavedReview[],
+    ) {
+      if (refresh(state, pending, sent)) schedule();
+      return savedSelection(state, draft);
+    },
     inline: (node: Text, editor: HTMLElement) =>
       mountInline(state, node, editor),
     listen: (

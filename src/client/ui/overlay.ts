@@ -1,4 +1,4 @@
-import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
+import type { Draft, DraftInput, Plugin, ViewContext } from '@/plugin-api';
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
@@ -7,6 +7,7 @@ import type { MarkerPosition } from '@/shared/marker';
 import { effect, signal, type Signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
 import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
+import { changeInput, pluginApi } from '../page/changes';
 import type { Page } from '../page/page';
 import type { Selection } from '../page/targets';
 import {
@@ -30,11 +31,17 @@ interface Editor {
   readonly selection: Selection;
   readonly draft?: SavedReview;
   cleanup?: () => void;
+  inline?: HTMLElement;
   submitting?: boolean;
-  updateWriteAvailability?: (writable: boolean) => void;
+  save?: { readonly input: DraftInput | undefined; readonly label: string };
 }
 
 type OpenPanel = Editor | { readonly review: SavedReview };
+interface PageInspection {
+  readonly points: ReadonlyMap<string, MarkerPosition>;
+  readonly pending: readonly SavedReview[];
+}
+const NO_DRAFTS: ReadonlySet<string> = new Set();
 
 interface Actions extends ComposerActions {
   readonly save: (
@@ -53,7 +60,11 @@ interface Overlay {
   readonly active: Signal<Plugin | undefined>;
   readonly open: Signal<OpenPanel | undefined>;
   readonly dock: HTMLElement;
-  readonly tools: ReadonlyMap<Plugin, HTMLButtonElement>;
+  readonly plugins: ReadonlyMap<string, Plugin>;
+  readonly tools: ReadonlyMap<string, HTMLButtonElement>;
+  readonly inspection: Signal<PageInspection | undefined>;
+  readonly missing: Signal<ReadonlySet<string>>;
+  readonly updateTooltip: (control: HTMLElement) => void;
   readonly fallback: HTMLButtonElement | undefined;
   readonly hint: HTMLElement;
   readonly composer: ReturnType<typeof createComposer>;
@@ -64,10 +75,12 @@ interface Overlay {
   readonly error: HTMLParagraphElement;
   readonly close: HTMLButtonElement;
   readonly save: HTMLButtonElement;
+  readonly saveLabel: Text;
+  readonly saveAnchor: HTMLElement;
   readonly edit: HTMLButtonElement;
   readonly markers: HTMLElement;
   readonly markerNodes: Map<string, HTMLButtonElement>;
-  readonly onUpdate: () => void;
+  rendered?: OpenPanel;
 }
 
 function placePanel(
@@ -100,7 +113,7 @@ function closePanel(view: Overlay) {
   custom.replaceChildren();
   const id = 'review' in current ? current.review.id : current.draft?.id;
   const marker = id && markerNodes.get(id);
-  const tool = 'plugin' in current ? tools.get(current.plugin) : fallback;
+  const tool = 'plugin' in current ? tools.get(current.plugin.id) : fallback;
   if (tool) tool.disabled = !!writeBlock(session);
   if (marker) marker.focus({ preventScroll: true });
   else tool?.focus({ preventScroll: true });
@@ -118,6 +131,10 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
       ? ''
       : (input.comment ?? view.field.value).trim();
   current.submitting = true;
+  updateEditorSave(view, current);
+  const editable = current.inline?.getAttribute('contenteditable');
+  if (editable != null)
+    current.inline?.setAttribute('contenteditable', 'false');
   let saved: boolean;
   try {
     saved = await view.actions.save(
@@ -136,33 +153,35 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
     return false;
   } finally {
     current.submitting = false;
+    updateEditorSave(view, current, writeBlock(view.session));
+    if (editable != null)
+      current.inline?.setAttribute('contenteditable', editable);
   }
   if (saved) closePanel(view);
   return saved;
 }
 
-function saveComment(view: Overlay) {
+function saveEditor(view: Overlay) {
   const current = view.open();
-  if (
-    current &&
-    'plugin' in current &&
-    !view.save.hidden &&
-    view.field.value.trim()
-  )
-    void submit(view, current);
+  if (!current || !('plugin' in current) || view.save.hidden) return;
+  if (current.plugin.view) {
+    if (current.save?.input) void submit(view, current, current.save.input);
+  } else if (view.field.value.trim()) void submit(view, current);
 }
 
 function commentKey(view: Overlay, event: Event) {
+  const current = view.open();
   if (
     !(event instanceof KeyboardEvent) ||
     event.isComposing ||
     event.key !== 'Enter' ||
     event.shiftKey ||
-    view.save.hidden
+    view.save.hidden ||
+    (current && 'plugin' in current && current.plugin.view)
   )
     return;
   event.preventDefault();
-  saveComment(view);
+  saveEditor(view);
 }
 
 function escape(view: Overlay, event: Event) {
@@ -180,15 +199,13 @@ function openReview(view: Overlay, id: string) {
   if (!review) return;
   view.active.set(undefined);
   view.open.set({ review });
-  view.onUpdate();
-  view.close.focus({ preventScroll: true });
 }
 
 function updateMarkers(
   view: Overlay,
   reviews: readonly SavedReview[],
   pendingCount: number,
-  points: ReturnType<Page['inspect']>['points'],
+  points: PageInspection['points'],
 ) {
   const { markerNodes, markers, on } = view;
   for (const [id, marker] of markerNodes) {
@@ -209,7 +226,7 @@ function updateMarkers(
     }
     const sent = index >= pendingCount;
     marker.dataset.sent = String(sent);
-    marker.ariaLabel =
+    const label =
       (sent ? 'Sent review ' : 'Draft ') +
       (index + 1) +
       ': ' +
@@ -217,128 +234,183 @@ function updateMarkers(
     setText(marker, String(index + 1));
     marker.style.left = Math.round(point.x) + 'px';
     marker.style.top = Math.round(point.y) + 'px';
+    if (marker.ariaLabel !== label) {
+      marker.ariaLabel = label;
+      view.updateTooltip(marker);
+    }
   });
 }
 
-function pluginOf(view: Overlay, review: SavedReview) {
-  return [...view.tools.keys()].find(({ id }) => id === review.tool);
-}
-
 function editSelection(view: Overlay, review: SavedReview) {
-  const pending = view.session
-    .snapshot()
-    ?.session.pending.find(({ id }) => review.id === id);
-  const plugin = pluginOf(view, review);
-  if (!pending || !plugin) return;
-  const selection = view.page.selection(pending);
-  if (selection) return { plugin, selection, draft: pending };
+  const session = view.session.snapshot()?.session;
+  const draft = session?.pending.find(({ id }) => review.id === id);
+  const plugin = view.plugins.get(review.tool);
+  if (!session || !draft || !plugin) return;
+  const selection = view.page.selection(draft, session.pending, session.sent);
+  if (selection) return { plugin, selection, draft };
 }
 
-function updatePanel(
-  view: Overlay,
-  current: OpenPanel,
-  points: ReturnType<Page['inspect']>['points'],
-  writable: boolean,
-) {
-  const { detail, dock, close, field, error, panel, save, session, edit } =
-    view;
-  const review = 'review' in current ? current.review : undefined;
-  const plugin =
-    'plugin' in current ? current.plugin : review && pluginOf(view, review);
-  panel.toggleAttribute(
-    'data-inline',
-    'plugin' in current && !!current.cleanup,
-  );
-  panel.ariaLabel = plugin?.label ?? review?.summary.title ?? 'Review';
-  field.ariaLabel = plugin?.view
-    ? 'Review comment'
-    : (plugin?.label ?? 'Review comment');
-  field.hidden = !!review || plugin?.comment === false;
-  save.hidden = !!review || !!plugin?.view || field.hidden;
-  edit.hidden = !review || !editSelection(view, review);
-  edit.disabled = !writable;
-  detail.hidden = !review;
-  close.disabled = !review && session.busy();
-  setText(close, review ? 'Close' : 'Cancel');
-  const message = review ? '' : session.error();
-  setText(error, message);
-  error.hidden = !message;
-  field.readOnly = !writable;
-  save.disabled = !writable || !field.value.trim();
-  if ('plugin' in current) current.updateWriteAvailability?.(writable);
-
-  if (review) setText(detail, summaryText(review.summary));
-  const point =
-    'review' in current
-      ? points.get(current.review.id)
-      : current.selection.anchor;
-  if (point) placePanel(panel, point, dock.getBoundingClientRect());
-  else closePanel(view);
+function placeOpenPanel(view: Overlay, point: MarkerPosition) {
+  placePanel(view.panel, point, view.dock.getBoundingClientRect());
 }
 
-function draw(view: Overlay) {
-  const { session, active, open, page, tools, hint, panel, composer } = view;
-  const owner = session.snapshot()?.session;
+function updateEditorSave(view: Overlay, current: Editor, blocked?: string) {
+  const { field, save } = view;
+  const custom = !!current.plugin.view;
+  save.hidden = custom ? !current.save : field.hidden;
+  save.disabled =
+    !!blocked ||
+    !!current.submitting ||
+    (custom ? !current.save?.input : !field.value.trim());
+  const label = current.save?.label ?? 'Save';
+  if (save.ariaLabel !== label) {
+    save.ariaLabel = label;
+    view.saveLabel.data = label;
+  }
+}
+
+function updatePanel(view: Overlay) {
+  const { detail, close, field, error, panel, save, session, edit } = view;
+  const current = view.open();
+  const opening = current !== view.rendered;
+  view.rendered = current;
+  panel.hidden = !current;
+  if (!current) return;
+
+  let point: MarkerPosition | undefined;
+  let focus: HTMLElement | undefined;
+  if ('review' in current) {
+    const inspection = view.inspection();
+    const review = current.review;
+    const plugin = view.plugins.get(review.tool);
+    point = inspection?.points.get(review.id);
+    panel.removeAttribute('data-inline');
+    panel.ariaLabel = plugin?.label ?? review.summary.title;
+    field.hidden = true;
+    save.hidden = true;
+    edit.hidden =
+      !plugin ||
+      !point ||
+      !inspection?.pending.some(({ id }) => id === review.id);
+    detail.hidden = false;
+    setText(detail, summaryText(review.summary));
+    close.disabled = false;
+    setText(close, 'Close');
+    error.hidden = true;
+    focus = close;
+  } else {
+    const { plugin, selection } = current;
+    const blocked = writeBlock(session);
+    point = selection.anchor;
+    panel.toggleAttribute('data-inline', !!current.cleanup);
+    if (opening) {
+      if (current.cleanup)
+        view.saveAnchor.parentElement?.prepend(view.saveAnchor);
+      else view.saveAnchor.parentElement?.append(view.saveAnchor);
+    }
+    panel.ariaLabel = plugin.label;
+    field.ariaLabel = plugin.view ? 'Review comment' : plugin.label;
+    field.hidden = plugin.comment === false;
+    field.readOnly = !!blocked;
+    updateEditorSave(view, current, blocked);
+    edit.hidden = true;
+    detail.hidden = true;
+    close.disabled = session.busy();
+    setText(close, 'Cancel');
+    const message = blocked ?? session.error();
+    setText(error, message);
+    error.hidden = !message;
+    if (opening) {
+      if (!field.hidden) {
+        autosize(field);
+        focus = field;
+      } else if (!current.cleanup)
+        focus =
+          view.custom.querySelector<HTMLElement>('input,textarea,button') ??
+          undefined;
+    }
+  }
+
+  if (!point) return closePanel(view);
+  placeOpenPanel(view, point);
+  if (opening) focus?.focus({ preventScroll: true });
+}
+
+function updatePage(view: Overlay, measure: boolean) {
+  const owner = view.session.snapshot()?.session;
   const pending = owner?.pending ?? [];
   const sent = owner?.sent ?? [];
-  const reviews = [...pending, ...sent];
-  const { points, missing } = page.inspect(pending, sent);
-  updateMarkers(view, reviews, pending.length, points);
+  const inspection = view.page.inspect(pending, sent, measure);
+  if (!inspection) return;
+  updateMarkers(view, [...pending, ...sent], pending.length, inspection.points);
+  // The composer can resize the dock before the panel measures it.
+  view.missing.set(inspection.missing);
+  view.inspection.set({ points: inspection.points, pending });
+}
+
+function updateControls(view: Overlay) {
+  const { session, active, open, tools, hint, composer } = view;
   const current = open();
-  updateComposer(composer, missing, !!current && 'plugin' in current);
+  updateComposer(composer, view.missing(), !!current && 'plugin' in current);
   const writable = !writeBlock(session);
-  for (const [plugin, control] of tools) {
+  view.edit.disabled = !writable;
+  for (const [id, control] of tools) {
     control.disabled = !writable || !!current;
-    control.ariaPressed = String(active() === plugin && writable && !current);
+    control.ariaPressed = String(active()?.id === id && writable && !current);
   }
   hint.hidden = !active() || !writable || !!current;
-  panel.hidden = !current;
-  if (current) updatePanel(view, current, points, writable);
+}
+
+function draftForView(draft: SavedReview | undefined): Draft | undefined {
+  if (!draft) return;
+  return {
+    id: draft.id,
+    changes: draft.changes.map(changeInput),
+    data: draft.data,
+    comment: draft.summary.comment,
+  };
 }
 
 function openEditor(view: Overlay, current: Editor) {
-  const { active, field, open, custom, page, on } = view;
+  const { active, field, open, custom, page } = view;
   const { plugin, selection, draft } = current;
   active.set(undefined);
   field.value = draft?.summary.comment ?? '';
   open.set(current);
-  const context: ViewContext = {
+  const contents = plugin.view?.({
+    api: pluginApi,
     elements: () => [selection.element],
-    draft,
-    form: { comment: () => field.value },
+    draft: draftForView(draft),
     textNode: selection.textNode,
-    onWriteAvailability(update) {
-      current.updateWriteAvailability = update;
-    },
     inline(editor) {
       if (!selection.textNode || current.cleanup) return;
+      current.inline = editor;
       current.cleanup = page.inline(selection.textNode, editor);
     },
-    on,
+    setSave(input, label = 'Save') {
+      current.save = { input, label };
+      if (view.rendered === current)
+        updateEditorSave(view, current, writeBlock(view.session));
+    },
     submit: (input) => submit(view, current, input),
     cancel: () => closePanel(view),
-  };
-  const contents = plugin.view?.(context);
-  if (contents) {
-    const fragment = document.createDocumentFragment();
-    fragment.append(...(contents instanceof Node ? [contents] : contents));
-    for (const control of fragment.querySelectorAll<HTMLButtonElement>(
-      'button:not(.marker)',
-    ))
-      tooltipAnchor(control);
-    custom.append(fragment);
-  }
-  view.onUpdate();
-  if (field.hidden) {
-    if (!current.cleanup)
-      custom
-        .querySelector<HTMLElement>('input,textarea,button')
-        ?.focus({ preventScroll: true });
-  } else {
-    autosize(field);
-    view.onUpdate();
-    field.focus({ preventScroll: true });
-  }
+  } satisfies ViewContext);
+  if (!contents) return;
+  const fragment = document.createDocumentFragment();
+  fragment.append(...(contents instanceof Node ? [contents] : contents));
+  for (const control of fragment.querySelectorAll<HTMLButtonElement>(
+    'button:not(.marker)',
+  ))
+    tooltipAnchor(control);
+  custom.append(fragment);
+}
+
+function updateComment(view: Overlay) {
+  const current = view.open();
+  if (!current || !('plugin' in current)) return;
+  autosize(view.field);
+  updateEditorSave(view, current, writeBlock(view.session));
+  placeOpenPanel(view, current.selection.anchor);
 }
 
 function editReview(view: Overlay) {
@@ -370,7 +442,7 @@ export function createOverlay(
     ariaLabel: 'Humagent tools',
   });
   const tools = new Map(
-    [...plugins.values()].map((plugin) => [plugin, toolButton(plugin)]),
+    [...plugins.values()].map((plugin) => [plugin.id, toolButton(plugin)]),
   );
   const hint = createElement('span', {
     role: 'status',
@@ -403,19 +475,18 @@ export function createOverlay(
     hidden: true,
   });
   const close = button('Cancel');
-  const save = button('Save', 'check', 'primary');
+  const save = button('', 'check', 'primary');
+  const saveLabel = document.createTextNode('Save');
+  save.append(saveLabel);
   const edit = button('Edit');
   const panelActions = createElement('div', { className: 'actions' });
-  panelActions.append(
-    tooltipAnchor(close),
-    tooltipAnchor(edit),
-    tooltipAnchor(save),
-  );
+  const saveAnchor = tooltipAnchor(save);
+  panelActions.append(tooltipAnchor(close), tooltipAnchor(edit), saveAnchor);
   panel.append(field, detail, custom, error, panelActions);
 
   const markers = createElement('div', { className: 'markers' });
   shadow.append(markers, dock, panel);
-  installTooltips(shadow);
+  const updateTooltip = installTooltips(shadow);
 
   const view: Overlay = {
     session,
@@ -425,7 +496,11 @@ export function createOverlay(
     active: signal(undefined),
     open: signal(undefined),
     dock,
+    plugins,
     tools,
+    inspection: signal(undefined),
+    missing: signal(NO_DRAFTS),
+    updateTooltip,
     fallback: tools.values().next().value,
     hint,
     composer,
@@ -436,26 +511,32 @@ export function createOverlay(
     error,
     close,
     save,
+    saveLabel,
+    saveAnchor,
     edit,
     markers,
     markerNodes: new Map(),
-    onUpdate: () => draw(view),
   };
-  for (const [plugin, control] of tools)
-    on('click', control, () =>
+  for (const plugin of plugins.values())
+    on('click', tools.get(plugin.id)!, () =>
       view.active.set(view.active() === plugin ? undefined : plugin),
     );
   on('click', close, () => closePanel(view));
   on('click', edit, () => editReview(view));
-  on('click', save, () => saveComment(view));
-  on('input', field, () => {
-    autosize(field);
-    view.onUpdate();
-  });
+  on('click', save, () => saveEditor(view));
+  on('input', field, () => updateComment(view));
   on('keydown', field, (event) => commentKey(view, event));
   on('keydown', shadow, (event) => escape(view, event));
+  effect(() => updatePage(view, false));
+  effect(() => updateControls(view));
+  effect(() => updatePanel(view));
+  window.addEventListener('resize', () => {
+    const current = view.open();
+    if (current && 'plugin' in current && !view.panel.hidden)
+      placeOpenPanel(view, current.selection.anchor);
+  });
   return {
-    render: effect(view.onUpdate),
+    renderPage: () => updatePage(view, true),
     pluginFor(event: MouseEvent) {
       if (writeBlock(session) || view.open()) return;
       const active = view.active();

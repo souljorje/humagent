@@ -74,6 +74,20 @@ export function resolveAnchor(
   }
 }
 
+export function resolveIndexedAnchor(node: Text, anchor: Anchor) {
+  const { quote } = anchor;
+  if (!quote) return;
+  const start =
+    anchorOffsets(node.data, anchor)?.start ?? node.data.indexOf(quote);
+  if (start < 0) return;
+  return {
+    start: endpoint(node, start),
+    end: endpoint(node, start + quote.length),
+    quote,
+    anchor,
+  };
+}
+
 interface Endpoint<T extends Node> {
   readonly node: T;
   readonly offset: number;

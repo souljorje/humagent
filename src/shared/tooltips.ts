@@ -89,8 +89,16 @@ function listen(tooltip: Tooltip) {
   );
   root.addEventListener('focusin', (event) => show(tooltip, controlOf(event)));
   root.addEventListener('focusout', () => hide(tooltip));
-  for (const type of ['pointerdown', 'click', 'keydown', 'scroll'])
-    root.addEventListener(type, () => hide(tooltip), true);
+  for (const type of ['pointerdown', 'click', 'keydown'])
+    root.addEventListener(
+      type,
+      (event) => {
+        if (tooltip.active && event.composedPath().includes(tooltip.active))
+          hide(tooltip);
+      },
+      true,
+    );
+  root.addEventListener('scroll', () => hide(tooltip), true);
   addEventListener('resize', () => position(tooltip));
 }
 
@@ -108,4 +116,8 @@ export function installTooltips(root: ShadowRoot) {
   };
   root.append(tooltip.element);
   listen(tooltip);
+  return (control: HTMLElement) => {
+    if (tooltip.active === control && !tooltip.element.hidden)
+      describe(tooltip, control);
+  };
 }

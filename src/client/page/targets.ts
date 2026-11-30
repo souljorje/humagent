@@ -8,6 +8,7 @@ import {
   anchorFromRange,
   captureAnchor,
   resolveAnchor,
+  resolveIndexedAnchor,
   restoreSelection,
   snapshotRange,
   textRuns,
@@ -140,6 +141,21 @@ export function resolveTargetText(
   const legacy = typeof index === 'number' && anchor?.start === undefined;
 
   if (anchor?.quote) {
+    if (legacy) {
+      const node = direct[index];
+      if (node instanceof Text) {
+        const range = resolveIndexedAnchor(node, anchor);
+        if (range)
+          return node.data === anchor.quote
+            ? { text: { node, index }, range }
+            : { range };
+      }
+      // A shifted legacy index can still show a uniquely located excerpt.
+      const unique = resolveAnchor(textRuns(element, editors), {
+        quote: anchor.quote,
+      });
+      return unique && { range: unique };
+    }
     const range = resolveAnchor(textRuns(element, editors), anchor);
     if (!range) return;
     const { node, offset } = range.start;
@@ -149,8 +165,7 @@ export function resolveTargetText(
       range.end.offset === node.length
     ) {
       const resolvedIndex = direct.indexOf(node);
-      // A legacy text preview still requires the saved child index.
-      if (resolvedIndex >= 0 && (!legacy || resolvedIndex === index))
+      if (resolvedIndex >= 0)
         return { text: { node, index: resolvedIndex }, range };
     }
     return { range };
@@ -185,8 +200,10 @@ function capture(
   textNode?: Text,
   range?: Range,
 ): Selection | undefined {
-  const runs = textRuns(element, editors);
-  const raw = runs.map((node) => node.data).join('');
+  const runs = textNode || editors.size ? textRuns(element, editors) : [];
+  const raw = runs.length
+    ? runs.map((node) => node.data).join('')
+    : (element.textContent ?? '');
   const text = normalizeText(raw);
   const id = element.id || element.getAttribute('data-humagent-id');
   const path = selector(element);
@@ -247,6 +264,11 @@ function caretText(event: MouseEvent, element: Element) {
     return node;
 }
 
+function onlyEditableChild(element: Element) {
+  const direct = Array.from(element.childNodes).filter(editableText);
+  if (direct.length === 1) return direct[0];
+}
+
 function selectsTarget(range: Range, element: Element) {
   if (range.collapsed || !range.intersectsNode(element)) return false;
   const overlap = document.createRange();
@@ -273,19 +295,16 @@ export function pickTarget(
 ) {
   if (event.button !== 0 || !isTarget(event.target)) return;
   const element = event.target;
-  const selection = document.getSelection();
-  const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
-  const direct = [...element.childNodes].filter(editableText);
   const node =
-    plugin.trigger === 'dblclick'
-      ? (caretText(event, element) ??
-        (direct.length === 1 ? direct[0] : undefined))
+    plugin.target === 'text'
+      ? (caretText(event, element) ?? onlyEditableChild(element))
       : undefined;
-  if (plugin.onPick?.({ element, textNode: node }) === false) return;
+  if (plugin.target === 'text' && !node) return;
+  const selection = document.getSelection();
+  const range =
+    !node && selection?.rangeCount ? selection.getRangeAt(0) : undefined;
   const bounds =
-    !node && range && selectsTarget(range, element)
-      ? snapshotRange(range)
-      : undefined;
+    range && selectsTarget(range, element) ? snapshotRange(range) : undefined;
   const target = withSource(() => {
     if (node)
       return editableText(node)
