@@ -91,6 +91,7 @@ export default defineConfig(({ command }) => ({
             cli: '/cli/index.ts',
             server: '/server/server.ts',
             feedback: '/shared/feedback.ts',
+            protocol: '/protocol/index.ts',
           },
           plugins: [dts({ generator: 'tsrs' })],
           // The public entries export only what their source exports.

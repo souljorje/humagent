@@ -18,7 +18,7 @@ interface LegacyReview {
   readonly kind: string;
   readonly comment?: string;
   readonly data?: Json;
-  readonly target?: Target;
+  readonly target?: ObjectValue;
 }
 
 interface LegacyDraft {
@@ -141,6 +141,11 @@ function legacyPage(revision: string, legacy: LegacySession): string {
   return source.value;
 }
 
+function normalizeTarget(target: ObjectValue): Target {
+  const { point, ...locator } = target;
+  return isMarkerPosition(point) ? { ...locator, point } : locator;
+}
+
 /** Convert old review data with the meaning saved on disk. */
 function reviewInput(
   review: LegacyReview,
@@ -162,7 +167,7 @@ function reviewInput(
       : undefined;
   const data = kind === 'edit' ? editData : legacyData;
   const title = edit ? 'Text edit' : kind === 'comment' ? 'Comment' : kind;
-  const targets = target ? [{ ...target }] : [];
+  const targets = target ? [normalizeTarget(target)] : [];
   return {
     tool: kind === 'edit' ? 'text-edit' : kind,
     targets,
