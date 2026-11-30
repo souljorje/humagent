@@ -103,3 +103,5 @@ Use the same data directory across commands. Each session file under `sessions/`
 ## Stored sessions
 
 Sessions from other versions are reported as unreadable. Humagent leaves their files unchanged. Use a new data directory with `--home` or `HUMAGENT_HOME`.
+
+Run `humagent SOURCE` to open a page and wait in one command. Use `--done RECEIPT` to complete the receipt and wait again.
