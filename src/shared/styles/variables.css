@@ -95,6 +95,7 @@
   --ha-padding-content: var(--ha-spacing-2-5) var(--ha-spacing-3);
   --ha-button-height: calc(var(--ha-unit) * 10);
   --ha-control-compact-size: calc(var(--ha-unit) * 8);
+  --ha-tooltip-width: calc(var(--ha-unit) * 70);
   --ha-control-disabled-opacity: var(--ha-opacity-42);
   --ha-panel-padding: var(--ha-spacing-2);
   --ha-radius-compact: calc(var(--ha-unit) * 2);

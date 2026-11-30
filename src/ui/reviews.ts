@@ -1,29 +1,14 @@
 /** Prepare page requests for storage after checking their plugin contracts. */
-import type { Requests } from '../shared/bridge.js';
-import type { NewReview, Review, SavedReview } from '../shared/feedback.js';
-import type { Plugin } from '../shared/plugin.js';
-import { ensure, envelope, type Envelope } from '../shared/validate.js';
+import type { Requests } from '@/shared/bridge';
+import type { SavedReview } from '@/shared/feedback';
+import type { Plugin } from '@/shared/plugin';
+import { ensure, envelope, reviewComment } from '@/shared/validate';
 
 /** The plugin of an untrusted review. A review without a registered kind is refused. */
 function pluginOf(plugins: ReadonlyMap<string, Plugin>, kind: string) {
   const plugin = plugins.get(kind);
   ensure(plugin, 'Unsupported review kind');
   return plugin;
-}
-/** Apply a plugin's rules to an untrusted review. Return the review to save. */
-function checkReview(
-  plugin: Plugin,
-  review: Envelope,
-  previous?: Review,
-): NewReview {
-  const { kind, contract } = plugin;
-  const data = contract.validateReview(review, previous);
-  return {
-    kind,
-    ...(review.comment ? { comment: review.comment } : {}),
-    ...(data !== undefined ? { data } : {}),
-    ...(review.target ? { target: review.target } : {}),
-  };
 }
 /** A keyed save replaces the pending review of the same kind and key. */
 export function prepareSave(
@@ -39,17 +24,16 @@ export function prepareSave(
       : pending.find(
           (saved) => saved.review.kind === plugin.kind && saved.key === key,
         );
-  const checked = checkReview(plugin, input, previous?.review);
+  const data = plugin.contract.validateReview(input, previous?.review);
   ensure(
     local === undefined || plugin.contract.validateLocal,
     `A ${plugin.kind} review cannot include local data`,
   );
-  const privateData = plugin.contract.validateLocal?.(local);
   return {
-    review: checked,
-    ...(key !== undefined ? { key } : {}),
-    ...(marker !== undefined ? { marker } : {}),
-    ...(privateData !== undefined ? { local: privateData } : {}),
+    review: { ...input, data },
+    key,
+    marker,
+    local: plugin.contract.validateLocal?.(local),
   };
 }
 
@@ -63,18 +47,16 @@ export function prepareEdit(
   if (!saved) throw new Error('Review not found');
   const previous = saved.review;
   const { kind, target } = previous;
-  const checked = checkReview(
-    pluginOf(plugins, kind),
-    envelope({
-      kind,
-      target,
-      comment,
-      data: data === undefined ? previous.data : data,
-    }),
-    previous,
-  );
+  const plugin = pluginOf(plugins, kind);
+  const input = {
+    kind,
+    target,
+    comment: comment === undefined ? undefined : reviewComment(comment),
+    data: data === undefined ? previous.data : data,
+  };
+  const checked = plugin.contract.validateReview(input, previous);
   return {
-    comment: checked.comment ?? '',
-    ...(data !== undefined ? { data: checked.data } : {}),
+    comment: input.comment ?? '',
+    data: data === undefined ? undefined : checked,
   };
 }
