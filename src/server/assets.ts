@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 /** The built browser code of the workspace and the page SDK. */
 import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { ensure } from '@/shared/validate';
 
 /** Headers that stop caching and MIME sniffing of a response. */

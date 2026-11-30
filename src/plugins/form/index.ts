@@ -1,7 +1,8 @@
 /** Forms: named values from a marked form or from `window.humagent.submit()`. */
 import { createElement } from '@/shared/dom';
 import type { Plugin, ReviewSummary } from '@/shared/plugin';
-import { contract, formOf, type FormLocal } from './data';
+
+import { contract, type FormLocal, formOf } from './data';
 import { page } from './page';
 import './index.css';
 

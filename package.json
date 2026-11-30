@@ -2,24 +2,27 @@
   "name": "humagent",
   "version": "0.3.1",
   "description": "Comment on, rewrite, and answer local pages and apps, then send your AI agent structured feedback.",
-  "type": "module",
+  "keywords": [
+    "agent",
+    "ai",
+    "annotations",
+    "cli",
+    "generative-ui",
+    "human-in-the-loop",
+    "prototypes"
+  ],
+  "homepage": "https://github.com/souljorje/humagent#readme",
+  "bugs": {
+    "url": "https://github.com/souljorje/humagent/issues"
+  },
   "license": "MIT",
-  "packageManager": "bun@1.4.5",
-  "engines": {
-    "node": ">=24"
+  "author": "Georgii Bukharov",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/souljorje/humagent.git"
   },
   "bin": {
     "humagent": "dist/node/cli.js"
-  },
-  "exports": {
-    ".": {
-      "types": "./dist/node/server.d.ts",
-      "import": "./dist/node/server.js"
-    },
-    "./feedback": {
-      "types": "./dist/node/feedback.d.ts",
-      "import": "./dist/node/feedback.js"
-    }
   },
   "files": [
     "dist",
@@ -31,9 +34,19 @@
     "SECURITY.md",
     "LICENSE"
   ],
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/souljorje/humagent.git"
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/node/server.d.ts",
+      "import": "./dist/node/server.js"
+    },
+    "./feedback": {
+      "types": "./dist/node/feedback.d.ts",
+      "import": "./dist/node/feedback.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "changeset": "changeset",
@@ -54,6 +67,10 @@
     "release": "changeset publish",
     "prepublishOnly": "playwright install --with-deps --only-shell chromium && bun run test --force"
   },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.22"
+  },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
     "@playwright/test": "1.65.1",
@@ -66,25 +83,8 @@
     "turbo": "2.11.12",
     "vite": "8.4.0"
   },
-  "homepage": "https://github.com/souljorje/humagent#readme",
-  "bugs": {
-    "url": "https://github.com/souljorje/humagent/issues"
+  "engines": {
+    "node": ">=24"
   },
-  "author": "Georgii Bukharov",
-  "keywords": [
-    "ai",
-    "agent",
-    "cli",
-    "generative-ui",
-    "annotations",
-    "prototypes",
-    "human-in-the-loop"
-  ],
-  "publishConfig": {
-    "access": "public"
-  },
-  "dependencies": {
-    "@hono/node-server": "2.1.11",
-    "hono": "4.13.22"
-  }
+  "packageManager": "bun@1.4.5"
 }

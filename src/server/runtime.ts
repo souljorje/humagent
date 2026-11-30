@@ -1,14 +1,16 @@
 /** One running server: its state, its page servers, and its end. */
 import type http from 'node:http';
 import path from 'node:path';
+
 import type { OpenedSession } from '@/shared/api';
 import type { WorkspaceView } from '@/shared/feedback';
 import { ensure } from '@/shared/validate';
+
 import { builtSdk } from './assets';
 import {
-  startPageServer,
   type Client,
   type PageServer,
+  startPageServer,
 } from './pages/page-server';
 import { sourceOf, sourceRevision } from './pages/sources';
 import type { Claim } from './record';

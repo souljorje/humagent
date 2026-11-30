@@ -2,7 +2,9 @@
 import { autosize, clickPoint, createElement, setText } from '@/shared/dom';
 import { icon } from '@/shared/icons';
 import { installTooltips } from '@/shared/tooltips';
+
 import type { Point, Size } from './layout';
+
 import css from './overlay.css?inline';
 
 // The page cannot style a shadow root, so the overlay is the one sheet that needs its text.

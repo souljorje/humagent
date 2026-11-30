@@ -4,17 +4,18 @@ import { errorMessage } from '@/shared/errors';
 import type { NewReview, SavedReview, Unsaved } from '@/shared/feedback';
 import { cloneJson } from '@/shared/json';
 import type { PagePlugin, Plugin, PluginView } from '@/shared/plugin';
+
 import {
+  type Annotator,
   createAnnotating,
   pluginApi,
   present,
-  type Annotator,
 } from './annotating/annotating';
 import { pressOutside } from './annotating/capture';
 import { setMode } from './annotating/mode';
 import { openReview } from './annotating/picking';
 import { highlight } from './annotating/placement';
-import { post, request, type Bridge, type Handlers } from './bridge';
+import { type Bridge, type Handlers, post, request } from './bridge';
 
 const HELLO_INTERVAL = 1000;
 

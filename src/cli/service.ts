@@ -1,6 +1,7 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+
 import { connect } from '@/server/client';
 import { version } from '@/server/version';
 import { ensure } from '@/shared/validate';

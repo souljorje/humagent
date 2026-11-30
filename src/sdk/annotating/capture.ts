@@ -4,11 +4,12 @@ import { focusComment, setComment, shake } from '@/sdk/overlay';
 import { findTarget } from '@/sdk/targets';
 import { errorMessage } from '@/shared/errors';
 import type { Target } from '@/shared/feedback';
+
 import { canSave, isUnfinished } from './panel';
 import { hover, position, schedule } from './placement';
 import { render } from './render';
-import { report, type Annotator } from './state';
-import { buildReview, layoutTools, type Draft } from './tools';
+import { type Annotator, report } from './state';
+import { buildReview, type Draft, layoutTools } from './tools';
 
 export interface Capture extends Draft {
   target: Target;

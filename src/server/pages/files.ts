@@ -1,11 +1,13 @@
+import fs from 'node:fs/promises';
 /** Read-only serving of an HTML file and the assets beside it. */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import fs from 'node:fs/promises';
 import path from 'node:path';
+
+import { noStore } from '@/server/assets';
 import type { Source } from '@/shared/feedback';
 import { ensure, Failure } from '@/shared/validate';
-import { noStore } from '@/server/assets';
-import { DOCUMENT_LIMIT, type Decorate } from './documents';
+
+import { type Decorate, DOCUMENT_LIMIT } from './documents';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

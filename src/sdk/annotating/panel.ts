@@ -1,6 +1,7 @@
 /** What the open editor allows, and what the comment panel shows. */
 import type { Point } from '@/sdk/layout';
 import type { PanelModel } from '@/sdk/overlay';
+
 import type { Capture } from './capture';
 import { buildReview, type RegisteredTool } from './tools';
 

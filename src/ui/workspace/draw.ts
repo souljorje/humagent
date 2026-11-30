@@ -1,9 +1,10 @@
 /** What the bar and the page show of the workspace. */
 import type { Presentation } from '@/shared/bridge';
 import type { SavedReview, WorkspaceView } from '@/shared/feedback';
+
 import {
-  agentStatus,
   type AgentStatus,
+  agentStatus,
   type BarModel,
   type SavedReviewModel,
 } from './model';

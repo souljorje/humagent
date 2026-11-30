@@ -3,7 +3,7 @@ import { closeCapture, pressOutside } from './capture';
 import { startCursor } from './cursor';
 import { schedule } from './placement';
 import { render } from './render';
-import { isEnabled, type Annotator } from './state';
+import { type Annotator, isEnabled } from './state';
 
 function confirmMode(a: Annotator) {
   a.bridge.post('annotating', { enabled: isEnabled(a) });

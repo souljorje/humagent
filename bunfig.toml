@@ -1,7 +1,7 @@
 [fmt]
 singleQuote = true
-printWidth = 80
-sortPackageJson = false
+sortPackageJson = true
+sortImports = true
 ignorePatterns = [
   "/*",
   "!/src/",

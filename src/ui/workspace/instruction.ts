@@ -1,6 +1,6 @@
 /** The typed instruction. It saves itself shortly after typing stops. */
 import { errorMessage } from '@/shared/errors';
-import { signal, type Signal } from '@/shared/signal';
+import { type Signal, signal } from '@/shared/signal';
 
 const TYPING_DELAY = 300;
 

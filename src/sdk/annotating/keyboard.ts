@@ -1,10 +1,11 @@
 /** Keyboard input on the page. Arrow keys move a cursor over the elements that a review can target. */
 import { isTarget } from '@/sdk/targets';
+
 import { closeCapture } from './capture';
 import { moveCursor, showHint } from './cursor';
 import { setMode } from './mode';
 import { pick } from './picking';
-import { isEnabled, type Annotator } from './state';
+import { type Annotator, isEnabled } from './state';
 
 /** The direction of each arrow key. */
 const ARROWS: ReadonlyMap<string, number> = new Map([

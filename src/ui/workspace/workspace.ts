@@ -7,6 +7,7 @@ import type { SavedReview, WorkspaceView } from '@/shared/feedback';
 import type { Plugin } from '@/shared/plugin';
 import { effect, signal } from '@/shared/signal';
 import { createSession } from '@/ui/session';
+
 import { draw } from './draw';
 import { editInstruction } from './instruction';
 import type { BarActions, BarView } from './model';

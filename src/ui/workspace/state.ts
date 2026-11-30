@@ -2,9 +2,10 @@
 import type { WorkspaceEvents } from '@/shared/bridge';
 import type { WorkspaceView } from '@/shared/feedback';
 import type { Plugin } from '@/shared/plugin';
-import { signal, type Signal } from '@/shared/signal';
+import { type Signal, signal } from '@/shared/signal';
 import { postToPage } from '@/ui/page-bridge';
 import type { Session } from '@/ui/session';
+
 import { createInstruction, type Instruction } from './instruction';
 import type { BarModel, BarView } from './model';
 import { createPageInput, type PageInput } from './page-input';

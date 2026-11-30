@@ -1,6 +1,6 @@
 /** Input on the attached page that the server does not hold yet. */
 import type { Unsaved } from '@/shared/feedback';
-import { signal, type Signal } from '@/shared/signal';
+import { type Signal, signal } from '@/shared/signal';
 
 /** A page that went away never reports that it saved, so the wait is limited. */
 const SAVE_LIMIT = 5000;

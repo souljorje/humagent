@@ -1,5 +1,6 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
+
 import { textDiff } from '@/plugins/edit/text-diff';
 
 test('a text diff reconstructs the exact original and the exact proposal', () => {

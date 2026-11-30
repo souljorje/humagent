@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+
 import { EXAMPLES, MANIFEST, WORKSPACE } from '@/server/assets';
 import { connect } from '@/server/client';
 import { readRecord } from '@/server/record';
@@ -7,6 +8,7 @@ import { createServer } from '@/server/server';
 import { runtimeName, runtimeVersion, version } from '@/server/version';
 import type { OpenedSession } from '@/shared/api';
 import { ensure } from '@/shared/validate';
+
 import { openBrowser } from './browser';
 import type { Options } from './options';
 import { output } from './output';

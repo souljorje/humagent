@@ -6,6 +6,7 @@ import type { Point } from '@/sdk/layout';
 import { createOverlayView, listenOverlay, markerOf } from '@/sdk/overlay';
 import type { Presentation } from '@/shared/bridge';
 import { signal } from '@/shared/signal';
+
 import {
   changeComment,
   changeInput,
@@ -22,10 +23,10 @@ import { center, openReview } from './picking';
 import { createPlacement, presentPlacement, schedule } from './placement';
 import { listenPointer } from './pointer';
 import {
-  isEnabled,
-  resolve,
   type AnnotatingBridge,
   type Annotator,
+  isEnabled,
+  resolve,
 } from './state';
 import type { Annotating } from './types';
 

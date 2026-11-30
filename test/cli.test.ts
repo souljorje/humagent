@@ -1,10 +1,11 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
 import { fixture } from './fixtures';
 
 const execute = promisify(execFile);
