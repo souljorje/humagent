@@ -244,9 +244,12 @@ test('a server restart keeps pending reviews, the instruction, and form choices'
     .poll(() => humagent.session().instruction)
     .toBe('Keep this unsent instruction.');
   await expect.poll(() => humagent.session().pending.length).toBe(2);
+  const marker = humagent.session().pending[0]!.marker;
+  expect(marker).toEqual({ x: expect.any(Number), y: expect.any(Number) });
 
   await humagent.restart();
   expect(await humagent.open()).toBe(session);
+  expect(humagent.session().pending[0]!.marker).toEqual(marker);
   await expect(page.locator('#instruction')).toHaveValue(
     'Keep this unsent instruction.',
   );
@@ -365,7 +368,8 @@ test('the page cannot use control routes, learn the session key, save through a 
                   comment: 'x',
                   target: { selector: 'h1' },
                 },
-                local: { marker: { x: 0, y: 0 }, extra: true },
+                marker: { x: 0, y: 0 },
+                local: { extra: true },
               },
             },
             boot.parentOrigin,

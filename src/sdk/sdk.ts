@@ -58,11 +58,12 @@ if (window.parent === window.top) {
   const notice = (message: string) => post('notice', { message });
   function save(
     review: NewReview,
-    { key, local }: Omit<Requests['save']['params'], 'review'> = {},
+    { key, local, marker }: Omit<Requests['save']['params'], 'review'> = {},
   ) {
     return request('save', {
       review: cloneJson(review),
       key,
+      marker,
       local: local === undefined ? undefined : cloneJson(local),
     });
   }

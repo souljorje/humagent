@@ -31,7 +31,10 @@ export interface Presentation {
 export interface Requests {
   /** A `key` makes this the one pending review of its kind with that key. `local` is the plugin's private data. */
   save: {
-    params: { review: NewReview; key?: string; local?: Json };
+    params: { review: NewReview } & Pick<
+      SavedReview,
+      'key' | 'local' | 'marker'
+    >;
     result: SaveResult;
   };
   edit: {

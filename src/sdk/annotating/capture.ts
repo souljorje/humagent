@@ -2,7 +2,7 @@
 import type { PageEvents, Requests } from '../../shared/bridge.js';
 import { errorMessage } from '../../shared/errors.js';
 import type { NewReview, SaveResult, Target } from '../../shared/feedback.js';
-import type { MarkerLocal } from '../../shared/marker.js';
+import type { MarkerPosition } from '../../shared/marker.js';
 import type { Point } from '../layout.js';
 import type { OverlayView, PanelModel } from '../overlay.js';
 import { findTarget } from '../targets.js';
@@ -23,7 +23,10 @@ export interface Capture extends Draft {
 }
 /** The workspace requests that save an editor's input. */
 export interface ReviewRequests {
-  save(review: NewReview, options: { local: MarkerLocal }): Promise<SaveResult>;
+  save(
+    review: NewReview,
+    options: { marker: MarkerPosition },
+  ): Promise<SaveResult>;
   edit(params: Requests['edit']['params']): Promise<null>;
   remove(reviewId: string): Promise<null>;
 }
@@ -190,10 +193,9 @@ export function createCapture(view: OverlayView, tools: Tools, hooks: Hooks) {
           coordinates,
         });
         if (!review) throw new Error('Add a comment or a change.');
-        const local: MarkerLocal = {
+        await hooks.requests.save(review, {
           marker: { x: current.point.x, y: current.point.y },
-        };
-        await hooks.requests.save(review, { local });
+        });
       }
       current.saving = false;
       // A presentation can close this editor during the save. Another editor can be open now.
