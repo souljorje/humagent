@@ -12,27 +12,11 @@ Extract a function when code reuses it, when it handles an event, or when it is 
 
 ## Map
 
-| Path | Contains |
-| --- | --- |
-| `src/cli/` | Commands, options, and server startup |
-| `src/server/` | Server startup, the client of a running server, assets |
-| `src/server/control/` | Control routes and their access rules |
-| `src/server/pages/` | Page serving, sources, and the app proxy |
-| `src/server/sessions/` | Sessions and their store |
-| `src/ui/` | Workspace entry, session access, page bridge |
-| `src/ui/workspace/` | Workspace state and logic |
-| `src/ui/bar/` | Bar rendering |
-| `src/sdk/` | Injected page host, bridge, targets, and overlay |
-| `src/sdk/annotating/` | Annotation input, the editor, and placement |
-| `src/plugins/` | One review kind per module |
-| `src/shared/` | Contracts, validation, helpers |
-| `src/examples/` | The demo page, which is also the development page |
-| `vite.config.ts` | Build and development server of browser code |
-| `test/` | CLI, server, and browser tests |
+See the [source map](docs/architecture.md#source-map).
 
 ## Invariants
 
-- Keep the transport free of review kinds. One module in `src/plugins/` defines each kind.
+- Keep the transport free of review kinds.
 - The server stores `data` as JSON. It checks the envelope and the limits only.
 - Include the target and the revision in each interaction. Never reassign stale input.
 - Keep input until the agent completes its receipt.

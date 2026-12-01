@@ -8,7 +8,7 @@ Change the glossary first when a name changes.
 | --- | --- |
 | human | The person who gives feedback on a page. Agent instructions call this person the user. |
 | agent | The AI coding agent that receives the feedback and changes the source. |
-| source | The HTML file that the owner gives feedback on. |
+| source | The HTML file or local app that the owner reviews. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | toolbar | The in-page control that shows the available tools. |

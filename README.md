@@ -63,7 +63,8 @@ Generate an interactive page:
 - [Usage](docs/usage.md): annotate, edit, send, recover
 - [Reference](docs/reference.md): commands, page API, feedback format
 - [Glossary](docs/GLOSSARY.md): names used in code, documents, and the interface
-- [Development](docs/development.md): checks, architecture, plugins, release
+- [Architecture and feedback lifecycle](docs/architecture.md)
+- [Development checks, plugins, and release](docs/development.md)
 - [Contributing](CONTRIBUTING.md): local setup
 - [Security](SECURITY.md): trust model and limits
 - [Edit the demo video](assets/humagent-film/README.md)

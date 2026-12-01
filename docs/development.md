@@ -1,6 +1,6 @@
 # Development
 
-See [Contributing](../CONTRIBUTING.md) for local setup. This guide covers local development, checks, architecture, plugins, pull requests, and release.
+See [Contributing](../CONTRIBUTING.md) for local setup. This guide covers local development, checks, plugins, pull requests, and release.
 
 ## Local development
 
@@ -58,17 +58,7 @@ Formatting, lint, and build can run together. Type checks, fast tests, and brows
 
 ## Architecture
 
-The transport moves feedback reviews between the page, the workspace, the server, and the agent. It names no review kind. The server never imports a plugin. It checks the review envelope and the limits, and stores `data` as JSON. A plugin adds one kind of review. The built-in plugins are `comment`, `edit`, and `form`.
-
-Each review has one envelope: `{ id, kind, comment?, data?, target? }`. A pending review adds `revision`, `key?`, `marker?`, and `local?`. The SDK owns the marker position. Plugins use `local` for private data. The agent receives only the review envelope.
-
-Rendering code builds Humagent's own DOM from a model and reports input through callbacks. It makes no requests. Logic holds state, rules, and transport calls. It builds no Humagent markup. In the hosts, `src/ui/bar/` and `src/sdk/overlay.ts` render. `src/ui/workspace/` manages workspace state. `src/sdk/annotating/` manages annotation input and the editor. `src/sdk/host.ts` runs the plugins of a page. `src/sdk/bridge.ts` exchanges messages with the workspace. `src/sdk/targets.ts` describes and resolves targets.
-
-The functions of annotating share one state object, `Annotator` in `state.ts`. Each part changes its own field only. `capture.ts` changes the open editor. `placement.ts` changes the pointed element and the overlay positions. `pointer.ts` changes the marker press. `cursor.ts` changes the keyboard cursor. The workspace and the server do the same with `Workspace` and `Runtime`.
-
-`src/shared/api.ts` holds the control-route types that the server, the workspace, and the commands share. `src/server/client.ts` is the client of the commands. `src/ui/session.ts` is the client of the workspace.
-
-Browser code has the path prefix `/__humagent/` on the workspace and page origins. The rules are in `src/server/assets.ts`. Development loads it from Vite instead.
+See the runtime diagram, source map, and feedback lifecycle in [Architecture](architecture.md).
 
 ## Styles
 
