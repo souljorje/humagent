@@ -7,9 +7,9 @@ import {
   type WaitEvent,
   type WaitResult,
 } from '@/protocol';
-import { appEntry, appHost } from '@/server/app-url';
+import { appTarget } from '@/server/app-url';
 import { noStore } from '@/server/assets';
-import { isUrl, sourceOf } from '@/server/pages/sources';
+import { fileSourceOf, isUrl } from '@/server/pages/sources';
 import {
   agentStatus,
   change,
@@ -45,21 +45,21 @@ async function resolveSession(
   runtime: Runtime,
   input: Input<'wait'>,
   signal: AbortSignal,
+  app: ReturnType<typeof appTarget> | undefined,
 ) {
   const { source, done, network } = input;
-  const app = isUrl(source);
-  const value = app ? source : path.resolve(source);
+  const value = app?.source ?? path.resolve(source);
   // A receipt remains completable after its source is deleted.
   const recorded =
     done && !app ? receiptSession(runtime, value, done) : undefined;
   if (recorded?.ended) return recorded;
-  const canonical = await sourceOf(value, runtime.directory, network).catch(
-    (error) => {
-      if (recorded && error instanceof Failure && error.code === 'NOT_FOUND')
-        return recorded.source;
-      throw error;
-    },
-  );
+  const canonical = app
+    ? { kind: 'url' as const, value, network: true }
+    : await fileSourceOf(value, runtime.directory, network).catch((error) => {
+        if (recorded && error instanceof Failure && error.code === 'NOT_FOUND')
+          return recorded.source;
+        throw error;
+      });
   ensure(
     !runtime.closing && !signal.aborted,
     'Wait was interrupted',
@@ -99,20 +99,16 @@ async function prepare(
   input: Input<'wait'>,
   signal: AbortSignal,
 ): Promise<Wait> {
-  const { id } = await resolveSession(runtime, input, signal);
+  const app = isUrl(input.source) ? appTarget(input.source) : undefined;
+  const { id } = await resolveSession(runtime, input, signal, app);
   if (!available(runtime, id, signal))
     return resultOf({ status: 'interrupted', session: id });
 
   const session = runtime.store.sessions.get(id);
   const recoverEnded = session?.ended && !input.done;
-  const app = isUrl(input.source);
   const page =
     session && (!session.ended || recoverEnded)
-      ? await pageServer(
-          runtime,
-          session,
-          app ? appHost(input.source) : undefined,
-        )
+      ? await pageServer(runtime, session, app?.host)
       : undefined;
   if (page && !available(runtime, id, signal))
     return resultOf({ status: 'interrupted', session: id });
@@ -129,11 +125,7 @@ async function prepare(
   if (!current || !page || (current.ended && !recoverEnded))
     return resultOf({ status: 'ended', session: id });
 
-  const opened = openedSession(
-    current,
-    page,
-    app ? appEntry(input.source) : undefined,
-  );
+  const opened = openedSession(current, page, app?.entry);
   const early = {
     event: 'opened' as const,
     ...opened,

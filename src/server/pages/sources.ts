@@ -3,7 +3,6 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
-import { appOrigin } from '@/server/app-url';
 import type { Fallback } from '@/server/listener';
 import type { Session } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
@@ -65,13 +64,11 @@ export function sourceRoot(file: string, directory: string) {
   return root;
 }
 
-export async function sourceOf(
+export async function fileSourceOf(
   value: string,
   directory: string,
   network = false,
 ): Promise<Session['source']> {
-  if (isUrl(value))
-    return { kind: 'url', value: appOrigin(value), network: true };
   ensure(isHtml(value), 'Specify an HTML file or a localhost app');
   const canonical = await fs
     .realpath(path.resolve(value))

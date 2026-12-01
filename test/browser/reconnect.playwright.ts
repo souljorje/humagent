@@ -1,4 +1,4 @@
-import type { WebSocketRoute } from '@playwright/test';
+import type { Page, WebSocketRoute } from '@playwright/test';
 
 import {
   LIVE_HEARTBEAT_MS,
@@ -10,6 +10,19 @@ import {
 import { version } from '../../src/server/version';
 import { ownerClient } from '../fixtures';
 import { expect, test } from './fixtures';
+
+async function expectStopped(
+  page: Page,
+  sockets: readonly WebSocketRoute[],
+  message: string,
+) {
+  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(message);
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
+  const count = sockets.length;
+  await page.clock.runFor(30000);
+  expect(sockets).toHaveLength(count);
+}
 
 test('the live client backs off, retries, reconnects on a snapshot, and stops on refusal, a new version, and a gone session', async ({
   page,
@@ -156,7 +169,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
 
   const delays = [1000, 2000, 5000, 10000, 15000];
   for (const [index, delay] of delays.entries()) {
-    if (index > 0) sockets[index].close({ code: 1012 });
+    if (index > 0) sockets.at(-1)!.close({ code: 1012 });
     await expect.poll(() => probes).toBe(index + 1);
     await expect(banner).toBeVisible();
     await page.clock.runFor(delay - 1);
@@ -165,7 +178,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     await expect.poll(() => sockets.length).toBe(index + 2);
   }
 
-  sockets[delays.length].send(JSON.stringify(snapshot));
+  sockets.at(-1)!.send(JSON.stringify(snapshot));
   await humagent.ready();
   await expect(banner).toBeHidden();
   await expect(save).toBeEnabled();
@@ -175,7 +188,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   const textTool = toolbar.getByRole('button', { name: 'Text edit' });
   await textTool.click();
   await expect(textTool).toHaveAttribute('aria-pressed', 'true');
-  sockets[delays.length].close({ code: 1012 });
+  sockets.at(-1)!.close({ code: 1012 });
   await expect.poll(() => probes).toBe(delays.length + 1);
   await expect(banner).toBeVisible();
   await page.locator('#headline').click({ modifiers: ['Shift'] });
@@ -185,38 +198,30 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   // Retry opens a socket before the back-off delay ends.
   await retry.click();
   await expect.poll(() => sockets.length).toBe(delays.length + 2);
-  sockets[delays.length + 1].send(JSON.stringify(snapshot));
+  sockets.at(-1)!.send(JSON.stringify(snapshot));
   await humagent.ready();
   await expect(banner).toBeHidden();
-  sockets[delays.length + 1].close({ code: 1012 });
+  sockets.at(-1)!.close({ code: 1012 });
   await expect.poll(() => probes).toBe(delays.length + 2);
   await page.clock.runFor(999);
   expect(sockets).toHaveLength(delays.length + 2);
   await page.clock.runFor(1);
   await expect.poll(() => sockets.length).toBe(delays.length + 3);
 
-  sockets[delays.length + 2].close({ code: 1008 });
-  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText(
+  sockets.at(-1)!.close({ code: 1008 });
+  await expectStopped(
+    page,
+    sockets,
     'Session access refused. Open the private link again.',
   );
-  await expect(retry).toBeHidden();
-  await page.clock.runFor(30000);
-  expect(sockets).toHaveLength(delays.length + 3);
 
   // A snapshot from another server version stops the connection.
   await page.reload();
   await expect.poll(() => sockets.length).toBe(delays.length + 4);
-  sockets[delays.length + 3].send(
-    JSON.stringify({ ...snapshot, serverVersion: version + '-next' }),
-  );
-  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText(
-    'Humagent was updated. Reload the page.',
-  );
-  await expect(retry).toBeHidden();
-  await page.clock.runFor(30000);
-  expect(sockets).toHaveLength(delays.length + 4);
+  sockets
+    .at(-1)!
+    .send(JSON.stringify({ ...snapshot, serverVersion: version + '-next' }));
+  await expectStopped(page, sockets, 'Humagent was updated. Reload the page.');
 
   // The view probe of a gone session answers 404.
   await page.route(`**${RPC_PATH}/view`, (route) =>
@@ -231,16 +236,10 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   );
   await page.reload();
   await expect.poll(() => sockets.length).toBe(delays.length + 5);
-  sockets[delays.length + 4].send(JSON.stringify(snapshot));
+  sockets.at(-1)!.send(JSON.stringify(snapshot));
   await humagent.ready();
-  sockets[delays.length + 4].close({ code: 1012 });
-  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText(
-    'This session no longer exists.',
-  );
-  await expect(retry).toBeHidden();
-  await page.clock.runFor(30000);
-  expect(sockets).toHaveLength(delays.length + 5);
+  sockets.at(-1)!.close({ code: 1012 });
+  await expectStopped(page, sockets, 'This session no longer exists.');
 
   // A failed demo import also settles an early submission.
   await page.evaluate(() => sessionStorage.removeItem('early-submission'));

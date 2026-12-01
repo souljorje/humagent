@@ -420,7 +420,7 @@ function useTool(view: Overlay, plugin: Plugin) {
 function openGeneral(view: Overlay) {
   const plugin = view.plugins.get(GENERAL_TOOL);
   if (!plugin || view.open() || writeBlock(view.session)) return;
-  openEditor(view, { plugin }, captureSelection(view.page.route.context(), []));
+  openEditor(view, { plugin });
 }
 
 function openReview(view: Overlay, id: string) {
@@ -669,7 +669,10 @@ function updateControls(view: Overlay) {
 function openEditor(
   view: Overlay,
   current: Editor,
-  selection: SelectionContext,
+  selection = captureSelection(
+    current.draft?.context ?? view.page.route.context(),
+    [],
+  ),
 ) {
   const { active, field, open, custom, page } = view;
   if (selection.invalidated || selection.context.page !== page.route.address())
@@ -789,12 +792,10 @@ export function createOverlay(
   const toolGroup = createElement('div', { className: 'tools' });
   toolGroup.append(...Array.from(tools.values(), tooltipAnchor), hint);
   toolbar.append(modeGroup, toolGroup);
-  const composer = createComposer(
-    session,
-    on,
-    actions,
-    plugins.has(GENERAL_TOOL) ? () => openGeneral(view) : undefined,
-  );
+  const composer = createComposer(session, on, {
+    ...actions,
+    comment: plugins.has(GENERAL_TOOL) ? () => openGeneral(view) : undefined,
+  });
   dock.append(toolbar, composer.element);
 
   const panel = createElement('section', {

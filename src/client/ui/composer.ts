@@ -25,6 +25,7 @@ interface DraftRow {
 }
 
 export interface ComposerActions {
+  readonly comment?: () => void;
   readonly setInstruction: (instruction: string) => void;
   readonly send: (
     choiceFor: (id: string) => boolean | undefined,
@@ -199,32 +200,30 @@ function showDrafts(
   if (pruneChoices) saveChoices(view);
 }
 
-export function endQuestion(drafts: number) {
+function endQuestion(drafts: number) {
   if (!drafts) return 'End the session?';
   return `End the session and discard ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}?`;
 }
 
 function updateEnd(view: Composer) {
-  const { session, end, tools, confirm, question } = view;
+  const { session, end, question } = view;
   const snapshot = session.snapshot()?.session;
   const closed = session.connection() === 'stopped' || !!snapshot?.ended;
-  if (closed) view.confirming = false;
+  if (closed && view.confirming) askEnd(view, false, false);
   end.disabled = closed;
-  tools.hidden = view.confirming;
-  confirm.hidden = !view.confirming;
   setText(question, endQuestion(snapshot?.pending.length ?? 0));
 }
 
-function askEnd(view: Composer, confirming: boolean) {
+function askEnd(view: Composer, confirming: boolean, focus = true) {
   view.confirming = confirming;
-  updateEnd(view);
-  if (confirming) view.cancelEnd.focus({ preventScroll: true });
-  else view.end.focus({ preventScroll: true });
+  view.tools.hidden = confirming;
+  view.confirm.hidden = !confirming;
+  if (focus)
+    (confirming ? view.cancelEnd : view.end).focus({ preventScroll: true });
 }
 
 function confirmEnd(view: Composer, end: ComposerActions['end']) {
-  view.confirming = false;
-  updateEnd(view);
+  askEnd(view, false);
   end();
 }
 
@@ -289,13 +288,13 @@ function instructionKey(
   sendFeedback(view, send);
 }
 
-/** `comment` opens a general comment. Without it, the composer has no button for one. */
+/** The composer offers a general comment when the Comment tool is available. */
 export function createComposer(
   session: OwnerState,
   on: ControlEvents,
   actions: ComposerActions,
-  comment?: () => void,
 ): Composer {
+  const { comment } = actions;
   const element = createElement('section', {
     className: 'composer glass-surface',
     ariaLabel: 'Feedback composer',

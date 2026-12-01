@@ -19,6 +19,13 @@ async function box(locator: Locator) {
   return rect;
 }
 
+async function saveComment(panel: Locator, text: string) {
+  const field = panel.getByRole('textbox', { name: 'Comment' });
+  await field.fill(text);
+  await field.press('Enter');
+  await expect(panel).toBeHidden();
+}
+
 test('the demo browses, selects several elements, submits from page code, sends, and ends', async ({
   page,
   humagent,
@@ -61,6 +68,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const drafts = composer.getByRole('listitem');
   const panel = page.getByRole('dialog', { name: 'Comment' });
   const field = panel.getByRole('textbox', { name: 'Comment' });
+  const connected = page.getByText('Connected', { exact: true });
   const boxes = page.locator('[data-humagent-ui] .selection-box');
   const markers = page.locator('[data-humagent-ui] .marker');
   const link = page.getByRole('link', { name: 'Go to the page form' });
@@ -243,9 +251,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
 
   await page.locator('#headline').click();
   await comment.click();
-  await field.fill('One target.');
-  await field.press('Enter');
-  await expect(panel).toBeHidden();
+  await saveComment(panel, 'One target.');
   await expect(boxes).toHaveCount(0);
   await page.locator('#headline').scrollIntoViewIfNeeded();
   await expect(markers).toHaveCount(1);
@@ -271,9 +277,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await expect(hint).toHaveText('3 selected');
   await expect(boxes).toHaveCount(3);
   await comment.click();
-  await field.fill('Three targets.');
-  await field.press('Enter');
-  await expect(panel).toBeHidden();
+  await saveComment(panel, 'Three targets.');
   const marker = page.getByRole('button', { name: /Draft .*Three targets/ });
   await expect(marker).toBeVisible();
   const markerX = await marker.evaluate((node) =>
@@ -288,9 +292,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await panel.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(boxes).toHaveCount(3);
   await expect(field).toHaveValue('Three targets.');
-  await field.fill('Three targets, edited.');
-  await field.press('Enter');
-  await expect(panel).toBeHidden();
+  await saveComment(panel, 'Three targets, edited.');
   await expect(boxes).toHaveCount(0);
   await expect(composer).toContainText('Three targets, edited.');
 
@@ -339,9 +341,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const markerCount = await markers.count();
   await composer.getByRole('button', { name: 'Comment on page' }).click();
   await expect(field).toBeFocused();
-  await field.fill('A note on the whole page.');
-  await field.press('Enter');
-  await expect(panel).toBeHidden();
+  await saveComment(panel, 'A note on the whole page.');
   await expect(drafts).toHaveCount(5);
   await expect(markers).toHaveCount(markerCount);
 
@@ -401,7 +401,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
     session: string;
   }>();
   expect(restarted.session).toBe(opened.session);
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible({
+  await expect(connected).toBeVisible({
     timeout: 30000,
   });
   await expect(banner).toBeHidden();
@@ -410,8 +410,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const ended = await humagent.wait(source, '--done', delivery.receipt);
   await page.locator('#headline').click();
   await comment.click();
-  await field.fill('A draft that End discards.');
-  await field.press('Enter');
+  await saveComment(panel, 'A draft that End discards.');
   await expect(drafts).toHaveCount(1);
   const end = composer.getByRole('button', { name: 'End session' });
   const question = composer.getByRole('group', { name: 'End session' });
@@ -420,7 +419,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await question.getByRole('button', { name: 'Cancel' }).click();
   await expect(question).toBeHidden();
   await expect(drafts).toHaveCount(1);
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(connected).toBeVisible();
   await end.click();
   await question.getByRole('button', { name: 'End session' }).click();
   expect(await ended()).toEqual({ status: 'ended', session: opened.session });

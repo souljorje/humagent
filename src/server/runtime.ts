@@ -120,15 +120,21 @@ export function pageServer(runtime: Runtime, session: Session, host?: string) {
   const running = runtime.pages.get(session.id);
   if (running) return running;
   ensure(session.sessionKey, 'Missing stored session key');
-  const source =
-    session.source.kind === 'url'
-      ? bindAppSource(
-          session.source.value,
-          runtime.assets.page,
-          [runtime.token, session.sessionKey],
-          host,
-        )
-      : bindFileSource(session.source, runtime.directory, runtime.assets.page);
+  let source: PageSource;
+  if (session.source.kind === 'url') {
+    ensure(host, 'Missing app host');
+    source = bindAppSource(
+      session.source.value,
+      runtime.assets.page,
+      [runtime.token, session.sessionKey],
+      host,
+    );
+  } else
+    source = bindFileSource(
+      session.source,
+      runtime.directory,
+      runtime.assets.page,
+    );
   const started = startPage(runtime, session.id, session.sessionKey, source);
   runtime.pages.set(session.id, started);
   return started;

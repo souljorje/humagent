@@ -392,12 +392,12 @@ function openUpgrade(
   request.end();
 }
 
-/** The app receives `host` as `Host`. It defaults to the canonical host. */
+/** The app receives the configured `host` as `Host`. */
 export function bindAppSource(
   value: string,
   assets: DocumentAssets,
   credentials: readonly string[],
-  host = appUrl(value).host,
+  host: string,
 ): PageSource {
   const upstream = appUrl(value);
   const application = { upstream, host, credentials };
