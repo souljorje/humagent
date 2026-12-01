@@ -66,7 +66,7 @@ const reviewFields = {
       z.strictObject({
         width: z.number(),
         height: z.number(),
-        zoom: z.optional(z.number()),
+        pixelRatio: z.optional(z.number()),
       }),
     ),
     sourceHints: z.optional(jsonValue),

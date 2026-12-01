@@ -13,20 +13,24 @@ import {
   type OwnerSnapshot,
 } from '@/protocol';
 import { ASSET_PREFIX, type Assets, noStore } from '@/server/assets';
-import {
-  authorizeLive,
-  checkEntryPath,
-  isReserved,
-  requestPath,
-} from '@/server/bridge/access';
+import { authorizeLive } from '@/server/bridge/access';
 import { fail, notFound } from '@/server/bridge/http';
 import { closeListener, type Env, listen } from '@/server/listener';
+import { checkEntryPath, isReserved, requestPath } from '@/server/paths';
+import { version } from '@/server/version';
 import { ensure, Failure } from '@/shared/validate';
 
 import { JOIN_POLICY, joinDocument } from './documents';
 import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
+
+const snapshotMessage = (view: OwnerSnapshot) =>
+  JSON.stringify({
+    event: 'snapshot',
+    serverVersion: version,
+    ...view,
+  } satisfies LiveMessage);
 
 type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
@@ -80,6 +84,7 @@ export async function startPageServer(
   { assets, join }: Assets,
   snapshot: () => OwnerSnapshot | undefined,
   register: (app: Hono<Env>, origin: () => string) => void,
+  port = 0,
 ): Promise<PageServer> {
   let origin = '';
   let closing: Promise<void> | undefined;
@@ -114,9 +119,7 @@ export async function startPageServer(
           return;
         }
         sockets.add(socket);
-        socket.send(
-          JSON.stringify({ event: 'snapshot', ...value } satisfies LiveMessage),
-        );
+        socket.send(snapshotMessage(value));
       },
       onClose: (_, socket) => {
         sockets.delete(socket);
@@ -141,7 +144,11 @@ export async function startPageServer(
     if (!asset) notFound();
     return new Response(asset.bytes, { headers: noStore(asset.type) });
   });
-  const listener = await listen(app, 0, fallback);
+  // Try the last port first, so that an open tab keeps its origin.
+  const listener = await listen(app, port, fallback).catch((error: unknown) => {
+    if (!port) throw error;
+    return listen(app, 0, fallback);
+  });
   origin = listener.origin;
   const { server } = listener;
   const appSockets = new Set<Duplex>();
@@ -163,11 +170,7 @@ export async function startPageServer(
     origin,
     viewing: () =>
       Array.from(sockets).some((socket) => socket.readyState === 1),
-    publish: (view) =>
-      broadcast(
-        sockets,
-        JSON.stringify({ event: 'snapshot', ...view } satisfies LiveMessage),
-      ),
+    publish: (view) => broadcast(sockets, snapshotMessage(view)),
     close() {
       if (closing) return closing;
       clearInterval(beat);

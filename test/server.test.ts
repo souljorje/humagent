@@ -36,6 +36,9 @@ import {
 } from './fixtures.ts';
 
 const cli = fileURLToPath(new URL('../dist/node/cli.js', import.meta.url));
+const { version } = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+);
 const bodyLimit = 256 * 1024;
 const guard = (code: string) => (error: unknown) =>
   error instanceof RpcError && error.code === code;
@@ -568,13 +571,13 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
     calls.push({ route: request.url ?? '', headers: request.headers });
     acceptUpgrade(request, socket);
   });
-  const ipv6Routes: string[] = [];
+  const ipv6Calls: { route: string; headers: http.IncomingHttpHeaders }[] = [];
   const ipv6 = await loopback((request, response) => {
-    ipv6Routes.push(request.url ?? '');
+    ipv6Calls.push({ route: request.url ?? '', headers: request.headers });
     response.setHeader('content-type', 'text/plain').end('IPv6 app');
   }, '::1');
   ipv6.server.on('upgrade', (request, socket) => {
-    ipv6Routes.push(request.url ?? '');
+    ipv6Calls.push({ route: request.url ?? '', headers: request.headers });
     acceptUpgrade(request, socket);
   });
   try {
@@ -591,7 +594,11 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
     ]) {
       await assert.rejects(
         () => opened(agent.wait({ source, openOnly: true })),
-        guard('INVALID_INPUT'),
+        (error: unknown) =>
+          guard('INVALID_INPUT')(error) &&
+          (error as Error).message.endsWith(
+            'Specify an HTTP address on localhost, 127.0.0.1, or [::1] without credentials',
+          ),
       );
     }
     for (const destination of [
@@ -618,6 +625,7 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
           origin,
           page: app.origin + route,
           revision: createHash('sha256').update(document).digest('hex'),
+          serverVersion: version,
         });
         assert.match(
           html,
@@ -781,9 +789,14 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
     assert.equal(foreignHits, 0);
 
     // A `localhost` app that binds only IPv6 answers on `::1`.
+    // It receives the configured name and port, and the session keeps `127.0.0.1`.
     const ipv6Start = (
       await server.run(ipv6.origin + '/start', '--no-wait', '--no-open')
     ).value;
+    assert.equal(
+      ipv6Start.source.value,
+      ipv6.origin.replace('localhost', '127.0.0.1') + '/',
+    );
     const ipv6Origin = new URL(ipv6Start.url).origin;
     const ipv6Reply = await fetch(ipv6Origin + '/start', {
       headers: { 'sec-fetch-dest': 'empty' },
@@ -796,7 +809,13 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
       }),
       101,
     );
-    assert.deepEqual(ipv6Routes, ['/start', '/socket']);
+    assert.deepEqual(
+      ipv6Calls.map(({ route }) => route),
+      ['/start', '/socket'],
+    );
+    for (const { headers } of ipv6Calls)
+      assert.equal(headers.host, new URL(ipv6.origin).host);
+    assert.equal(ipv6Calls[1]!.headers.origin, ipv6.origin);
   } finally {
     await server.stop();
     await app.close();
@@ -1245,7 +1264,13 @@ for (const executable of ['node', 'bun']) {
           () => messages.length > 0,
           'The owner receives a snapshot on connect',
         );
-        assert.equal(messages[0].event, 'snapshot');
+        const first = messages[0];
+        assert.ok(first.event === 'snapshot');
+        assert.equal(first.serverVersion, version);
+        assert.equal(
+          bootstrap(await (await fetch(origin + '/')).text()).serverVersion,
+          version,
+        );
         const agent = agentClient(server.record());
         assert.equal(
           (await opened(agent.wait({ source, openOnly: true }))).viewing,
@@ -1274,6 +1299,7 @@ for (const executable of ['node', 'bun']) {
         );
         assert.ok(received?.event === 'snapshot');
         assert.equal(received.session.pending[0].id, saved.reviewId);
+        assert.equal(received.serverVersion, version);
         assert.ok(!JSON.stringify(messages).includes(key));
         // Keep the check longer than one server heartbeat interval.
         const timeout = AbortSignal.timeout(6500);

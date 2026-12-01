@@ -30,7 +30,7 @@ const context = {
   page: source.value,
   revision: 'r1',
   title: 'Page',
-  viewport: { width: 1000, height: 700, zoom: 1 },
+  viewport: { width: 1000, height: 700, pixelRatio: 2 },
   sourceHints: [{ file: 'index.html', line: 4 }],
 };
 const target = {

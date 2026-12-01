@@ -6,7 +6,7 @@ import { trackWrite } from './mutations';
 
 const noop = () => {};
 
-function validateText(value: Json) {
+function validateTextValue(value: Json) {
   if (!isText(value)) return 'Invalid change.';
 }
 
@@ -38,7 +38,7 @@ function ownedWrite(
 }
 
 const textChange: PluginApi['changes']['text'] = {
-  validate: validateText,
+  validate: validateTextValue,
   describe: (change) => describe('Text', change),
   prepare({ api, textNode, textNodeIndex, value }) {
     if (!textNode) return;
@@ -357,7 +357,7 @@ function inertMarkup(doc: Document, html: string) {
 }
 
 const htmlChange: PluginApi['changes']['html'] = {
-  validate: validateText,
+  validate: validateTextValue,
   describe: (change) => describe('HTML', change),
   prepare({ api, element, value }) {
     const key = api.keys.children;
@@ -447,5 +447,4 @@ export const pluginApi: PluginApi = {
     style: (name) => `style:${name}`,
     attribute: (name) => `attribute:${name}`,
   },
-  validateText: isText,
 };

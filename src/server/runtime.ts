@@ -13,6 +13,7 @@ import {
   agentView,
   isIdleExpired,
   ownerView,
+  type Role,
   type Session,
   type Write,
 } from '@/session';
@@ -25,6 +26,7 @@ import { bindFileSource } from './pages/files';
 import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
 import type { PageSource } from './pages/sources';
+import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
 import {
   commit,
@@ -48,6 +50,8 @@ export interface Runtime {
   readonly store: Store;
   readonly assets: Assets;
   readonly pages: Map<string, Promise<PageServer>>;
+  /** The last port of each session origin. */
+  readonly ports: Map<string, number>;
   readonly retired: Set<Promise<void>>;
   readonly waiting: Map<string, Waiter>;
   readonly working: Set<string>;
@@ -69,6 +73,16 @@ export function agentStatus(runtime: Runtime, session: Session) {
   ) as AgentView & { agent: NonNullable<OpenOnlyResult['agent']> };
 }
 
+/** Save the port of a session origin, and forget the ports of removed sessions. */
+function rememberPort(runtime: Runtime, id: string, origin: string) {
+  const port = Number(new URL(origin).port);
+  if (runtime.ports.get(id) === port) return;
+  runtime.ports.set(id, port);
+  for (const saved of runtime.ports.keys())
+    if (!runtime.store.sessions.has(saved)) runtime.ports.delete(saved);
+  writePorts(runtime.directory, runtime.ports);
+}
+
 async function startPage(
   runtime: Runtime,
   id: string,
@@ -76,7 +90,7 @@ async function startPage(
   source: PageSource,
 ) {
   try {
-    return await startPageServer(
+    const page = await startPageServer(
       source,
       sessionKey,
       runtime.assets,
@@ -91,23 +105,29 @@ async function startPage(
           { role: 'owner', session: id, key: sessionKey },
           origin,
         ),
+      runtime.ports.get(id),
     );
+    rememberPort(runtime, id, page.origin);
+    return page;
   } catch (error) {
     runtime.pages.delete(id);
     throw error;
   }
 }
 
-export function pageServer(runtime: Runtime, session: Session) {
+/** Start the page server of a session. The wait that starts it sets the app's `Host`. */
+export function pageServer(runtime: Runtime, session: Session, host?: string) {
   const running = runtime.pages.get(session.id);
   if (running) return running;
   ensure(session.sessionKey, 'Missing stored session key');
   const source =
     session.source.kind === 'url'
-      ? bindAppSource(session.source.value, runtime.assets.page, [
-          runtime.token,
-          session.sessionKey,
-        ])
+      ? bindAppSource(
+          session.source.value,
+          runtime.assets.page,
+          [runtime.token, session.sessionKey],
+          host,
+        )
       : bindFileSource(session.source, runtime.directory, runtime.assets.page);
   const started = startPage(runtime, session.id, session.sessionKey, source);
   runtime.pages.set(session.id, started);
@@ -208,15 +228,21 @@ export function change(
   return { ...result, snapshot: result.session };
 }
 
-export function endSession(runtime: Runtime, id: string, discard?: boolean) {
+/** End a session for the agent or the owner. Return the ended session. */
+export function endSession(
+  runtime: Runtime,
+  id: string,
+  role: Role,
+  discard?: boolean,
+) {
   const { snapshot } = change(runtime, getSession(runtime.store, id), {
     type: 'end',
-    role: 'agent',
+    role,
     discard,
   });
   // A session that keeps its feedback stays stored as ended.
   settleEnded(runtime, id);
-  return { ...agentStatus(runtime, snapshot), ended: true as const };
+  return snapshot;
 }
 
 export function release(runtime: Runtime, id: string, waiter: Waiter) {
@@ -275,6 +301,7 @@ export function createRuntime(directory: string, claim: Claim): Runtime {
     token: randomBytes(32).toString('hex'),
     store: openStore(directory),
     pages: new Map(),
+    ports: readPorts(directory),
     retired: new Set(),
     waiting: new Map(),
     working: new Set(),

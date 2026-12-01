@@ -73,7 +73,6 @@ export const fields: PluginApi['fields'] = {
         read: () => (select.selectedIndex > 0 ? select.value : null),
       };
     },
-    isEmpty: (value) => value === null,
     validate(value, { label }) {
       if (value !== null && !choices.some((choice) => choice.value === value))
         return `Enter a valid value for ${label}.`;

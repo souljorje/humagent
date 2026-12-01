@@ -39,7 +39,10 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
           errors: store.errors,
         };
   },
-  end: ({ session, discard }, runtime) => endSession(runtime, session, discard),
+  end: ({ session, discard }, runtime) => ({
+    ...agentStatus(runtime, endSession(runtime, session, 'agent', discard)),
+    ended: true,
+  }),
   clean(_, runtime) {
     let removed = 0;
     for (const session of runtime.store.sessions.values())
@@ -107,6 +110,10 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
     const feedback = sent!.feedback.at(-1)!;
     deliver(runtime, sent!);
     return { ...ownerSnapshot(sent!), feedback };
+  },
+  endSession({ discard }, runtime, access) {
+    const { id } = ownerSession(runtime, access);
+    return ownerSnapshot(endSession(runtime, id, 'owner', discard));
   },
   view: (_, runtime, access) => ownerSnapshot(ownerSession(runtime, access)),
 };

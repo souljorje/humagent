@@ -6,13 +6,13 @@ import type { Hono } from 'hono';
 
 import { Failure } from '@/shared/validate';
 
+import { fail, sendFailure } from './bridge/http';
 import {
   checkSegments,
   isReserved,
   type RequestPath,
   requestPath,
-} from './bridge/access';
-import { fail, sendFailure } from './bridge/http';
+} from './paths';
 
 export interface Env {
   Bindings: { incoming: IncomingMessage };

@@ -16,7 +16,7 @@ function titleView({ api, elements, draft, setSave }: ViewContext) {
   const update = () => {
     const value = input.value;
     setSave(
-      api.validateText(value)
+      api.changes.text.validate(value) === undefined
         ? {
             changes: [
               { id: 'title', type: 'rename-title', target: 0, value, oldValue },
@@ -32,7 +32,7 @@ function titleView({ api, elements, draft, setSave }: ViewContext) {
 }
 
 const change: ChangeType<string> = {
-  validate: (value, { api }) => api.changes.text.validate(value, { api }),
+  validate: (value, { api }) => api.changes.text.validate(value),
   describe: ({ value, oldValue }) => ({
     label: 'Title',
     value,

@@ -476,20 +476,14 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       shown: !element.hidden,
       adopted: original.data,
       blocked: [
-        api.changes.style.validate({ background: 'url(/draft)' }, { api }),
-        api.changes.style.validate({ background: 'u\\72l(/draft)' }, { api }),
-        api.changes.style.validate({ background: 'var(--image)' }, { api }),
-        api.changes.attribute.validate(
-          { name: 'onclick', value: markup },
-          { api },
-        ),
-        api.changes.attribute.validate(
-          {
-            name: 'href',
-            value: 'javascript:window.changed=1',
-          },
-          { api },
-        ),
+        api.changes.style.validate({ background: 'url(/draft)' }),
+        api.changes.style.validate({ background: 'u\\72l(/draft)' }),
+        api.changes.style.validate({ background: 'var(--image)' }),
+        api.changes.attribute.validate({ name: 'onclick', value: markup }),
+        api.changes.attribute.validate({
+          name: 'href',
+          value: 'javascript:window.changed=1',
+        }),
       ].map((message) => typeof message === 'string'),
       nativeCalls,
       nativeHTML,

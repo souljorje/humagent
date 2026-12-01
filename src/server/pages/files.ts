@@ -4,8 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { demoSource, type DocumentAssets, noStore } from '@/server/assets';
-import { checkSegments } from '@/server/bridge/access';
 import { notFound } from '@/server/bridge/http';
+import { checkSegments } from '@/server/paths';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
 

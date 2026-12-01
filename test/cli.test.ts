@@ -129,6 +129,8 @@ test('the built CLI keeps feedback, drafts, and receipts through restart', async
     for (const suffix of abandoned)
       assert.equal(fs.existsSync(recordPath + suffix), false);
     assert.equal(resumed.session, opened.session);
+    // The session reuses its port, so an open tab keeps its owner key.
+    assert.equal(new URL(resumed.url).origin, new URL(opened.url).origin);
     const status = (await run('status', opened.session)).value;
     assert.equal(status.agent, 'sent');
     assert.equal(status.pending[0].id, second.reviewId);
@@ -145,9 +147,11 @@ test('the built CLI keeps feedback, drafts, and receipts through restart', async
     await assert.rejects(() =>
       run(source, '--no-wait', '--no-open', '--done', batch.receipt),
     );
-    const ended = (await run('end', opened.session, '--discard')).value;
-    assert.equal(ended.ended, true);
-    assert.equal(ended.sent.length, 1);
+    // The owner ends the session. Its unfinished feedback stays for the agent.
+    const ended = await owner.endSession({ discard: true });
+    assert.equal(ended.session.ended, true);
+    assert.equal(ended.session.pending.length, 0);
+    assert.equal(ended.session.sent.length, 1);
     const refuseBrowser = `
       import childProcess from 'node:child_process';
       import { syncBuiltinESMExports } from 'node:module';
@@ -313,8 +317,29 @@ test('the demo uses its editable files and waits can be interrupted by stop', as
       fs.readFileSync(opened.source.value, 'utf8'),
       /Local demo edit/,
     );
-    const saved = await ownerClient(restarted).client.view({});
+    const owner = ownerClient(restarted).client;
+    const saved = await owner.view({});
     assert.equal(saved.session.pending[0].id, first.reviewId);
+
+    // The owner ends the session. Drafts need the discard confirmation.
+    const waiting = run('wait', opened.source.value, '--no-open');
+    void waiting.catch(() => {});
+    const restartedAgent = agentClient(record());
+    await until(async () => {
+      const status = await restartedAgent.status({ session: opened.session });
+      return 'agent' in status && status.agent === 'connected';
+    }, 'Agent must wait again');
+    await assert.rejects(
+      () => owner.endSession({}),
+      (error: unknown) =>
+        error instanceof Error && /DISCARD_REQUIRED/.test(error.message),
+    );
+    const ended = await owner.endSession({ discard: true });
+    assert.equal(ended.session.ended, true);
+    assert.deepEqual((await waiting).value, {
+      status: 'ended',
+      session: opened.session,
+    });
   } finally {
     await stop();
     fs.rmSync(home, { recursive: true, force: true });

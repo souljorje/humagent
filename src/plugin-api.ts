@@ -54,8 +54,6 @@ export interface FieldType<
     /** Throw an error with a message if the control has no readable value. */
     read(): Value;
   };
-  /** Override the form's default check for a missing required answer. */
-  isEmpty?(value: Json, field: FieldContext): boolean;
   /** Return a message to refuse a value. */
   validate(value: Json, field: FieldContext): string | void;
   describe(value: Value, field: FieldContext): Json;
@@ -128,6 +126,13 @@ export interface ChangeType<Value extends Json = Json> {
   prepare(change: ChangeContext<Value>): PreparedChange | undefined;
 }
 
+/** A ready-made change type needs no context to validate a value. */
+export interface ReadyChangeType<
+  Value extends Json = Json,
+> extends ChangeType<Value> {
+  validate(value: Json): string | void;
+}
+
 export interface Plugin {
   readonly id: string;
   readonly label: string;
@@ -165,14 +170,14 @@ export interface PluginApi {
     }): FieldType<string | null, HTMLSelectElement>;
   };
   readonly changes: {
-    readonly text: ChangeType<string>;
-    readonly style: ChangeType<{ readonly [property: string]: string }>;
-    readonly attribute: ChangeType<{
+    readonly text: ReadyChangeType<string>;
+    readonly style: ReadyChangeType<{ readonly [property: string]: string }>;
+    readonly attribute: ReadyChangeType<{
       readonly name: string;
       readonly value: string | null;
     }>;
-    readonly html: ChangeType<string>;
-    readonly remove: ChangeType<boolean>;
+    readonly html: ReadyChangeType<string>;
+    readonly remove: ReadyChangeType<boolean>;
   };
   readonly keys: {
     readonly children: 'children';
@@ -180,5 +185,4 @@ export interface PluginApi {
     style(name: string): StyleKey;
     attribute(name: string): AttributeKey;
   };
-  validateText(value: unknown): value is string;
 }

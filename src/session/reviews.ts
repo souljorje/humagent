@@ -68,9 +68,9 @@ function validateReview(
   if (context.title !== undefined)
     text(context.title, 'Page title', LIMITS.text, true);
   if (context.viewport) {
-    const { width, height, zoom } = context.viewport;
+    const { width, height, pixelRatio } = context.viewport;
     ensure(
-      width >= 0 && height >= 0 && (zoom === undefined || zoom > 0),
+      width >= 0 && height >= 0 && (pixelRatio === undefined || pixelRatio > 0),
       'Invalid viewport',
     );
   }

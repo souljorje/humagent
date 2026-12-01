@@ -7,6 +7,7 @@ import {
   type OpenOnlyResult,
   RPC_PATH,
 } from '../../src/protocol';
+import { version } from '../../src/server/version';
 import { expect, test } from './fixtures';
 
 test('the live client backs off, reconnects on a snapshot, and stops on refusal', async ({
@@ -33,6 +34,7 @@ test('the live client backs off, reconnects on a snapshot, and stops on refusal'
   });
   const snapshot: LiveMessage = {
     event: 'snapshot',
+    serverVersion: version,
     version: 0,
     session: {
       id: opened.session,

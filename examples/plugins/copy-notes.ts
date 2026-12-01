@@ -4,7 +4,7 @@ function layout({ api, elements, form }: ViewContext) {
   const region = document.createElement('div');
   region.className = 'copy-notes-layout';
   const note = elements()[0]?.getAttribute('data-copy-note');
-  if (api.validateText(note)) {
+  if (note != null && api.changes.text.validate(note) === undefined) {
     const help = document.createElement('p');
     help.textContent = note;
     region.append(help);

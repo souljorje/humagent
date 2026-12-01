@@ -7,7 +7,7 @@ import {
   type WaitEvent,
   type WaitResult,
 } from '@/protocol';
-import { appEntry } from '@/server/app-url';
+import { appEntry, appHost } from '@/server/app-url';
 import { noStore } from '@/server/assets';
 import { isUrl, sourceOf } from '@/server/pages/sources';
 import {
@@ -105,9 +105,14 @@ async function prepare(
 
   const session = runtime.store.sessions.get(id);
   const recoverEnded = session?.ended && !input.done;
+  const app = isUrl(input.source);
   const page =
     session && (!session.ended || recoverEnded)
-      ? await pageServer(runtime, session)
+      ? await pageServer(
+          runtime,
+          session,
+          app ? appHost(input.source) : undefined,
+        )
       : undefined;
   if (page && !available(runtime, id, signal))
     return resultOf({ status: 'interrupted', session: id });
@@ -127,7 +132,7 @@ async function prepare(
   const opened = openedSession(
     current,
     page,
-    isUrl(input.source) ? appEntry(input.source) : undefined,
+    app ? appEntry(input.source) : undefined,
   );
   const early = {
     event: 'opened' as const,

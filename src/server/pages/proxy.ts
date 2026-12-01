@@ -38,6 +38,8 @@ const HOP_HEADERS = [
 
 interface Application {
   readonly upstream: URL;
+  /** The loopback name and port that the app receives as `Host`. */
+  readonly host: string;
   readonly credentials: readonly string[];
   /** The loopback address that answered last. */
   address?: Promise<string>;
@@ -93,7 +95,7 @@ function forwardHeaders(headers: IncomingHttpHeaders, drop: readonly string[]) {
 function requestHeaders(
   request: IncomingMessage,
   origin: string,
-  { upstream, credentials }: Application,
+  { host, credentials }: Application,
 ) {
   const { headers } = request;
   const forwarded = forwardHeaders(headers, [
@@ -107,8 +109,8 @@ function requestHeaders(
     delete forwarded.authorization;
   return {
     ...forwarded,
-    host: upstream.host,
-    ...(headers.origin === origin ? { origin: upstream.origin } : {}),
+    host,
+    ...(headers.origin === origin ? { origin: 'http://' + host } : {}),
   } satisfies IncomingHttpHeaders;
 }
 
@@ -390,13 +392,15 @@ function openUpgrade(
   request.end();
 }
 
+/** The app receives `host` as `Host`. It defaults to the canonical host. */
 export function bindAppSource(
   value: string,
   assets: DocumentAssets,
   credentials: readonly string[],
+  host = appUrl(value).host,
 ): PageSource {
   const upstream = appUrl(value);
-  const application = { upstream, credentials };
+  const application = { upstream, host, credentials };
   return {
     entryPath: upstream.href.slice(upstream.origin.length),
     fallback: ({ route }, origin, req, res) =>

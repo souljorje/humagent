@@ -40,7 +40,8 @@ export interface Context {
   readonly viewport?: {
     readonly width: number;
     readonly height: number;
-    readonly zoom?: number;
+    /** The `devicePixelRatio` of the page window. */
+    readonly pixelRatio?: number;
   };
   readonly sourceHints?: Json;
 }

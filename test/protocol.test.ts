@@ -74,7 +74,15 @@ test('the operation list has strict inputs, roles, and CLI metadata', () => {
     Object.entries(operations)
       .filter(([, op]) => op.roles[0] === 'owner')
       .map(([name]) => name),
-    ['saveDraft', 'editDraft', 'removeDraft', 'setInstruction', 'send', 'view'],
+    [
+      'saveDraft',
+      'editDraft',
+      'removeDraft',
+      'setInstruction',
+      'send',
+      'endSession',
+      'view',
+    ],
   );
   assert.equal(RPC_ROUTE, `${RPC_PATH}/:operation`);
   assert.equal(isOperation('wait'), true);

@@ -185,6 +185,17 @@ export const operations = defineOperations({
     roles: ['owner'],
     output: output<OwnerSnapshot & { readonly feedback: Feedback }>(),
   },
+  endSession: {
+    description:
+      'End the current session. Unfinished sent feedback stays for the agent.',
+    input: z.strictObject({
+      discard: z
+        .optional(z.boolean())
+        .check(z.meta({ description: 'Discard pending drafts.' })),
+    }),
+    roles: ['owner'],
+    output: output<OwnerSnapshot>(),
+  },
   view: {
     description: 'Read the current owner view.',
     input: z.strictObject({}),

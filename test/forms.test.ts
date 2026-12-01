@@ -17,13 +17,11 @@ import { LIMITS } from '@/shared/limits';
 test('field validation checks required answers and bound options', () => {
   const label = { label: 'Name' };
   for (const value of ['', 'A name', 'x'.repeat(LIMITS.text + 1), 12]) {
+    const valid = typeof value === 'string' && value.length <= LIMITS.text;
+    assert.equal(fields.text.validate(value, label) === undefined, valid);
     assert.equal(
-      fields.text.validate(value, label) === undefined,
-      pluginApi.validateText(value),
-    );
-    assert.equal(
-      pluginApi.changes.text.validate(value, { api: pluginApi }) === undefined,
-      pluginApi.validateText(value),
+      pluginApi.changes.text.validate(value),
+      valid ? undefined : 'Invalid change.',
     );
   }
 
@@ -39,12 +37,13 @@ test('field validation checks required answers and bound options', () => {
   const choice = fields.choice({
     choices: [
       { value: 'web', label: 'Website' },
-      { value: '', label: 'No channel' },
+      { value: 'none', label: 'No channel' },
     ],
   });
   const entries = resolveFields({
     channel: { label: 'Channel', type: choice, required: true },
   });
+  // The default empty check refuses null, which the choice reads with no option.
   assert.throws(
     () => validateFields(entries, { channel: null }),
     /Channel is required/,
@@ -53,9 +52,10 @@ test('field validation checks required answers and bound options', () => {
     () => validateFields(entries, { channel: 'email' }),
     /valid value for Channel/,
   );
-  assert.deepEqual(describeFields(validateFields(entries, { channel: '' })), [
-    { label: 'Channel', value: 'No channel' },
-  ]);
+  assert.deepEqual(
+    describeFields(validateFields(entries, { channel: 'none' })),
+    [{ label: 'Channel', value: 'No channel' }],
+  );
 });
 
 const toggle: FieldType<boolean, HTMLInputElement> = {
@@ -119,7 +119,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
         validate(value, context) {
           checked++;
           assert.deepEqual(Object.keys(context), ['api']);
-          if (!context.api.validateText(value))
+          if (context.api.changes.text.validate(value) !== undefined)
             return 'Custom change needs text.';
         },
         describe: ({ value }) => ({ label: 'Custom', value }),

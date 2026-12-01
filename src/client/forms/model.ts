@@ -39,10 +39,7 @@ export function validateFields(fields: FieldEntries, data: Json | undefined) {
     throw new Error('Invalid form values.');
   return Array.from(fields, ([name, field]) => {
     const value = Object.hasOwn(values, name) ? values[name] : undefined;
-    if (
-      value === undefined ||
-      (field.required && (field.type.isEmpty?.(value, field) ?? empty(value)))
-    )
+    if (value === undefined || (field.required && empty(value)))
       throw new Error(`${field.label} is required.`);
     const message = field.type.validate(value, field);
     if (message !== undefined) throw new Error(message);

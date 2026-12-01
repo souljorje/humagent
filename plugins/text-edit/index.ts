@@ -42,7 +42,10 @@ function editText(context: ViewContext) {
   editor.textContent = visible;
   const input = (): DraftInput | undefined => {
     const value = editor.innerText.replace(/\r\n/g, '\n');
-    if (value !== visible && context.api.validateText(value))
+    if (
+      value !== visible &&
+      context.api.changes.text.validate(value) === undefined
+    )
       return {
         changes: [
           {

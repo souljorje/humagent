@@ -29,6 +29,8 @@ export interface OwnerBootstrap {
   /** Stable identity of this source page across session origins. */
   readonly page: string;
   readonly revision: string;
+  /** The package version of the server that served this page. */
+  readonly serverVersion: string;
   readonly demo?: true;
 }
 
@@ -42,7 +44,10 @@ export interface OwnerSnapshot {
 }
 
 export type LiveMessage =
-  | ({ readonly event: 'snapshot' } & OwnerSnapshot)
+  | ({
+      readonly event: 'snapshot';
+      readonly serverVersion: string;
+    } & OwnerSnapshot)
   | { readonly event: 'heartbeat' };
 
 export type ErrorBody = Readonly<z.infer<typeof errorBody>>;

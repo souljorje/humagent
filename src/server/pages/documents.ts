@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { JoinBootstrap, OwnerBootstrap } from '@/protocol';
 import type { DocumentAssets } from '@/server/assets';
+import { version } from '@/server/version';
 
 export const DOCUMENT_LIMIT = 8 * 1024 * 1024;
 export const digest = (value: Uint8Array) =>
@@ -23,7 +24,7 @@ export function joinDocument(sourcePath: string, script: string) {
 
 export function inject(
   html: string,
-  bootstrap: OwnerBootstrap,
+  bootstrap: Omit<OwnerBootstrap, 'serverVersion'>,
   assets: DocumentAssets,
 ) {
   // Insert after the initial doctype, before any source scripts run.
@@ -31,7 +32,8 @@ export function inject(
   const links = assets.styles
     .map((href) => `<link rel="stylesheet" href="${href}">`)
     .join('');
-  return `${prefix}${bootstrapScript(bootstrap)}${links}<script type="module" src="${assets.script}"></script>${html.slice(prefix.length)}`;
+  const owner: OwnerBootstrap = { ...bootstrap, serverVersion: version };
+  return `${prefix}${bootstrapScript(owner)}${links}<script type="module" src="${assets.script}"></script>${html.slice(prefix.length)}`;
 }
 
 export function sourcePolicy(origin: string, network: boolean) {
