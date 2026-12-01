@@ -13,11 +13,6 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
 export function setText(el: Element, text: string) {
   if (el.textContent !== text) el.textContent = text;
 }
-/** Fit a text field's height to its text. */
-export function autosize(field: HTMLTextAreaElement) {
-  field.style.height = 'auto';
-  field.style.height = `${field.scrollHeight}px`;
-}
 /** Where a press landed, in viewport pixels. A keyboard activation has no position. */
 export function clickPoint(
   event: MouseEvent,

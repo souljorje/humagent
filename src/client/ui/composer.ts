@@ -1,9 +1,15 @@
 import type { SavedReview } from '@/session';
-import { autosize, createElement, setText } from '@/shared/dom';
+import { createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
 
 import { type OwnerState, writeBlock } from '../core/session';
-import { button, type ControlEvents, tooltipAnchor } from './controls';
+import {
+  autosize,
+  button,
+  type ControlEvents,
+  feedbackInput,
+  tooltipAnchor,
+} from './kit/controls';
 import { summaryText } from './summary';
 
 interface DraftRow {
@@ -263,11 +269,7 @@ export function createComposer(
     textContent: 'No drafts yet.',
   });
   const label = createElement('label', { textContent: 'Instruction' });
-  const instruction = createElement('textarea', {
-    className: 'feedback-input',
-    maxLength: LIMITS.instruction,
-    rows: 1,
-  });
+  const instruction = feedbackInput(LIMITS.instruction);
   label.append(instruction);
   const error = createElement('p', {
     role: 'alert',

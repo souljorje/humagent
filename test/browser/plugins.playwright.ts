@@ -91,6 +91,12 @@ test('plain-object plugins use host Save and custom changes', async ({
     'color',
     await instruction.evaluate((el) => getComputedStyle(el).color),
   );
+  const fieldShadow = await instruction.evaluate(
+    (el) => getComputedStyle(el).boxShadow,
+  );
+  expect(fieldShadow).not.toBe('none');
+  await expect(notes).toHaveCSS('box-shadow', fieldShadow);
+  await expect(limit).toHaveCSS('box-shadow', fieldShadow);
   const panelHeight = (await copyPanel.boundingBox())!.height;
   const saveCopy = copyPanel.getByRole('button', { name: 'Save', exact: true });
   const copyError = copyPanel.getByRole('alert');

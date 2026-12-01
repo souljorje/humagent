@@ -1,6 +1,6 @@
-@import '@/shared/styles/input.css';
 @import '@/shared/styles/tooltips.css';
-@import './control-styles.css';
+@import './kit/controls.css';
+@import './kit/inputs.css';
 
 @layer reset {
   [data-humagent-host-control] {

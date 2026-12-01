@@ -1,6 +1,21 @@
 import { createElement } from '@/shared/dom';
 import { icon } from '@/shared/icons';
 
+export function feedbackInput(maxLength: number, placeholder = '') {
+  return createElement('textarea', {
+    className: 'feedback-input',
+    maxLength,
+    placeholder,
+    rows: 1,
+  });
+}
+
+/** Fit a text field's height to its text. */
+export function autosize(field: HTMLTextAreaElement) {
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight}px`;
+}
+
 export function button(
   label: string,
   artwork?: Parameters<typeof icon>[0],

@@ -1,6 +1,6 @@
 import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
 import type { Context, SavedReview } from '@/session';
-import { autosize, createElement, setText } from '@/shared/dom';
+import { createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
@@ -20,11 +20,13 @@ import {
   updateComposer,
 } from './composer';
 import {
+  autosize,
   button,
   type ControlEvents,
   controlEvents,
+  feedbackInput,
   tooltipAnchor,
-} from './controls';
+} from './kit/controls';
 import { summaryText } from './summary';
 
 import pluginViewCss from './plugin-view.css?inline';
@@ -514,13 +516,8 @@ export function createOverlay(
     role: 'dialog',
     hidden: true,
   });
-  const field = createElement('textarea', {
-    className: 'feedback-input',
-    placeholder: 'Add a comment…',
-    rows: 1,
-    maxLength: LIMITS.comment,
-    dataset: { humagentHostControl: '' },
-  });
+  const field = feedbackInput(LIMITS.comment, 'Add a comment…');
+  field.dataset.humagentHostControl = '';
   const detail = createElement('p', {
     className: 'review-detail',
     hidden: true,

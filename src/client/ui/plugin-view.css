@@ -1,5 +1,6 @@
-@import './control-styles.css';
 @import '@/shared/styles/tooltips.css';
+@import './kit/controls.css';
+@import './kit/inputs.css';
 
 .plugin-view {
   display: flex;
@@ -10,13 +11,4 @@
   display: grid;
   flex: 1 0 100%;
   gap: var(--ha-spacing-1);
-}
-.form-field :is(input, select) {
-  width: 100%;
-  padding: var(--ha-spacing-2);
-  border: 1px solid var(--ha-smoke);
-  border-radius: var(--ha-radius-button);
-  color: inherit;
-  background: var(--ha-charcoal);
-  font: inherit;
 }
