@@ -13,13 +13,18 @@ import {
   type OwnerSnapshot,
 } from '@/protocol';
 import { ASSET_PREFIX, type Assets, noStore } from '@/server/assets';
-import { authorizeLive, isReserved, requestPath } from '@/server/bridge/access';
+import {
+  authorizeLive,
+  checkEntryPath,
+  isReserved,
+  requestPath,
+} from '@/server/bridge/access';
 import { fail, notFound } from '@/server/bridge/http';
 import { closeListener, type Env, listen } from '@/server/listener';
 import { ensure, Failure } from '@/shared/validate';
 
 import { JOIN_POLICY, joinDocument } from './documents';
-import { checkEntryPath, type PageSource } from './sources';
+import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
 

@@ -94,6 +94,13 @@ export function checkSegments({ route, decoded }: RequestPath) {
 export const isReserved = (path: string) =>
   path === RESERVED_PATH || path.startsWith(RESERVED_PATH + '/');
 
+/** Check a path that the app proxy may open. The fixed host and port confine it. */
+export function checkEntryPath(route: string) {
+  const { decoded } = parsePath(route);
+  ensure(!isReserved(decoded), 'This path is reserved', 'FORBIDDEN', 403);
+  return route;
+}
+
 export interface RequestPath {
   readonly route: string;
   readonly decoded: string;

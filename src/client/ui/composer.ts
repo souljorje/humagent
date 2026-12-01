@@ -112,7 +112,7 @@ function createRow(view: Composer, id: string): DraftRow {
   const summary = createElement('span', { className: 'draft-summary' });
   const label = createElement('label', { className: 'draft-choice' });
   label.append(check, summary);
-  const status = createElement('small', { className: 'draft-missing' });
+  const status = createElement('small', { className: 'draft-status' });
   status.id = 'draft-status-' + id;
   const remove = button('Remove');
   remove.disabled = !view.writable;

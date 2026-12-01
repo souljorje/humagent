@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 
 import {
@@ -11,14 +11,14 @@ import {
 } from '@/protocol';
 import {
   agentView,
-  expireIdle,
+  isIdleExpired,
   ownerView,
   type Session,
   type Write,
 } from '@/session';
 import { ensure } from '@/shared/validate';
 
-import type { Assets } from './assets';
+import { type Assets, loadAssets } from './assets';
 import { registerRpc } from './bridge/rpc';
 import { closeListener } from './listener';
 import { bindFileSource } from './pages/files';
@@ -26,7 +26,15 @@ import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
 import type { PageSource } from './pages/sources';
 import type { Claim } from './record';
-import { commit, getSession, type Store, write } from './sessions/store';
+import {
+  commit,
+  getSession,
+  openStore,
+  type Store,
+  write,
+} from './sessions/store';
+
+const SWEEP_INTERVAL = 60_000;
 
 export type Waiter = PromiseWithResolvers<WaitResult> & {
   readonly signal: AbortSignal;
@@ -154,19 +162,30 @@ function endedSnapshot(session: Session): Session {
   };
 }
 
-export function sweepIdle(runtime: Runtime) {
+function settleEnded(runtime: Runtime, id: string) {
+  const waiter = runtime.waiting.get(id);
+  if (waiter) settle(runtime, id, waiter, { status: 'ended', session: id });
+}
+
+/** Delete the stored session, close its page, and settle its waiter as ended. */
+function removeSession(runtime: Runtime, session: Session) {
+  commit(runtime.store, null, session.id);
+  runtime.working.delete(session.id);
+  const snapshot = endedSnapshot(session);
+  publish(runtime, snapshot, true);
+  settleEnded(runtime, session.id);
+  return snapshot;
+}
+
+function sweepIdle(runtime: Runtime) {
   const at = Date.now();
-  for (const [id, session] of runtime.store.sessions) {
-    if (expireIdle(session, at)) continue;
+  for (const session of runtime.store.sessions.values()) {
+    if (!isIdleExpired(session, at)) continue;
     try {
-      commit(runtime.store, null, id);
+      removeSession(runtime, session);
     } catch {
       // Keep the session intact and retry at the next sweep.
-      continue;
     }
-    publish(runtime, endedSnapshot(session), true);
-    const waiter = runtime.waiting.get(id);
-    if (waiter) settle(runtime, id, waiter, { status: 'ended', session: id });
   }
 }
 
@@ -182,11 +201,11 @@ export function change(
   input: RuntimeWrite,
 ) {
   const result = write(runtime.store, session, { ...input, at: Date.now() });
-  if (!result.session?.receipt) runtime.working.delete(session.id);
-  const snapshot = result.session ?? endedSnapshot(session);
-  if (result.session !== session)
-    publish(runtime, snapshot, result.session === null);
-  return { ...result, snapshot };
+  if (!result.session)
+    return { ...result, snapshot: removeSession(runtime, session) };
+  if (!result.session.receipt) runtime.working.delete(session.id);
+  if (result.session !== session) publish(runtime, result.session, false);
+  return { ...result, snapshot: result.session };
 }
 
 export function endSession(runtime: Runtime, id: string, discard?: boolean) {
@@ -195,12 +214,8 @@ export function endSession(runtime: Runtime, id: string, discard?: boolean) {
     role: 'agent',
     discard,
   });
-  const waiter = runtime.waiting.get(snapshot.id);
-  if (waiter)
-    settle(runtime, snapshot.id, waiter, {
-      status: 'ended',
-      session: snapshot.id,
-    });
+  // A session that keeps its feedback stays stored as ended.
+  settleEnded(runtime, id);
   return { ...agentStatus(runtime, snapshot), ended: true as const };
 }
 
@@ -250,6 +265,23 @@ export function deliver(runtime: Runtime, session: Session) {
   } catch (error) {
     if (release(runtime, id, waiter)) waiter.reject(error);
   }
+}
+
+export function createRuntime(directory: string, claim: Claim): Runtime {
+  const runtime: Runtime = {
+    directory,
+    claim,
+    assets: loadAssets(),
+    token: randomBytes(32).toString('hex'),
+    store: openStore(directory),
+    pages: new Map(),
+    retired: new Set(),
+    waiting: new Map(),
+    working: new Set(),
+    origin: '',
+  };
+  runtime.sweep = setInterval(sweepIdle, SWEEP_INTERVAL, runtime).unref();
+  return runtime;
 }
 
 async function shutDown(runtime: Runtime) {

@@ -8,12 +8,13 @@ import { type Duplex, pipeline } from 'node:stream';
 import { MIMEType } from 'node:util';
 
 import { LIVE_KEY_PREFIX, LIVE_PROTOCOL, OWNER_KEY_HEADER } from '@/protocol';
+import { appUrl, tryAppUrl } from '@/server/app-url';
 import type { DocumentAssets } from '@/server/assets';
 import { sendFailure } from '@/server/bridge/http';
 import { ensure, Failure } from '@/shared/validate';
 
 import { attachesDocument, digest, inject } from './documents';
-import { appUrl, type PageSource } from './sources';
+import type { PageSource } from './sources';
 import { collectDocument } from './upstream';
 
 const REQUEST_TIMEOUT = 15000;
@@ -135,54 +136,49 @@ function appHeaders(headers: IncomingHttpHeaders) {
     : forwarded;
 }
 
-function responseHeaders(
-  response: IncomingMessage,
-  origin: string,
-  page: string,
-) {
-  const headers = appHeaders(response.headers);
-  if (headers.location && REDIRECTS.has(response.statusCode ?? 502)) {
-    const redirect = URL.parse(String(headers.location), page);
-    if (redirect?.hostname === 'localhost' || redirect?.hostname === '[::1]')
-      redirect.hostname = '127.0.0.1';
-    ensure(
-      redirect &&
-        redirect.protocol === 'http:' &&
-        redirect.origin === new URL(page).origin &&
-        !redirect.username &&
-        !redirect.password,
-      'Redirect leaves configured local application',
-      'UPSTREAM_REDIRECT',
-      502,
-    );
-    headers.location =
-      origin + redirect.pathname + redirect.search + redirect.hash;
-  }
-  return headers;
+interface Reply {
+  /** The session origin. */
+  readonly origin: string;
+  /** The upstream URL of the request. */
+  readonly page: string;
+  readonly redirect: boolean;
+  /** Inject the SDK into the full HTML body. */
+  readonly inject: boolean;
+}
+
+const upstreamFailure = (error: unknown, message: string) =>
+  error instanceof Failure ? error : new Failure(502, 'UPSTREAM', message);
+
+/** Keep a redirect on the session origin. `appUrl` applies the loopback rule. */
+function redirectLocation(location: string, { origin, page }: Reply) {
+  const redirect = URL.parse(location, page);
+  const target = redirect ? tryAppUrl(redirect.href) : undefined;
+  ensure(
+    redirect && target?.origin === new URL(page).origin,
+    'Redirect leaves configured local application',
+    'UPSTREAM_REDIRECT',
+    502,
+  );
+  return origin + target.pathname + target.search + redirect.hash;
 }
 
 async function sendResponse(
   res: ServerResponse,
   response: IncomingMessage,
-  origin: string,
-  page: string,
-  assets: DocumentAssets | undefined,
-  eventStream: boolean,
+  reply: Reply,
+  assets: DocumentAssets,
 ) {
   const status = response.statusCode ?? 502;
-  const headers = responseHeaders(response, origin, page);
-  if (
-    assets &&
-    !NO_FULL_BODY.has(status) &&
-    !(headers.location && REDIRECTS.has(status)) &&
-    mediaType(response) === 'text/html'
-  ) {
+  const headers = appHeaders(response.headers);
+  if (reply.redirect)
+    headers.location = redirectLocation(String(headers.location), reply);
+  if (reply.inject) {
     const bytes = await collectDocument(response);
     const type = new MIMEType(response.headers['content-type']!);
     const text = decodeDocument(bytes, type.params.get('charset'));
     const body = inject(
       text,
-      { origin, page, revision: digest(bytes) },
+      { origin: reply.origin, page: reply.page, revision: digest(bytes) },
       assets,
     );
     delete headers['content-encoding'];
@@ -197,7 +193,7 @@ async function sendResponse(
     return;
   }
   res.writeHead(status, headers);
-  if (eventStream) res.flushHeaders();
+  if (mediaType(response) === 'text/event-stream') res.flushHeaders();
   pipeline(response, res, () => {});
 }
 
@@ -259,25 +255,24 @@ async function proxyApplication(
   request.on('response', (response) => {
     // The timeout covers the wait for headers. A stream may pause after them.
     request.setTimeout(0);
-    const eventStream = mediaType(response) === 'text/event-stream';
-    void sendResponse(
-      res,
-      response,
+    const status = response.statusCode ?? 502;
+    const redirect =
+      REDIRECTS.has(status) && response.headers.location !== undefined;
+    const reply = {
       origin,
-      upstream.origin + route,
-      attach ? assets : undefined,
-      eventStream,
-    ).catch((error: unknown) => {
+      page: upstream.origin + route,
+      redirect,
+      inject:
+        attach &&
+        !redirect &&
+        !NO_FULL_BODY.has(status) &&
+        mediaType(response) === 'text/html',
+    };
+    void sendResponse(res, response, reply, assets).catch((error: unknown) => {
       response.destroy();
       sendFailure(
         res,
-        error instanceof Failure
-          ? error
-          : new Failure(
-              502,
-              'UPSTREAM',
-              'Local application response interrupted',
-            ),
+        upstreamFailure(error, 'Local application response interrupted'),
       );
     });
   });
@@ -292,9 +287,7 @@ async function proxyApplication(
     req.resume();
     sendFailure(
       res,
-      error instanceof Failure
-        ? error
-        : new Failure(502, 'UPSTREAM', 'Could not reach the local application'),
+      upstreamFailure(error, 'Could not reach the local application'),
     );
   });
   req.once('error', () => request.destroy());

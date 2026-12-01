@@ -6,8 +6,30 @@ function isHashRoute(hash: string) {
   return hash.startsWith('#/') || hash.startsWith('#!');
 }
 
+/** Call `notify` after each same-document navigation. */
+function watchHistory(notify: () => void) {
+  if (window.navigation) {
+    window.navigation.addEventListener('currententrychange', notify);
+    return;
+  }
+  for (const method of ['pushState', 'replaceState'] as const) {
+    const navigate = history[method];
+    history[method] = function (...args) {
+      navigate.apply(this, args);
+      notify();
+    };
+  }
+  window.addEventListener('popstate', notify);
+  window.addEventListener('hashchange', notify);
+}
+
 export function pageRoute({ page, revision }: OwnerBootstrap) {
   const upstream = /^https?:\/\//.test(page) ? new URL(page) : undefined;
+  const listeners = new Set<() => void>();
+  if (upstream)
+    watchHistory(() => {
+      for (const listener of listeners) listener();
+    });
   const address = () => {
     if (!upstream) return page;
     const path = location.href.slice(location.origin.length);
@@ -22,6 +44,8 @@ export function pageRoute({ page, revision }: OwnerBootstrap) {
 
   return {
     address,
+    /** The revision of the source that the page loaded. */
+    revision,
     /** A file source has a revision that proves element positions. */
     file: !upstream,
     context(): Context {
@@ -33,20 +57,10 @@ export function pageRoute({ page, revision }: OwnerBootstrap) {
       };
     },
     watch(update: () => void) {
-      if (!upstream) return;
-      if (window.navigation) {
-        window.navigation.addEventListener('currententrychange', update);
-        return;
-      }
-      for (const method of ['pushState', 'replaceState'] as const) {
-        const navigate = history[method];
-        history[method] = function (...args) {
-          navigate.apply(this, args);
-          update();
-        };
-      }
-      window.addEventListener('popstate', update);
-      window.addEventListener('hashchange', update);
+      listeners.add(update);
+      return () => {
+        listeners.delete(update);
+      };
     },
   };
 }

@@ -42,17 +42,24 @@ function dispatch(records: readonly MutationRecord[]) {
 }
 
 function pageObserver() {
-  if (!observer) {
-    observer = new MutationObserver(dispatch);
-    observer.observe(document, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeOldValue: true,
-    });
-  }
-  return observer;
+  if (observer) return;
+  observer = new MutationObserver(dispatch);
+  observer.observe(document, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeOldValue: true,
+  });
+}
+
+/** Whether a changed node is, or contains, an element that matches the selector. */
+export function containsMatch(node: Node, selector: string) {
+  return (
+    node instanceof Element &&
+    (Element.prototype.matches.call(node, selector) ||
+      !!Element.prototype.querySelector.call(node, selector))
+  );
 }
 
 export function watchPage(notify: Listener) {

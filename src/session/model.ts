@@ -65,13 +65,13 @@ export function createSession({
   };
 }
 
-export function expireIdle(session: Session, at: number): Session | null {
-  return at - session.lastWriteAt >= IDLE_LIMIT &&
+export function isIdleExpired(session: Session, at: number): boolean {
+  return (
+    at - session.lastWriteAt >= IDLE_LIMIT &&
     !session.reviews.length &&
     !session.instruction.trim() &&
     !session.feedback.length
-    ? null
-    : session;
+  );
 }
 
 function commit(session: Session, at: number, changes: Commit): Session {

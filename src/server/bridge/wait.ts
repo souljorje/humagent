@@ -7,8 +7,9 @@ import {
   type WaitEvent,
   type WaitResult,
 } from '@/protocol';
+import { appEntry } from '@/server/app-url';
 import { noStore } from '@/server/assets';
-import { appEntry, isUrl, sourceOf } from '@/server/pages/sources';
+import { isUrl, sourceOf } from '@/server/pages/sources';
 import {
   agentStatus,
   change,

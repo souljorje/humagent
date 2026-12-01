@@ -1,5 +1,4 @@
-import { type KeyedSaves, submitKeyed } from '@/client/core/keyed';
-import { FORM_TOOL, isMarkedFormAnswers } from '@/client/forms/answers';
+import { FORM_TOOL, type KeyedSaves, submitKeyed } from '@/client/core/keyed';
 import type { SavedReview } from '@/session';
 import type { Json, ObjectValue } from '@/shared/json';
 
@@ -10,7 +9,7 @@ import {
   isAnswer,
   readForm,
 } from './marked-controls';
-import { watchPage } from './mutations';
+import { containsMatch, watchPage } from './mutations';
 import type { PageRoute } from './route';
 
 const KEY = 'data-humagent-form';
@@ -21,26 +20,27 @@ const ANSWERS = 'input,textarea,select';
 // These attributes can give a control a new name or make it an answer.
 const ANSWER_ATTRIBUTES = ['name', 'multiple', 'disabled', 'form', 'type'];
 
-interface FormRead {
-  readonly form: HTMLFormElement;
+/**
+ * The input of one form key that the last read has not captured yet.
+ * Before the first snapshot, the input stays until that snapshot is restored.
+ */
+interface FormRecord {
+  /** The edited controls. A control that left its form no longer blocks a restore there. */
   readonly edited: Set<FormControl>;
-  pending: number;
+  /** The last reset event. */
   reset?: Event;
-  next?: FormRead;
-}
-
-interface FormState {
-  readonly edited: Set<string>;
-  reset?: Event;
-  reading?: FormRead;
+  /** The latest form element with this key. */
+  form?: HTMLFormElement;
+  /** The token of the latest read. A read clears the input only if no later read started. */
+  read?: object;
+  /** The answers of the last read. */
   recent?: Answers;
 }
 
 interface Binding {
   readonly saves: KeyedSaves;
   readonly route: PageRoute;
-  readonly states: Map<string, FormState>;
-  readonly mounted: WeakMap<HTMLFormElement, string>;
+  readonly records: Map<string, FormRecord>;
   page: string;
   saved?: ReadonlyMap<string, Answers>;
 }
@@ -86,6 +86,22 @@ function isObject(value: Json | undefined): value is ObjectValue {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function isMarkedFormAnswers(
+  data: Json | undefined,
+): data is ObjectValue {
+  return (
+    isObject(data) &&
+    Object.values(data).every(
+      (value) =>
+        value === null ||
+        typeof value === 'string' ||
+        typeof value === 'boolean' ||
+        (Array.isArray(value) &&
+          value.every((item) => typeof item === 'string')),
+    )
+  );
+}
+
 function readSnapshot(drafts: readonly SavedReview[], page: string) {
   const saved = new Map<string, Answers>();
   for (const { key, tool, context, data, local } of drafts) {
@@ -105,58 +121,94 @@ function readSnapshot(drafts: readonly SavedReview[], page: string) {
   return saved;
 }
 
+function isReset(record: FormRecord | undefined, form?: HTMLFormElement) {
+  const reset = record?.reset;
+  return !!reset && !reset.defaultPrevented && (!form || reset.target === form);
+}
+
+/** The key of a marked form, its record, and its saved answers. */
+function lookupForm(binding: Binding, form: HTMLFormElement) {
+  const key = formKey(form)!;
+  const record = binding.records.get(key);
+  const saved = isReset(record) ? undefined : binding.saved?.get(key);
+  return { key, record, saved };
+}
+
 function restore(
   form: HTMLFormElement,
   answers: Answers,
-  reading?: FormRead,
+  record?: FormRecord,
   names?: ReadonlySet<string>,
 ) {
-  if (reading?.reset && !reading.reset.defaultPrevented) return;
+  if (isReset(record, form)) return;
   const edited = new Set<string>();
-  for (const control of reading?.edited ?? [])
+  for (const control of record?.edited ?? [])
     if (control.form === form) edited.add(control.name);
   fill(form, answers, edited, names);
 }
 
-function reconcile(
-  binding: Binding,
-  {
-    initial = false,
-    routeChanged = false,
-    added,
-  }: {
-    initial?: boolean;
-    routeChanged?: boolean;
-    added?: ReadonlyMap<HTMLFormElement, ReadonlySet<string>>;
-  } = {},
-) {
-  const { mounted, saved, states } = binding;
+/** Before the first snapshot, every edited name keeps its answer. */
+function editedNames(record: FormRecord) {
+  return new Set(Array.from(record.edited, (control) => control.name));
+}
+
+function restoreInitial(binding: Binding) {
   for (const form of forms()) {
-    const key = formKey(form)!;
-    const changed = mounted.get(form) !== key;
-    mounted.set(form, key);
-    const state = states.get(key);
-    const recent = state?.recent;
-    const answers =
-      !state?.reset || state.reset.defaultPrevented
-        ? saved?.get(key)
-        : undefined;
-    const reading = state?.reading?.form === form ? state.reading : undefined;
-    if (!initial) {
-      const available = recent ?? answers;
-      if (!available) continue;
-      // Refill a whole form only when it is new. Otherwise fill only the added controls.
-      if (changed || (!reading && routeChanged))
-        restore(form, available, reading);
-      else {
-        const names = added?.get(form);
-        if (names) restore(form, available, reading, names);
-      }
+    const { key, record, saved } = lookupForm(binding, form);
+    // The last read came from another form element, so this one needs its answers.
+    if (record?.recent && record.form !== form)
+      restore(form, record.recent, record);
+    if (saved) fill(form, saved, record && editedNames(record));
+    if (record?.recent) record.recent = readForm(form, key);
+  }
+  for (const record of binding.records.values())
+    if (!record.read) clearInput(record);
+  showFailures(binding);
+}
+
+/** The marked forms that the page added, or that got a new key. */
+function newForms(records: readonly MutationRecord[]) {
+  const created = new Set<HTMLFormElement>();
+  for (const { type, target, attributeName, oldValue, addedNodes } of records) {
+    if (type === 'attributes') {
+      if (
+        attributeName === KEY &&
+        target instanceof HTMLFormElement &&
+        formKey(target) !== oldValue
+      )
+        created.add(target);
       continue;
     }
-    if (changed && recent) restore(form, recent, reading);
-    if (answers) fill(form, answers, state?.edited);
-    if (recent) state.recent = readForm(form, key);
+    for (const node of addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (Element.prototype.matches.call(node, FORM))
+        created.add(node as HTMLFormElement);
+      for (const form of Element.prototype.querySelectorAll.call(node, FORM))
+        created.add(form as HTMLFormElement);
+    }
+  }
+  return created;
+}
+
+function reconcileMutations(
+  binding: Binding,
+  records: readonly MutationRecord[],
+  added: ReadonlyMap<HTMLFormElement, ReadonlySet<string>>,
+  routeChanged: boolean,
+) {
+  const created = newForms(records);
+  for (const form of forms()) {
+    const { record, saved } = lookupForm(binding, form);
+    const available = record?.recent ?? saved;
+    if (!available) continue;
+    const reading = !!record?.read && record.form === form;
+    // Refill a whole form only when it is new. Otherwise fill only the added controls.
+    if (created.has(form) || (routeChanged && !reading))
+      restore(form, available, record);
+    else {
+      const names = added.get(form);
+      if (names) restore(form, available, record, names);
+    }
   }
   showFailures(binding);
 }
@@ -172,24 +224,31 @@ function syncRoute(
   return true;
 }
 
-function startRead(state: FormState, form: HTMLFormElement) {
-  const previous = state.reading;
-  if (previous?.form === form) return previous;
-  const reading: FormRead = { form, edited: new Set(), pending: 0 };
-  if (previous) previous.next = reading;
-  state.reading = reading;
-  return reading;
+function clearInput(record: FormRecord) {
+  record.edited.clear();
+  record.reset = undefined;
 }
 
-function restoreReplacement(reading: FormRead, key: string, answers: Answers) {
-  if (reading.form.isConnected) return;
-  // Carry answers through replacements in event order, even if they are already detached.
-  for (let next = reading.next; next; next = next.next) {
-    if (formKey(next.form) !== key) continue;
-    restore(next.form, answers, next);
-    return;
-  }
-  for (const form of forms()) if (formKey(form) === key) fill(form, answers);
+function endRead(binding: Binding, record: FormRecord, read: object) {
+  if (record.read !== read) return;
+  record.read = undefined;
+  // Keep the input before the first snapshot, so that its restoration skips it.
+  if (binding.saved) clearInput(record);
+}
+
+/** Carry answers from a replaced form to the latest connected form with this key. */
+function restoreReplacement(
+  record: FormRecord,
+  form: HTMLFormElement,
+  key: string,
+  answers: Answers,
+) {
+  if (form.isConnected) return;
+  const latest =
+    record.form?.isConnected && formKey(record.form) === key
+      ? record.form
+      : [...forms()].findLast((other) => formKey(other) === key);
+  if (latest) restore(latest, answers, record);
 }
 
 function onFormEvent(binding: Binding, event: Event) {
@@ -206,32 +265,26 @@ function onFormEvent(binding: Binding, event: Event) {
     event.preventDefault();
     event.stopImmediatePropagation();
   }
-  const { route, saves } = binding;
+  const { route, saves, records } = binding;
   syncRoute(binding, saves.session.snapshot()?.session.pending);
   const context = route.context();
-  const state: FormState = binding.states.get(key) ?? { edited: new Set() };
-  binding.states.set(key, state);
-  const edited = type !== 'invalid' ? control : undefined;
-  if (!binding.saved) {
-    if (type === 'reset') state.reset = event;
-    else if (edited) state.edited.add(edited.name);
-  }
+  const record: FormRecord = records.get(key) ?? { edited: new Set() };
+  records.set(key, record);
+  if (type === 'reset') record.reset = event;
+  else if (control && type !== 'invalid') record.edited.add(control);
+  record.form = form;
   if (event instanceof InputEvent && event.isComposing) return;
-  if (binding.mounted.has(form)) binding.mounted.set(form, key);
-  const reading = startRead(state, form);
-  if (type === 'reset') reading.reset = event;
-  else if (edited) reading.edited.add(edited);
-  reading.pending++;
+  const read = {};
+  record.read = read;
   const job = submitKeyed(saves, key, async () => {
     // Wait for page handlers and the native reset action, even if a write is held.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    if (--reading.pending === 0 && state.reading === reading)
-      state.reading = undefined;
+    endRead(binding, record, read);
     if (formKey(form) !== key || (type === 'reset' && event.defaultPrevented))
       return;
     const answers = readForm(form, key);
-    state.recent = answers;
-    restoreReplacement(reading, key, answers);
+    record.recent = answers;
+    restoreReplacement(record, form, key, answers);
     const comment = Element.prototype.getAttribute.call(form, COMMENT);
     return {
       type,
@@ -242,14 +295,6 @@ function onFormEvent(binding: Binding, event: Event) {
     };
   });
   void job.then(() => showFailures(binding));
-}
-
-function containsElement(node: Node, selector: string) {
-  return (
-    node instanceof Element &&
-    (Element.prototype.matches.call(node, selector) ||
-      !!Element.prototype.querySelector.call(node, selector))
-  );
 }
 
 function affectsForms({
@@ -263,7 +308,7 @@ function affectsForms({
     return attributeName === KEY && target instanceof HTMLFormElement;
   return (
     type === 'childList' &&
-    [...addedNodes, ...removedNodes].some((node) => containsElement(node, FORM))
+    [...addedNodes, ...removedNodes].some((node) => containsMatch(node, FORM))
   );
 }
 
@@ -299,8 +344,7 @@ export function bindMarkedForms(saves: KeyedSaves, route: PageRoute) {
     saves,
     route,
     page: route.address(),
-    states: new Map(),
-    mounted: new WeakMap(),
+    records: new Map(),
   };
   for (const type of [
     'input',
@@ -321,22 +365,21 @@ export function bindMarkedForms(saves: KeyedSaves, route: PageRoute) {
         attributeName === KEY &&
         target instanceof HTMLFormElement &&
         formKey(target) === null
-      ) {
-        binding.mounted.delete(target);
+      )
         showStatus(target, '');
-      }
     const added = addedFields(records);
-    if (added.size || records.some(affectsForms)) reconcile(binding, { added });
+    if (added.size || records.some(affectsForms))
+      reconcileMutations(binding, records, added, false);
   });
   route.watch(() => {
     if (syncRoute(binding, saves.session.snapshot()?.session.pending))
-      reconcile(binding, { routeChanged: true });
+      reconcileMutations(binding, [], new Map(), true);
   });
   return {
     accept(drafts: readonly SavedReview[]) {
       const initial = binding.saved === undefined;
       binding.saved = readSnapshot(drafts, route.address());
-      if (initial) reconcile(binding, { initial });
+      if (initial) restoreInitial(binding);
     },
     keys: () => new Set([...forms()].map((form) => formKey(form)!)),
   };

@@ -1,10 +1,12 @@
 /** Save the answers of a keyed form as one draft for each key. */
-import { FORM_TOOL } from '@/client/forms/answers';
 import type { Context, Summary } from '@/session';
 import { cloneJson, type ObjectValue } from '@/shared/json';
 
 import type { OwnerSession } from './session';
 import type { Save, Submissions } from './submissions';
+
+/** The tool of the draft that a marked form saves. */
+export const FORM_TOOL = 'form';
 
 export interface KeyedAnswers {
   readonly values: ObjectValue;
@@ -56,30 +58,21 @@ async function saveDraft(
   for (let active = session.writing(); active; active = session.writing())
     await active;
   if (!current()) return false;
-  let error = '';
-  const saved = await session.saveDraft(
-    {
-      key,
-      ...(answers.partitions
-        ? { local: cloneJson({ formPartitions: answers.partitions }) }
-        : {}),
-      review: {
-        data: cloneJson(answers.values),
-        summary,
-        changes: [],
-        targets: [],
-        tool: FORM_TOOL,
-        context,
-      },
+  const failure = await session.saveDraft({
+    key,
+    ...(answers.partitions
+      ? { local: cloneJson({ formPartitions: answers.partitions }) }
+      : {}),
+    review: {
+      data: cloneJson(answers.values),
+      summary,
+      changes: [],
+      targets: [],
+      tool: FORM_TOOL,
+      context,
     },
-    (message) => {
-      error = message;
-    },
-  );
-  if (!saved)
-    throw new Error(
-      error || session.error() || 'The draft could not be saved.',
-    );
+  });
+  if (failure) throw new Error(failure);
   return true;
 }
 

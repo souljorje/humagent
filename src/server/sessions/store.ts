@@ -6,7 +6,7 @@ import { writeJson } from '@/server/storage';
 import {
   apply,
   createSession,
-  expireIdle,
+  isIdleExpired,
   type Session,
   type Write,
 } from '@/session';
@@ -64,8 +64,8 @@ export function openStore(home: string): Store {
       });
       continue;
     }
-    if (expireIdle(session, Date.now())) store.sessions.set(id, session);
-    else fs.rmSync(name);
+    if (isIdleExpired(session, Date.now())) fs.rmSync(name);
+    else store.sessions.set(id, session);
   }
   return store;
 }
@@ -117,6 +117,7 @@ export function openSession(
   return session;
 }
 
+/** Apply and store one write. The runtime removes a session when the result is null. */
 export function write(store: Store, session: Session, input: Write) {
   const result = apply(session, input);
   if (!result.ok)
@@ -125,6 +126,7 @@ export function write(store: Store, session: Session, input: Write) {
       result.code,
       result.message,
     );
-  if (result.session !== session) commit(store, result.session, session.id);
+  if (result.session && result.session !== session)
+    commit(store, result.session, session.id);
   return result;
 }

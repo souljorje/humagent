@@ -1,16 +1,13 @@
-import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { Hono } from 'hono';
 
-import { loadAssets } from './assets';
 import { fail, JSON_HEADERS, notFound } from './bridge/http';
 import { registerRpc } from './bridge/rpc';
 import { type Env, listen } from './listener';
 import { claimDirectory } from './record';
-import { closeRuntime, type Runtime, sweepIdle } from './runtime';
-import { openStore } from './sessions/store';
+import { closeRuntime, createRuntime, type Runtime } from './runtime';
 import { version } from './version';
 
 interface ServerOptions {
@@ -25,18 +22,7 @@ export async function createServer(options: ServerOptions) {
   const claim = claimDirectory(directory);
   let runtime: Runtime | undefined;
   try {
-    const state: Runtime = {
-      directory,
-      claim,
-      assets: loadAssets(),
-      token: randomBytes(32).toString('hex'),
-      store: openStore(directory),
-      pages: new Map(),
-      retired: new Set(),
-      waiting: new Map(),
-      working: new Set(),
-      origin: '',
-    };
+    const state = createRuntime(directory, claim);
     runtime = state;
     const app = new Hono<Env>().onError(fail).notFound(notFound);
     app.get('/health', () =>
@@ -55,7 +41,6 @@ export async function createServer(options: ServerOptions) {
     state.origin = origin;
     state.listener = server;
     claim.publish({ origin, token: state.token, version });
-    state.sweep = setInterval(sweepIdle, 60_000, state).unref();
     return { origin, close: () => closeRuntime(state) };
   } catch (error) {
     if (runtime) await closeRuntime(runtime);

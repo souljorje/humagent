@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 
 import { jsonValue, marker, review } from '@/protocol/schemas';
-import { appOrigin, appUrl } from '@/server/pages/sources';
+import { appOrigin, tryAppUrl } from '@/server/app-url';
 import { migrateSession, type Session } from '@/session';
 import { cloneJson } from '@/shared/json';
 import { ensure, object } from '@/shared/validate';
@@ -68,18 +68,10 @@ function validateReferences({ reviews, feedback, receipt }: Session) {
   );
 }
 
-function canonicalUrl(value: string) {
-  try {
-    return appUrl(value);
-  } catch {
-    return undefined;
-  }
-}
-
 function canonicalAppSession(session: Session, upstream: URL): Session {
   const reviews = session.reviews.map((review) => {
     const savedPage = review.context.page;
-    const page = canonicalUrl(savedPage);
+    const page = tryAppUrl(savedPage);
     if (page?.origin !== upstream.origin) return review;
     const fragment = savedPage.indexOf('#');
     if (fragment !== -1) page.hash = savedPage.slice(fragment);
@@ -94,6 +86,14 @@ function canonicalAppSession(session: Session, upstream: URL): Session {
   };
 }
 
+/** Older formats predate one session for each app origin. Current files are canonical. */
+function migrateFile(file: unknown, modified: number) {
+  const session = migrateSession(file, modified);
+  const upstream =
+    session.source.kind === 'url' && tryAppUrl(session.source.value);
+  return upstream ? canonicalAppSession(session, upstream) : session;
+}
+
 export function readSession(
   file: unknown,
   id: string,
@@ -101,7 +101,7 @@ export function readSession(
 ): Session {
   object(file, 'Session file');
   const value =
-    file.format === FORMAT ? file.session : migrateSession(file, modified);
+    file.format === FORMAT ? file.session : migrateFile(file, modified);
   object(value, 'Stored session');
   ensure(
     value.id === id && Array.isArray(value.reviews),
@@ -117,7 +117,5 @@ export function readSession(
     source: { root: __, ...source },
     ...session
   } = parsed.data;
-  const restored = { ...session, source };
-  const upstream = source.kind === 'url' && canonicalUrl(source.value);
-  return upstream ? canonicalAppSession(restored, upstream) : restored;
+  return { ...session, source };
 }

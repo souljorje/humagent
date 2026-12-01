@@ -1,5 +1,7 @@
 import type { Target } from '@/session';
 
+import { containsMatch } from './mutations';
+
 const GENERATED_PART = /^([a-z][\w-]*)(?:#(.+)|:nth-of-type\(\d+\))?$/i;
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6}) ?|([^\r\n\f]))/gi;
 
@@ -7,8 +9,8 @@ interface Locator {
   readonly id?: string;
   readonly idSelector?: string;
   readonly scope?: string;
-  readonly path?: string;
-  readonly segments?: readonly { parent: string; child: string }[];
+  /** The parts of a generated selector, from the root to the target. */
+  readonly parts?: readonly string[];
   readonly broad?: boolean;
 }
 
@@ -25,39 +27,22 @@ export function watchLocator({ id, selector }: Target): Locator {
   if (!selector) return { id, idSelector };
   // Saved selectors outside the generated grammar can depend on any node.
   let scope: string | undefined;
-  const path: string[] = [];
+  const parts: string[] = [];
   for (const part of selector.split(' > ')) {
     const match = GENERATED_PART.exec(part);
     if (!match) return { broad: true };
     const [, tag, escaped] = match;
     if (escaped) {
-      if (path.length || !(scope = generatedId(escaped)))
+      if (parts.length || !(scope = generatedId(escaped)))
         return { broad: true };
-      path.push(part);
-    } else path.push(tag!);
+      parts.push(part);
+    } else parts.push(tag!);
   }
-  return {
-    id,
-    idSelector,
-    scope,
-    path: path.join(' > '),
-    segments: path.map((child, index) => ({
-      parent: path.slice(0, index).join(' > '),
-      child,
-    })),
-  };
-}
-
-function has(node: Node, selector: string) {
-  return (
-    node instanceof Element &&
-    (Element.prototype.matches.call(node, selector) ||
-      !!Element.prototype.querySelector.call(node, selector))
-  );
+  return { id, idSelector, scope, parts };
 }
 
 function affectsLocator(
-  { id, idSelector, scope, path, segments, broad }: Locator,
+  { id, idSelector, scope, parts, broad }: Locator,
   {
     target,
     type,
@@ -88,7 +73,7 @@ function affectsLocator(
   if (
     element &&
     ((idSelector && Element.prototype.closest.call(element, idSelector)) ||
-      (path && Element.prototype.closest.call(element, path)))
+      (parts && Element.prototype.closest.call(element, parts.join(' > '))))
   )
     return true;
   if (type !== 'childList') return false;
@@ -96,15 +81,17 @@ function affectsLocator(
   // A direct sibling can change a positional segment of the path.
   return [...addedNodes, ...removedNodes].some(
     (node) =>
-      (!!idSelector && has(node, idSelector)) ||
+      (!!idSelector && containsMatch(node, idSelector)) ||
       (node instanceof Element &&
-        segments?.some(({ parent, child }) =>
-          parent
-            ? element &&
-              Element.prototype.matches.call(element, parent) &&
-              Element.prototype.matches.call(node, child)
-            : has(node, child),
-        )),
+        !!parts?.some((child, index) => {
+          if (!index) return containsMatch(node, child);
+          const parent = parts.slice(0, index).join(' > ');
+          return (
+            !!element &&
+            Element.prototype.matches.call(element, parent) &&
+            Element.prototype.matches.call(node, child)
+          );
+        })),
   );
 }
 

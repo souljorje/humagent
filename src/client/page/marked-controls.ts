@@ -205,49 +205,19 @@ function fillSelect(
   values: readonly Json[],
   index: number,
   end: number,
-  later: ReadonlySet<string>,
 ) {
   const available = new Map<string, number>();
   for (const { value } of el.options)
     available.set(value, (available.get(value) ?? 0) + 1);
-
-  // An entry only this select can restore anchors its part of a legacy array.
-  let anchor = end - 1;
-  for (; anchor > index; anchor--) {
-    const value = values[anchor];
-    if (typeof value === 'string' && available.has(value) && !later.has(value))
-      break;
-  }
-
-  // Consume the select's entries in saved order, even if its options moved.
+  // Consume the select's entries in saved order. Skip the entries before its first option.
+  // Stop at the next entry that it cannot take, which belongs to a later select.
   const selected = new Map<string, number>();
-  while (index < end) {
+  for (; index < end; index++) {
     const value = values[index];
     if (typeof value !== 'string') break;
     const count = selected.get(value) ?? 0;
-    if (count >= (available.get(value) ?? 0)) {
-      if (index >= anchor && later.has(value)) {
-        // A repeat can mark the next select after an option disappeared here.
-        const repeat = values.indexOf(value, index + 1);
-        if (
-          available.has(value) ||
-          repeat < 0 ||
-          repeat >= end ||
-          !values
-            .slice(index + 1, repeat)
-            .some(
-              (next) =>
-                typeof next === 'string' &&
-                (available.get(next) ?? 0) > (selected.get(next) ?? 0),
-            )
-        )
-          break;
-      }
-      index++;
-      continue;
-    }
-    selected.set(value, count + 1);
-    index++;
+    if (count < (available.get(value) ?? 0)) selected.set(value, count + 1);
+    else if (selected.size) break;
   }
   selectOptions(el, selected);
   return index;
@@ -285,15 +255,7 @@ function fillValues(
             selected.set(value, (selected.get(value) ?? 0) + 1);
         }
         selectOptions(el, selected);
-      } else {
-        const later = new Set(
-          group
-            .slice(position + 1)
-            .filter(isMultiple)
-            .flatMap((next) => Array.from(next.options, ({ value }) => value)),
-        );
-        index = fillSelect(el, values, index, end, later);
-      }
+      } else index = fillSelect(el, values, index, end);
     } else {
       const value = values[index++];
       scalars--;

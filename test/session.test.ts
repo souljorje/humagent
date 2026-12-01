@@ -6,8 +6,8 @@ import {
   apply,
   createSession,
   deliveryView,
-  expireIdle,
   type Feedback,
+  isIdleExpired,
   migrateSession,
   ownerView,
   type PageResolution,
@@ -720,8 +720,8 @@ test('expire empty sessions at three days since their last write and clean only 
     update(cleared, { type: 'take', receipt: 'unused' }, 'agent', threshold),
     cleared,
   );
-  assert.strictEqual(expireIdle(cleared, threshold - 1), cleared);
-  assert.equal(expireIdle(cleared, threshold), null);
+  assert.equal(isIdleExpired(cleared, threshold - 1), false);
+  assert.equal(isIdleExpired(cleared, threshold), true);
 
   const instruction = update(start(), {
     type: 'setInstruction',
@@ -730,7 +730,7 @@ test('expire empty sessions at three days since their last write and clean only 
   const queued = send(draft, 'batch', ['draft']);
   const delivered = take(queued, 'receipt').session;
   for (const session of [draft, instruction, queued, delivered]) {
-    assert.strictEqual(expireIdle(session, threshold), session);
+    assert.equal(isIdleExpired(session, threshold), false);
     assert.strictEqual(
       success(session, { type: 'clean' }, 'agent').session,
       session,
@@ -741,7 +741,10 @@ test('expire empty sessions at three days since their last write and clean only 
     { type: 'complete', receipt: 'receipt' },
     'agent',
   );
-  assert.equal(expireIdle(completed, completed.lastWriteAt + threeDays), null);
+  assert.equal(
+    isIdleExpired(completed, completed.lastWriteAt + threeDays),
+    true,
+  );
   assert.equal(
     success({ ...queued, ended: true }, { type: 'clean' }, 'agent').session,
     null,

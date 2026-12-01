@@ -1,4 +1,4 @@
-export { apply, createSession, expireIdle, IDLE_LIMIT } from './model';
+export { apply, createSession, IDLE_LIMIT, isIdleExpired } from './model';
 export { migrateSession } from './migration';
 export { agentView, deliveryView, ownerView } from './views';
 export type {

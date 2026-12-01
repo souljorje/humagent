@@ -1,5 +1,4 @@
 import type { Plugin } from '@/plugin-api';
-import type { OwnerBootstrap } from '@/protocol';
 import type { PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
@@ -68,7 +67,6 @@ interface PreviewOwner {
 }
 
 interface PageState {
-  readonly bootstrap: OwnerBootstrap;
   readonly ingress: ReviewIngress;
   readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
   readonly route: PageRoute;
@@ -251,7 +249,7 @@ function locate(
   read: (element: Element) => string,
 ): LocatedTarget | undefined {
   // The revision of a URL source does not change with the DOM, so it cannot prove positions.
-  const positional = state.positional && revision === state.bootstrap.revision;
+  const positional = state.positional && revision === state.route.revision;
   const element = findTarget(target, positional, read);
   if (!element) return;
   return {
@@ -475,7 +473,7 @@ function resolutionReport(state: PageState): ResolutionReport {
     otherPage,
     resolution: {
       page: state.page,
-      revision: state.bootstrap.revision,
+      revision: state.route.revision,
       reviews: Object.fromEntries(entries),
     },
   };
@@ -587,24 +585,38 @@ function listenForTools(
     );
 }
 
+/** Run `run` once in the next turn of `queue`, however often the result is called before. */
+function coalesce(queue: (callback: () => void) => unknown, run: () => void) {
+  let queued = false;
+  return () => {
+    if (queued) return;
+    queued = true;
+    queue(() => {
+      queued = false;
+      run();
+    });
+  };
+}
+
 export function createPage(
-  bootstrap: OwnerBootstrap,
   route: PageRoute,
   ingress: ReviewIngress,
   sheets: ReadonlyMap<string, CSSStyleSheet>,
   update: () => void,
 ) {
-  let frame: number | undefined;
+  const schedule = coalesce(requestAnimationFrame, update);
   let passes = 0;
-  const schedule = () => {
-    if (frame !== undefined) return;
-    frame = requestAnimationFrame(() => {
-      frame = undefined;
-      update();
-    });
-  };
+  const microtask = coalesce(queueMicrotask, () => {
+    if (passes++ === 0)
+      requestAnimationFrame(() => {
+        passes = 0;
+      });
+    update();
+  });
+  // A page that reverts foreign DOM changes in its own observer could loop forever in microtasks.
+  const updateBeforePaint = () =>
+    passes < MICROTASK_PASSES ? microtask() : schedule();
   const state: PageState = {
-    bootstrap,
     route,
     ingress,
     sheets,
@@ -623,21 +635,6 @@ export function createPage(
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  let queued = false;
-  // A page that reverts foreign DOM changes in its own observer could loop forever in microtasks.
-  const updateBeforePaint = () => {
-    if (queued) return;
-    if (passes >= MICROTASK_PASSES) return schedule();
-    if (passes++ === 0)
-      requestAnimationFrame(() => {
-        passes = 0;
-      });
-    queued = true;
-    queueMicrotask(() => {
-      queued = false;
-      update();
-    });
-  };
   watchPage((records) => {
     state.dirty ||= invalidates(records, state.elements, state.locators);
     if (state.dirty) updateBeforePaint();

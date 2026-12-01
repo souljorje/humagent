@@ -72,15 +72,20 @@ function saveDraft(
       },
     });
   if (!selection.captured) return Promise.resolve(false);
-  return session.saveDraft({
-    review: {
-      ...fields,
-      changes,
-      tool: plugin.id,
-      targets,
-      context,
-    },
-  });
+  return session
+    .saveDraft({
+      review: {
+        ...fields,
+        changes,
+        tool: plugin.id,
+        targets,
+        context,
+      },
+    })
+    .then((failure) => {
+      if (failure) throw new Error(failure);
+      return true;
+    });
 }
 
 function afterSaves<T>(
@@ -140,9 +145,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   styles.replaceSync(variables + css);
   const sheets = pluginStyles(plugins.values());
   const shadow = mountOverlay([styles]);
-  const page = createPage(bootstrap, route, ingress, sheets, () =>
-    overlay.renderPage(),
-  );
+  const page = createPage(route, ingress, sheets, () => overlay.renderPage());
   const client: Client = {
     session,
     route,

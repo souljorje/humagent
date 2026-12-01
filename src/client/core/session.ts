@@ -23,7 +23,7 @@ interface Runtime {
   readonly connection: Signal<Connection>;
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
   readonly error: Signal<string>;
-  readonly writing: Signal<Promise<boolean> | undefined>;
+  readonly writing: Signal<Promise<string | undefined> | undefined>;
   readonly busy: () => boolean;
   readonly accept: (snapshot: OwnerSnapshot) => void;
   socket?: WebSocket;
@@ -162,17 +162,16 @@ function open(runtime: Runtime) {
   }
 }
 
+/** Resolve to the failure message, or to nothing on success. */
 async function performWrite(
   runtime: Runtime,
   request: (options: { signal: AbortSignal }) => Promise<OwnerSnapshot>,
-  report: (message: string) => void,
 ) {
   runtime.error.set('');
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
   try {
     receive(runtime, await request({ signal: controller.signal }));
-    return true;
   } catch (cause) {
     const message = controller.signal.aborted
       ? 'The request timed out.'
@@ -182,24 +181,34 @@ async function performWrite(
       void checkAccess(runtime);
     } else if (terminal(cause) && runtime.connection() !== 'stopped')
       stop(runtime, message);
-    else report(message);
-    return false;
+    return message;
   } finally {
     clearTimeout(deadline);
   }
 }
 
+/** Resolve to the failure message, or to nothing on success. */
 function write(
   runtime: Runtime,
   request: Parameters<typeof performWrite>[1],
-  report = runtime.error.set,
-) {
-  if (refuseWrite(runtime, report)) return Promise.resolve(false);
+): Promise<string | undefined> {
+  const reason = writeBlock(runtime);
+  if (reason) return Promise.resolve(reason);
   const writing = Promise.resolve()
-    .then(() => performWrite(runtime, request, report))
+    .then(() => performWrite(runtime, request))
     .finally(() => runtime.writing.set(undefined));
   runtime.writing.set(writing);
   return writing;
+}
+
+/** Write, show a failure as the session error, and resolve to whether the write succeeded. */
+async function writeOrReport(
+  runtime: Runtime,
+  request: Parameters<typeof performWrite>[1],
+) {
+  const message = await write(runtime, request);
+  if (message) runtime.error.set(message);
+  return !message;
 }
 
 export function ownerSession(
@@ -211,7 +220,7 @@ export function ownerSession(
     origin,
     auth: { role: 'owner', key: key ?? '' },
   });
-  const writing = signal<Promise<boolean> | undefined>(undefined);
+  const writing = signal<Promise<string | undefined> | undefined>(undefined);
   const runtime: Runtime = {
     client,
     url: socketUrl(origin),
@@ -233,20 +242,19 @@ export function ownerSession(
     busy: runtime.busy,
     writing: runtime.writing,
     error: runtime.error,
-    saveDraft: (
-      input: Input<'saveDraft'>,
-      report?: (message: string) => void,
-    ) => write(runtime, (options) => client.saveDraft(input, options), report),
+    /** Resolve to the failure message, or to nothing on success. */
+    saveDraft: (input: Input<'saveDraft'>) =>
+      write(runtime, (options) => client.saveDraft(input, options)),
     editDraft: (input: Input<'editDraft'>) =>
-      write(runtime, (options) => client.editDraft(input, options)),
+      writeOrReport(runtime, (options) => client.editDraft(input, options)),
     removeDraft: (id: string) =>
-      write(runtime, (options) => client.removeDraft({ id }, options)),
+      writeOrReport(runtime, (options) => client.removeDraft({ id }, options)),
     setInstruction: (instruction: string) =>
-      write(runtime, (options) =>
+      writeOrReport(runtime, (options) =>
         client.setInstruction({ instruction }, options),
       ),
     send: (input: Input<'send'>) =>
-      write(runtime, (options) => client.send(input, options)),
+      writeOrReport(runtime, (options) => client.send(input, options)),
   };
 }
 
@@ -265,9 +273,9 @@ export function writeBlock(session: OwnerState, allowBusy = false) {
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }
 
-export function refuseWrite(session: OwnerState, report = session.error.set) {
+export function refuseWrite(session: OwnerState) {
   const reason = writeBlock(session);
   if (!reason) return false;
-  report(reason);
+  session.error.set(reason);
   return true;
 }
