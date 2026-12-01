@@ -34,14 +34,15 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `src/server/sessions/` | Loads and migrates sessions. Applies writes through the session model and persists the result. |
 | `src/session/` | Defines the session state, write rules, change order, and views for each role. |
 | `src/client/start.ts` | Connects the browser session, page, forms, and controls. |
+| `src/client/dom.ts`, `src/client/signal.ts` | Provide DOM helpers and reactive values for the client. |
 | `src/client/core/` | Tracks the connection and latest snapshot. Queues form saves so Send can wait for them. |
 | `src/client/page/` | Captures and resolves targets. Applies and undoes previews in the reviewed page. |
 | `src/client/ui/` | Renders the controls, editors, markers, and draft composer. |
-| `src/client/ui/kit/` | Provides shared buttons, tooltip anchors, feedback inputs, and field styles for the UI and plugin panels. |
+| `src/client/ui/kit/` | Provides reusable controls, tooltips, icons, and styles for the browser UI. |
 | `src/client/forms/` | Defines fields for plugin panels. Binds page forms and reads their native controls. |
 | `src/client/reviews.ts` | Validates new and saved reviews for the browser. Builds review summaries. |
 | `src/plugin-api.ts`, `plugins/` | Define the plugin contract and the built-in Comment and Text Edit tools. |
-| `src/shared/` | Holds common limits, data helpers, signals, and styles. |
+| `src/shared/` | Holds runtime-neutral limits, data helpers, errors, validation, and marker positions. |
 | `src/examples/`, `test/` | Hold the demo and tests. |
 | `vite.config.ts` | Builds the browser and Node bundles and the public declarations. |
 

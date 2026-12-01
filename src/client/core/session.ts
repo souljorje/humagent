@@ -1,3 +1,4 @@
+import { type Signal, signal } from '@/client/signal';
 import { type Client, createClient, type Input, RpcError } from '@/protocol';
 import {
   LIVE_HEARTBEAT_MS,
@@ -8,7 +9,6 @@ import {
   type OwnerSnapshot,
 } from '@/protocol/contracts';
 import { errorMessage } from '@/shared/errors';
-import { type Signal, signal } from '@/shared/signal';
 
 export type Connection =
   'connecting' | 'connected' | 'reconnecting' | 'stopped';

@@ -1,7 +1,6 @@
 import type { DraftInput, Plugin } from '@/plugin-api';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import type { SavedReview } from '@/session';
-import { signal } from '@/shared/signal';
 
 import { keyedSaves } from './core/keyed';
 import { definePageApi } from './core/page-api';
@@ -18,11 +17,12 @@ import {
 import { pluginStyles } from './page/plugin-styles';
 import { pageRoute } from './page/route';
 import { pluginRegistry, type ReviewIngress, reviewIngress } from './reviews';
+import { signal } from './signal';
 import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
 
+import variables from './ui/kit/variables.css?inline';
 import css from './ui/styles.css?inline';
-import variables from '@/shared/styles/variables.css?inline';
 
 const TEXT_UNAVAILABLE = 'Selected text is unavailable in the source.';
 

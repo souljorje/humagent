@@ -1,5 +1,5 @@
+import { signal } from '@/client/signal';
 import { errorMessage } from '@/shared/errors';
-import { signal } from '@/shared/signal';
 
 export type Save = (current: () => boolean) => Promise<boolean>;
 

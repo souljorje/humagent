@@ -1,6 +1,6 @@
+import { createElement } from '@/client/dom';
 import type { Plugin } from '@/plugin-api';
 import type { Context, PageResolution, SavedReview, Target } from '@/session';
-import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
 
 import type { ReviewIngress } from '../reviews';

@@ -1,4 +1,4 @@
-@import '@/shared/styles/tooltips.css';
+@import './kit/tooltips.css';
 @import './kit/controls.css';
 @import './kit/inputs.css';
 

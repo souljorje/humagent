@@ -1,5 +1,5 @@
+import { createElement } from '@/client/dom';
 import type { Plugin } from '@/plugin-api';
-import { createElement } from '@/shared/dom';
 
 export function pluginStyles(plugins: Iterable<Plugin>) {
   const sheets = new Map<string, CSSStyleSheet>();

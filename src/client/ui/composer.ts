@@ -1,5 +1,5 @@
+import { createElement, setText } from '@/client/dom';
 import type { SavedReview } from '@/session';
-import { createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
 
 import { type OwnerState, writeBlock } from '../core/session';

@@ -1,4 +1,4 @@
-import { createElement } from './dom';
+import { createElement } from '@/client/dom';
 
 interface Tooltip {
   readonly root: ShadowRoot;

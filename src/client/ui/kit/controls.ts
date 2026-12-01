@@ -1,5 +1,6 @@
-import { createElement } from '@/shared/dom';
-import { icon } from '@/shared/icons';
+import { createElement } from '@/client/dom';
+
+import { icon } from './icons';
 
 export function feedbackInput(maxLength: number, placeholder = '') {
   return createElement('textarea', {

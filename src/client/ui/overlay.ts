@@ -1,11 +1,10 @@
+import { createElement, setText } from '@/client/dom';
+import { effect, type Signal, signal } from '@/client/signal';
 import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
 import type { Context, SavedReview } from '@/session';
-import { createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
-import { effect, type Signal, signal } from '@/shared/signal';
-import { installTooltips } from '@/shared/tooltips';
 
 import { type OwnerState, refuseWrite, writeBlock } from '../core/session';
 import { type FieldEntries, type FormModel, formModel } from '../forms/model';
@@ -27,6 +26,7 @@ import {
   feedbackInput,
   tooltipAnchor,
 } from './kit/controls';
+import { installTooltips } from './kit/tooltips';
 import { summaryText } from './summary';
 
 import pluginViewCss from './plugin-view.css?inline';

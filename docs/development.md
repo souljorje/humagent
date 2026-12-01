@@ -62,24 +62,23 @@ See the runtime diagram, source map, and feedback lifecycle in [Architecture](ar
 
 ## Styles
 
-Import a style sheet where you need it: `import './index.css'`. Vite loads it and updates it in place. Styles for more than one place are in `src/shared/styles/`.
+Import a stylesheet where its rules apply. See the [source map](architecture.md#source-map) for the UI kit.
 
 | Place | Sheet |
 | --- | --- |
-| Workspace | `src/ui/app.css` |
-| Overlay | `src/sdk/overlay.css` |
-| Reviewed page, while annotating | `src/sdk/annotating/selection.css` |
-| A plugin, in the workspace and the reviewed page | `index.css` of the plugin |
+| Main overlay | `src/client/ui/styles.css` |
+| Plugin panel | `src/client/ui/plugin-view.css` |
+| Reviewed page | `src/client/page/page.css` |
 | Example | `src/examples/index.css` |
 
-The overlay is a shadow root, so page styles cannot reach its content. Its sheet is the only one that code adopts. Its `:host` rules are important, because the page can match the host. A plugin's elements in the reviewed page share the page's styles. Use important rules for them.
+The overlay uses a shadow root to isolate its styles. Keep important `:host` rules where the page can style the host. Plugin panels and preview wrappers use their own shadow roots and adopt the plugin's `styles`.
 
 Select elements in one way:
 
 - Select a look by class only. An ID is for code, labels, and tests.
 - Select a state by `hidden`, `disabled`, or an ARIA attribute. Use a `data-` attribute when none fits.
 - Select by tag only for base rules of a document and for children without a class of their own.
-- Start each class of a plugin with `ha-<kind>-`. Its sheet also loads in the reviewed page.
+- Start each class of a plugin with `ha-<kind>-`.
 - Start each other name in the reviewed page with `data-humagent-`.
 - Set only runtime positions and sizes in TypeScript.
 
