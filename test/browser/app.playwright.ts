@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { LIVE_PATH, RPC_PATH, type OpenOnlyResult } from '../../src/protocol';
+
+import { LIVE_PATH, type OpenOnlyResult, RPC_PATH } from '../../src/protocol';
 import { ownerClient } from '../fixtures';
 import { expect, test } from './fixtures';
 

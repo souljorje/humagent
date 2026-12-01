@@ -3,13 +3,13 @@ import type { OwnerBootstrap } from '@/protocol';
 import type { PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
+
 import type { ReviewIngress } from '../reviews';
 import { restoreAnchor, textRuns } from './anchors';
 import { invalidates, watchLocator } from './invalidation';
 import { readPageMutations, watchPage, writePage } from './mutations';
-import css from './page.css?inline';
 import { previewContent } from './plugin-styles';
-import { applyPreviews, undoPreviews, type PreviewChange } from './previews';
+import { applyPreviews, type PreviewChange, undoPreviews } from './previews';
 import type { PageRoute } from './route';
 import {
   findTarget,
@@ -18,6 +18,8 @@ import {
   resolveTargetText,
   type Selection,
 } from './targets';
+
+import css from './page.css?inline';
 
 // Bound each draft's contribution to Send independently of its target count.
 const LOOKUP_INDEX_LIMIT = 16;

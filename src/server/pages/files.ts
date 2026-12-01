@@ -2,10 +2,12 @@
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+
+import { demoSource, type DocumentAssets, noStore } from '@/server/assets';
+import { notFound } from '@/server/bridge/http';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
-import { demoSource, noStore, type DocumentAssets } from '@/server/assets';
-import { notFound } from '@/server/bridge/http';
+
 import {
   attachesDocument,
   digest,
@@ -15,10 +17,10 @@ import {
 } from './documents';
 import {
   isHtml,
+  type PageSource,
   sourceFileError,
   sourceRoot,
   within,
-  type PageSource,
 } from './sources';
 
 const MIME: Record<string, string> = {

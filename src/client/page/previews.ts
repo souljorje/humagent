@@ -1,4 +1,5 @@
 import type { PreparedChange, PropertyKey } from '@/plugin-api';
+
 import { readPageMutations, writePage } from './mutations';
 
 export interface PreviewChange {

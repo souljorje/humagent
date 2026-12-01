@@ -4,28 +4,30 @@ import { autosize, createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
-import { effect, signal, type Signal } from '@/shared/signal';
+import { effect, type Signal, signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
-import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
-import { formModel, type FieldEntries, type FormModel } from '../forms/model';
+
+import { type OwnerState, refuseWrite, writeBlock } from '../core/session';
+import { type FieldEntries, type FormModel, formModel } from '../forms/model';
 import { pluginApi } from '../page/changes';
 import type { Page } from '../page/page';
 import type { Selection } from '../page/targets';
 import { draftForView, type ReviewIngress } from '../reviews';
 import {
-  createComposer,
-  updateComposer,
   type ComposerActions,
+  createComposer,
   type DraftAvailability,
+  updateComposer,
 } from './composer';
 import {
   button,
+  type ControlEvents,
   controlEvents,
   tooltipAnchor,
-  type ControlEvents,
 } from './controls';
-import pluginViewCss from './plugin-view.css?inline';
 import { summaryText } from './summary';
+
+import pluginViewCss from './plugin-view.css?inline';
 
 const MARGIN = 12;
 const GAP = 10;

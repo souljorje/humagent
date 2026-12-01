@@ -11,12 +11,13 @@ import type {
 import type { OwnerSnapshot } from '@/protocol';
 import type { SavedReview } from '@/session';
 import { cloneJson } from '@/shared/json';
+
 import { FORM_TOOL, isMarkedFormAnswers } from './forms/answers';
 import {
   describeFields,
+  type FieldEntries,
   resolveFields,
   validateFields,
-  type FieldEntries,
 } from './forms/model';
 import { changeInput, pluginApi } from './page/changes';
 

@@ -9,7 +9,7 @@ import { fail, JSON_HEADERS, notFound } from './bridge/http';
 import { registerRpc } from './bridge/rpc';
 import { type Env, listen } from './listener';
 import { claimDirectory } from './record';
-import { closeRuntime, sweepIdle, type Runtime } from './runtime';
+import { closeRuntime, type Runtime, sweepIdle } from './runtime';
 import { openStore } from './sessions/store';
 import { version } from './version';
 

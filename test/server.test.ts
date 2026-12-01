@@ -10,15 +10,16 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+
 import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
+  type LiveMessage,
   OPEN_PATH,
   OWNER_KEY_HEADER,
   RPC_PATH,
   RpcError,
-  type LiveMessage,
 } from '../dist/node/protocol.js';
 import {
   agentClient,

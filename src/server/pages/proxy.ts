@@ -3,12 +3,14 @@ import http, {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import { pipeline, type Duplex } from 'node:stream';
+import { type Duplex, pipeline } from 'node:stream';
 import { MIMEType } from 'node:util';
+
 import { LIVE_KEY_PREFIX, LIVE_PROTOCOL, OWNER_KEY_HEADER } from '@/protocol';
-import { ensure, Failure } from '@/shared/validate';
 import type { DocumentAssets } from '@/server/assets';
 import { sendFailure } from '@/server/bridge/http';
+import { ensure, Failure } from '@/shared/validate';
+
 import { attachesDocument, digest, inject } from './documents';
 import { appUrl, type PageSource } from './sources';
 import { collectDocument } from './upstream';

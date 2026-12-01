@@ -2,10 +2,11 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
-import type { Session } from '@/session';
-import { ensure, Failure } from '@/shared/validate';
+
 import { isReserved, parsePath } from '@/server/bridge/access';
 import type { Fallback } from '@/server/listener';
+import type { Session } from '@/session';
+import { ensure, Failure } from '@/shared/validate';
 
 export interface PageSource {
   readonly entryPath: string;

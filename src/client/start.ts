@@ -2,19 +2,21 @@ import type { DraftInput, Plugin } from '@/plugin-api';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import type { Context, SavedReview } from '@/session';
 import { signal } from '@/shared/signal';
-import variables from '@/shared/styles/variables.css?inline';
-import { ownerSession, type OwnerSession } from './core/session';
-import { submissions, type Submissions } from './core/submissions';
+
+import { type OwnerSession, ownerSession } from './core/session';
+import { type Submissions, submissions } from './core/submissions';
 import { changeInput } from './page/changes';
 import { bindMarkedForms } from './page/marked';
 import { createPage, mountOverlay, type Page } from './page/page';
 import { pluginStyles } from './page/plugin-styles';
-import { pageRoute, type PageRoute } from './page/route';
+import { type PageRoute, pageRoute } from './page/route';
 import type { Selection } from './page/targets';
-import { pluginRegistry, reviewIngress, type ReviewIngress } from './reviews';
+import { pluginRegistry, type ReviewIngress, reviewIngress } from './reviews';
 import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
+
 import css from './ui/styles.css?inline';
+import variables from '@/shared/styles/variables.css?inline';
 
 const TEXT_UNAVAILABLE = 'Selected text is unavailable in the source.';
 

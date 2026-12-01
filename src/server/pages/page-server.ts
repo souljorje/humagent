@@ -1,21 +1,24 @@
-import { STATUS_CODES, type IncomingMessage } from 'node:http';
+import { type IncomingMessage, STATUS_CODES } from 'node:http';
 import type { Duplex } from 'node:stream';
+
 import { createNodeWebSocket } from '@hono/node-ws';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
+
 import {
   LIVE_HEARTBEAT_MS,
   LIVE_PATH,
-  OPEN_PATH,
   type LiveMessage,
+  OPEN_PATH,
   type OwnerSnapshot,
 } from '@/protocol';
-import { ensure, Failure } from '@/shared/validate';
-import { ASSET_PREFIX, noStore, type Assets } from '@/server/assets';
+import { ASSET_PREFIX, type Assets, noStore } from '@/server/assets';
 import { authorizeLive, isReserved, requestPath } from '@/server/bridge/access';
 import { fail, notFound } from '@/server/bridge/http';
-import { closeListener, listen, type Env } from '@/server/listener';
-import { joinDocument, JOIN_POLICY } from './documents';
+import { closeListener, type Env, listen } from '@/server/listener';
+import { ensure, Failure } from '@/shared/validate';
+
+import { JOIN_POLICY, joinDocument } from './documents';
 import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);

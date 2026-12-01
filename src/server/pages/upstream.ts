@@ -1,6 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
+
 import { ensure, Failure } from '@/shared/validate';
+
 import { DOCUMENT_LIMIT } from './documents';
 
 const decompressors = new Map<string, typeof gunzipSync>([
