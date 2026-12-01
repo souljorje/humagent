@@ -71,14 +71,17 @@ export function parsePath(route: string): RequestPath {
     'Expected an absolute path',
     'INVALID_PATH',
   );
-  let decoded: string;
   try {
-    decoded = decodeURIComponent(raw);
+    return { route, decoded: decodeURIComponent(raw) };
   } catch {
     throw new Failure(400, 'INVALID_PATH', 'Invalid URL encoding');
   }
+}
+
+/** Refuse segments that could leave a served directory. The app proxy skips this check. */
+export function checkSegments({ route, decoded }: RequestPath) {
   ensure(
-    !/%(?:2f|5c)/i.test(raw) &&
+    !/%(?:2f|5c)/i.test(route.split('?')[0]!) &&
       !decoded.includes('\\') &&
       !Array.from(decoded).some((char) => char < ' ' || char === '\x7f') &&
       !decoded.split('/').some((part) => part === '.' || part === '..'),
@@ -86,7 +89,6 @@ export function parsePath(route: string): RequestPath {
     'FORBIDDEN',
     403,
   );
-  return { route, decoded };
 }
 
 export const isReserved = (path: string) =>

@@ -31,6 +31,8 @@ export interface ComposerActions {
 
 export interface DraftAvailability {
   readonly missing: ReadonlySet<string>;
+  readonly hidden: ReadonlySet<string>;
+  readonly covered: ReadonlySet<string>;
   readonly otherPage: ReadonlySet<string>;
 }
 
@@ -89,6 +91,16 @@ export function isDraftSelected(missing: boolean, choice?: boolean) {
   return choice ?? !missing;
 }
 
+function draftStatus(
+  { missing, covered, hidden, otherPage }: DraftAvailability,
+  id: string,
+) {
+  if (missing.has(id)) return 'Not found on this page';
+  if (covered.has(id)) return 'Hidden by another draft';
+  if (hidden.has(id)) return 'Hidden';
+  return otherPage.has(id) ? 'Other page' : '';
+}
+
 function hasSelectedDraft({ rows }: Composer) {
   for (const row of rows.values()) if (row.checked) return true;
   return false;
@@ -126,7 +138,7 @@ function createRow(view: Composer, id: string): DraftRow {
 function showDrafts(
   view: Composer,
   drafts: readonly SavedReview[],
-  { missing, otherPage }: DraftAvailability,
+  availability: DraftAvailability,
   sessionId?: string,
 ) {
   const { rows, list } = view;
@@ -156,14 +168,10 @@ function showDrafts(
       row.label = summaryText(draft.summary);
       setText(row.summary, row.label);
     }
-    const unavailable = missing.has(id);
+    const unavailable = availability.missing.has(id);
     row.checked = isDraftSelected(unavailable, row.choice);
     row.check.checked = row.checked;
-    const status = unavailable
-      ? 'Not found on this page'
-      : otherPage.has(id)
-        ? 'Other page'
-        : '';
+    const status = draftStatus(availability, id);
     if (status) row.check.setAttribute('aria-describedby', row.status.id);
     else row.check.removeAttribute('aria-describedby');
     setText(row.status, status);

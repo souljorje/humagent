@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { demoSource, type DocumentAssets, noStore } from '@/server/assets';
+import { checkSegments } from '@/server/bridge/access';
 import { notFound } from '@/server/bridge/http';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
@@ -131,16 +132,18 @@ export function bindFileSource(
   const demo = value === demoSource(directory) ? value : undefined;
   return {
     entryPath: '/' + encodeURIComponent(name),
-    fallback: ({ decoded }, origin, req, res) =>
-      serveFile(
+    fallback: (target, origin, req, res) => {
+      checkSegments(target);
+      return serveFile(
         root,
-        decoded === '/' ? entry : decoded,
+        target.decoded === '/' ? entry : target.decoded,
         network,
         assets,
         demo,
         origin,
         req,
         res,
-      ),
+      );
+    },
   };
 }

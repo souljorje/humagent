@@ -567,18 +567,32 @@ test('a normal copy of the demo restores named answers across source revisions',
     await expect(
       changedForm.getByRole('listbox', { name: 'Secondary topics' }),
     ).toHaveValues(['other']);
+    // Options that the app loads later keep the app's choice, not the old answer.
     await changedForm.evaluate((form) => {
       form.setAttribute('data-app-status', 'ready');
-      const select = form.querySelectorAll('select[name=markets]')[1];
+      const select = form.querySelectorAll('select[name=markets]')[1]!;
       select.replaceChildren(
-        ...Array.from(select.children, (child) => {
-          const option = child.cloneNode(true) as HTMLOptionElement;
-          option.defaultSelected = false;
-          return option;
-        }),
+        ...['a', 'c', 'd'].map(
+          (value) => new Option(`Market ${value}`, value, false, value === 'd'),
+        ),
       );
     });
-    await expect(secondary).toHaveValues(['a', 'c']);
+    await expect(secondary).toHaveValues(['d']);
+    // A later control change does not blank a select whose saved value is gone.
+    const channel = changedForm.getByRole('combobox', {
+      name: 'Launch channel',
+    });
+    await expect(channel).toHaveValue('email');
+    await changedForm.evaluate((form) =>
+      form.querySelector('select[name=channel] option[value=email]')!.remove(),
+    );
+    await expect(channel).toHaveValue('web');
+    await changedForm.evaluate((form) => {
+      const closest = form.querySelector('input[name=closest]')!;
+      closest.toggleAttribute('disabled', true);
+      closest.toggleAttribute('disabled', false);
+    });
+    await expect(channel).toHaveValue('web');
     await expect(changedForm.locator('textarea[name=details]')).toHaveValue(
       'First',
     );
@@ -594,13 +608,13 @@ test('a normal copy of the demo restores named answers across source revisions',
     expect(updated.context.revision).not.toBe(pending[0].context.revision);
     expect(updated.data).toEqual({
       goal: 'Copy session answer',
-      channel: 'email',
+      channel: 'web',
       team: '',
       delivery: 'p',
       format: ['a'],
       notify: true,
       regions: ['eu', 'ap', 'memo'],
-      markets: ['b', 'a', 'c'],
+      markets: ['b', 'd'],
       topics: ['keep', 'other'],
       details: ['First', 'Second'],
       closest: 'Closest answer',

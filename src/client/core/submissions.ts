@@ -1,7 +1,7 @@
 import { errorMessage } from '@/shared/errors';
 import { signal } from '@/shared/signal';
 
-type Save = (current: () => boolean) => Promise<boolean>;
+export type Save = (current: () => boolean) => Promise<boolean>;
 
 export function submissions() {
   const pending = signal(0);

@@ -197,7 +197,8 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await headline.click({ position: { x: 85, y: 12 } });
     await field.fill('An editor opened on the earlier route.');
-    await page.evaluate(() => history.pushState(null, '', '#different'));
+    // A hash route is a different page.
+    await page.evaluate(() => history.pushState(null, '', '#/different'));
     await expect(markers).toHaveCount(0);
     await field.press('Enter');
     await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
@@ -209,6 +210,8 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(markers).toHaveCount(2);
 
     const details = '/details?tab=live#review';
+    // The fragment is not part of the page.
+    const detailsPage = '/details?tab=live';
     await page.getByRole('link', { name: 'Details' }).click();
     await expect(page).toHaveURL(proxy + details);
     await expect(page.locator('#details-heading')).toHaveText('Live details');
@@ -232,7 +235,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     expect(
       (await client.view({})).session.pending.at(-1)?.context,
     ).toMatchObject({
-      page: origin + details,
+      page: origin + detailsPage,
       revision,
     });
     await page.reload();
@@ -253,8 +256,21 @@ test('a running app keeps its previews, route, transports, and latest answers th
     if ((await updates.textContent()) === 'Pause updates')
       await updates.click();
 
+    // A link to a fragment keeps the markers, the drafts, and form restoration.
+    await page.getByRole('link', { name: 'Jump to events' }).click();
+    await expect(page).toHaveURL(proxy + entry + '#events');
+    await expect(markers).toHaveCount(2);
+    await expect(headline).toHaveText(preview);
+    await expect(composer.getByText('Other page', { exact: true })).toHaveCount(
+      1,
+    );
+
     await note.fill('First answer');
     await expect(draft('First answer')).toBeVisible();
+    expect((await client.view({})).session.pending.at(-1)).toMatchObject({
+      tool: 'form',
+      context: { page: source },
+    });
     const before = await section.getAttribute('data-tick');
     await updates.click();
     await expect(section).not.toHaveAttribute('data-tick', before!);

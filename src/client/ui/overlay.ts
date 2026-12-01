@@ -565,7 +565,12 @@ export function createOverlay(
     plugins,
     tools,
     inspection: signal(undefined),
-    availability: signal({ missing: NO_DRAFTS, otherPage: NO_DRAFTS }),
+    availability: signal({
+      missing: NO_DRAFTS,
+      hidden: NO_DRAFTS,
+      covered: NO_DRAFTS,
+      otherPage: NO_DRAFTS,
+    }),
     updateTooltip,
     fallback: tools.values().next().value,
     hint,

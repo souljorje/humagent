@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import type { Duplex } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -52,22 +53,48 @@ function post(
   });
 }
 
-function rawStatus(
+function rawResponse(
   origin: string,
   path: string,
   headers?: http.OutgoingHttpHeaders,
 ) {
-  return new Promise<number>((resolve, reject) => {
+  return new Promise<http.IncomingMessage>((resolve, reject) => {
     const req = http.get(origin, { path, headers }, (res) => {
       res.resume();
-      resolve(res.statusCode ?? 0);
+      resolve(res);
     });
     req.on('upgrade', (res, socket) => {
       socket.destroy();
-      resolve(res.statusCode ?? 0);
+      resolve(res);
     });
     req.on('error', reject);
   });
+}
+
+async function rawStatus(
+  origin: string,
+  path: string,
+  headers?: http.OutgoingHttpHeaders,
+) {
+  return (await rawResponse(origin, path, headers)).statusCode ?? 0;
+}
+
+/** Accept a WebSocket handshake and set a cookie for the app domain. */
+function acceptUpgrade(request: http.IncomingMessage, socket: Duplex) {
+  const accept = createHash('sha1')
+    .update(
+      request.headers['sec-websocket-key'] +
+        '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
+    )
+    .digest('base64');
+  socket.end(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Connection: Upgrade\r\nUpgrade: websocket\r\n' +
+      'Set-Cookie: socket=open; Domain=localhost; Path=/\r\n' +
+      'Sec-WebSocket-Accept: ' +
+      accept +
+      '\r\n\r\n',
+  );
 }
 
 function upgradeStatus(origin: string, protocol?: string, from = origin) {
@@ -522,7 +549,10 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
     }
     response.setHeader('content-type', 'text/html; charset=utf-8');
     response.setHeader('content-security-policy', policy);
-    response.setHeader('set-cookie', 'app=value; Path=/');
+    response.setHeader('set-cookie', [
+      'app=value; Domain=127.0.0.1; Path=/',
+      'theme=dark;domain=.localhost;HttpOnly',
+    ]);
     if (route === '/missing') response.statusCode = 404;
     if (route === '/oversized') {
       response.setHeader('content-encoding', 'gzip').end(large);
@@ -536,19 +566,16 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
   });
   app.server.on('upgrade', (request, socket) => {
     calls.push({ route: request.url ?? '', headers: request.headers });
-    const accept = createHash('sha1')
-      .update(
-        request.headers['sec-websocket-key'] +
-          '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
-      )
-      .digest('base64');
-    socket.end(
-      'HTTP/1.1 101 Switching Protocols\r\n' +
-        'Connection: Upgrade\r\nUpgrade: websocket\r\n' +
-        'Sec-WebSocket-Accept: ' +
-        accept +
-        '\r\n\r\n',
-    );
+    acceptUpgrade(request, socket);
+  });
+  const ipv6Routes: string[] = [];
+  const ipv6 = await loopback((request, response) => {
+    ipv6Routes.push(request.url ?? '');
+    response.setHeader('content-type', 'text/plain').end('IPv6 app');
+  }, '::1');
+  ipv6.server.on('upgrade', (request, socket) => {
+    ipv6Routes.push(request.url ?? '');
+    acceptUpgrade(request, socket);
   });
   try {
     const route = '/editor?name=a%2Fb&repeat=a&repeat=b';
@@ -579,7 +606,10 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
       });
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('content-security-policy'), policy);
-      assert.equal(response.headers.get('set-cookie'), null);
+      assert.deepEqual(response.headers.getSetCookie(), [
+        'app=value; Path=/',
+        'theme=dark;HttpOnly',
+      ]);
       if (destination === 'empty' || destination === 'image')
         assert.deepEqual(Buffer.from(await response.arrayBuffer()), document);
       else {
@@ -660,22 +690,24 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
     const credentials = {
       authorization: 'Bearer ' + record.token,
       [OWNER_KEY_HEADER]: key,
-      cookie: 'humagent=' + key,
     };
+    const cookie = 'app=value; theme=dark';
     const echo = await fetch(origin + '/echo', {
       method: 'PATCH',
-      headers: { ...credentials, origin },
+      headers: { ...credentials, cookie, origin },
       body: 'streamed request body',
     });
     assert.equal(await echo.text(), 'PATCH\nstreamed request body');
     const httpHeaders = calls.at(-1)!.headers;
     assert.equal(httpHeaders.host, new URL(app.origin).host);
     assert.equal(httpHeaders.origin, app.origin);
+    assert.equal(httpHeaders.cookie, cookie);
     for (const name of Object.keys(credentials))
       assert.equal(httpHeaders[name], undefined);
 
     const upgrade = {
       ...credentials,
+      cookie,
       connection: 'Upgrade',
       upgrade: 'websocket',
       origin,
@@ -684,11 +716,14 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
       'sec-websocket-protocol':
         'app, ' + LIVE_PROTOCOL + ', ' + LIVE_KEY_PREFIX + key,
     };
-    assert.equal(await rawStatus(origin, '/socket?channel=app', upgrade), 101);
+    const handshake = await rawResponse(origin, '/socket?channel=app', upgrade);
+    assert.equal(handshake.statusCode, 101);
+    assert.deepEqual(handshake.headers['set-cookie'], ['socket=open; Path=/']);
     assert.equal(calls.at(-1)?.route, '/socket?channel=app');
     const wsHeaders = calls.at(-1)!.headers;
     assert.equal(wsHeaders.host, new URL(app.origin).host);
     assert.equal(wsHeaders.origin, app.origin);
+    assert.equal(wsHeaders.cookie, cookie);
     assert.equal(wsHeaders['sec-websocket-protocol'], 'app');
     for (const name of Object.keys(credentials))
       assert.equal(wsHeaders[name], undefined);
@@ -706,13 +741,18 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
       assert.equal(calls.at(-1)!.headers.authorization, authorization);
     }
 
+    // The fixed host and port confine the proxy. File segment rules do not apply.
+    for (const target of ['/nested/%2e%2e/route', '/x%2fy', '/x%5cy']) {
+      assert.equal(await rawStatus(origin, target), 200, target);
+      assert.equal(calls.at(-1)?.route, target);
+      assert.equal(await rawStatus(origin, target, upgrade), 101, target);
+      assert.equal(calls.at(-1)?.route, target);
+    }
+
     const requests = calls.length;
     for (const [target, status] of [
       ['http://localhost/other', 400],
       ['//' + new URL(other.origin).host, 400],
-      ['/nested/%2e%2e/route', 403],
-      ['/x%2fy', 403],
-      ['/x%5cy', 403],
       ['/%zz', 400],
       ['/__humagent/elsewhere', 404],
       ['/%5f_humagent/elsewhere', 404],
@@ -739,24 +779,47 @@ test('the app proxy confines requests and upgrades to the bound loopback app', a
     );
     assert.equal(calls.length, requests);
     assert.equal(foreignHits, 0);
+
+    // A `localhost` app that binds only IPv6 answers on `::1`.
+    const ipv6Start = (
+      await server.run(ipv6.origin + '/start', '--no-wait', '--no-open')
+    ).value;
+    const ipv6Origin = new URL(ipv6Start.url).origin;
+    const ipv6Reply = await fetch(ipv6Origin + '/start', {
+      headers: { 'sec-fetch-dest': 'empty' },
+    });
+    assert.equal(await ipv6Reply.text(), 'IPv6 app');
+    assert.equal(
+      await rawStatus(ipv6Origin, '/socket', {
+        ...upgrade,
+        origin: ipv6Origin,
+      }),
+      101,
+    );
+    assert.deepEqual(ipv6Routes, ['/start', '/socket']);
   } finally {
     await server.stop();
     await app.close();
+    await ipv6.close();
     await other.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
 test(
-  'the app event stream flushes its headers and survives the initial upstream timeout',
+  'app streams flush their headers and survive the initial upstream timeout',
   { timeout: 24000 },
   async () => {
     const home = fixture('app-events');
     const server = cliRunner(home);
-    let events: http.ServerResponse | undefined;
-    const app = await loopback((_, response) => {
-      events = response;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
+    const streams = new Map<string, http.ServerResponse>();
+    const app = await loopback((request, response) => {
+      const route = request.url ?? '';
+      streams.set(route, response);
+      response.writeHead(200, {
+        'content-type':
+          route === '/events' ? 'text/event-stream' : 'application/x-ndjson',
+      });
       response.flushHeaders();
     });
     const abort = new AbortController();
@@ -764,10 +827,13 @@ test(
       const opened = (await server.run(app.origin, '--no-wait', '--no-open'))
         .value;
       const { origin } = new URL(opened.url);
-      const stream = await fetch(origin + '/events', {
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(22000)]),
-      });
+      const signal = AbortSignal.any([
+        abort.signal,
+        AbortSignal.timeout(22000),
+      ]);
+      const stream = await fetch(origin + '/events', { signal });
       assert.equal(stream.headers.get('content-type'), 'text/event-stream');
+      const events = streams.get('/events');
       assert.ok(events && !events.destroyed && events.writableLength === 0);
       assert.ok(stream.body);
       const reader = stream.body
@@ -775,14 +841,29 @@ test(
         .getReader();
       events.write('data: first\n\n');
       assert.equal((await reader.read()).value, 'data: first\n\n');
+      // A streamed fetch that pauses after its headers is not an event stream.
+      const pending = fetch(origin + '/download', { signal });
+      await until(() => streams.has('/download'), 'App must receive /download');
+      const chunks = streams.get('/download')!;
+      chunks.write('{"part":1}\n');
+      const download = await pending;
+      assert.ok(download.body);
+      const downloadReader = download.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      assert.equal((await downloadReader.read()).value, '{"part":1}\n');
       await delay(15_150);
       assert.equal(events.destroyed, false);
+      assert.equal(chunks.destroyed, false);
       events.end('data: second\n\n');
       assert.equal((await reader.read()).value, 'data: second\n\n');
       assert.equal((await reader.read()).done, true);
+      chunks.end('{"part":2}\n');
+      assert.equal((await downloadReader.read()).value, '{"part":2}\n');
+      assert.equal((await downloadReader.read()).done, true);
     } finally {
       abort.abort();
-      events?.end();
+      for (const response of streams.values()) response.end();
       await server.stop();
       await app.close();
       fs.rmSync(home, { recursive: true, force: true });

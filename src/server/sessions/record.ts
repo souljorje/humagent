@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 
 import { jsonValue, marker, review } from '@/protocol/schemas';
-import { appUrl } from '@/server/pages/sources';
+import { appOrigin, appUrl } from '@/server/pages/sources';
 import { migrateSession, type Session } from '@/session';
 import { cloneJson } from '@/shared/json';
 import { ensure, object } from '@/shared/validate';
@@ -89,7 +89,7 @@ function canonicalAppSession(session: Session, upstream: URL): Session {
   });
   return {
     ...session,
-    source: { kind: 'url', value: upstream.href, network: true },
+    source: { kind: 'url', value: appOrigin(upstream.href), network: true },
     reviews,
   };
 }

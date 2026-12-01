@@ -3,6 +3,7 @@ import http, {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import net from 'node:net';
 import { type Duplex, pipeline } from 'node:stream';
 import { MIMEType } from 'node:util';
 
@@ -17,6 +18,9 @@ import { collectDocument } from './upstream';
 
 const REQUEST_TIMEOUT = 15000;
 const UPGRADE_TIMEOUT = 10000;
+const CONNECT_TIMEOUT = 2000;
+// `localhost` can bind either loopback address. Try IPv4 first.
+const ADDRESSES = ['127.0.0.1', '::1'];
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const NO_FULL_BODY = new Set([204, 205, 206, 304]);
 const HOP_HEADERS = [
@@ -34,6 +38,45 @@ const HOP_HEADERS = [
 interface Application {
   readonly upstream: URL;
   readonly credentials: readonly string[];
+  /** The loopback address that answered last. */
+  address?: Promise<string>;
+}
+
+function reaches(host: string, port: number) {
+  return new Promise<boolean>((resolve) => {
+    const socket = net.connect({ host, port, timeout: CONNECT_TIMEOUT });
+    const settle = (value: boolean) => {
+      socket.destroy();
+      resolve(value);
+    };
+    socket.once('connect', () => settle(true));
+    socket.once('error', () => settle(false));
+    socket.once('timeout', () => settle(false));
+  });
+}
+
+async function findAddress(port: number) {
+  for (const address of ADDRESSES)
+    if (await reaches(address, port)) return address;
+  return ADDRESSES[0]!;
+}
+
+function addressOf(application: Application) {
+  application.address ??= findAddress(Number(application.upstream.port || 80));
+  return application.address;
+}
+
+/** Find the address again when the app stops answering on it. */
+function forgetAddress(
+  application: Application,
+  address: Promise<string>,
+  error: unknown,
+) {
+  if (
+    (error as NodeJS.ErrnoException).code === 'ECONNREFUSED' &&
+    application.address === address
+  )
+    application.address = undefined;
 }
 
 function forwardHeaders(headers: IncomingHttpHeaders, drop: readonly string[]) {
@@ -53,7 +96,6 @@ function requestHeaders(
 ) {
   const { headers } = request;
   const forwarded = forwardHeaders(headers, [
-    'cookie',
     OWNER_KEY_HEADER,
     'sec-websocket-protocol',
   ]);
@@ -69,13 +111,28 @@ function requestHeaders(
   } satisfies IncomingHttpHeaders;
 }
 
-function destination(upstream: URL, route: string) {
+function destination(address: string, upstream: URL, route: string) {
   return {
-    hostname: upstream.hostname,
+    hostname: address,
     port: upstream.port,
     path: route,
     agent: false as const,
   };
+}
+
+/** Keep app cookies on the session origin. */
+const withoutDomain = (cookie: string) =>
+  cookie
+    .split(';')
+    .filter((part, index) => !index || !/^\s*domain\s*(?:=|$)/i.test(part))
+    .join(';');
+
+function appHeaders(headers: IncomingHttpHeaders) {
+  const forwarded = forwardHeaders(headers, []);
+  const cookies = headers['set-cookie'];
+  return cookies
+    ? { ...forwarded, 'set-cookie': cookies.map(withoutDomain) }
+    : forwarded;
 }
 
 function responseHeaders(
@@ -83,10 +140,11 @@ function responseHeaders(
   origin: string,
   page: string,
 ) {
-  const headers = forwardHeaders(response.headers, ['set-cookie']);
+  const headers = appHeaders(response.headers);
   if (headers.location && REDIRECTS.has(response.statusCode ?? 502)) {
     const redirect = URL.parse(String(headers.location), page);
-    if (redirect?.hostname === 'localhost') redirect.hostname = '127.0.0.1';
+    if (redirect?.hostname === 'localhost' || redirect?.hostname === '[::1]')
+      redirect.hostname = '127.0.0.1';
     ensure(
       redirect &&
         redirect.protocol === 'http:' &&
@@ -161,7 +219,7 @@ function mediaType(response: IncomingMessage) {
   return response.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
 }
 
-function proxyApplication(
+async function proxyApplication(
   application: Application,
   assets: DocumentAssets,
   route: string,
@@ -189,15 +247,19 @@ function proxyApplication(
     delete headers['if-modified-since'];
     delete headers['if-none-match'];
   }
+  const address = addressOf(application);
+  const hostname = await address;
+  if (res.destroyed) return;
   const request = http.request({
-    ...destination(upstream, route),
+    ...destination(hostname, upstream, route),
     method: req.method,
     headers,
     timeout: REQUEST_TIMEOUT,
   });
   request.on('response', (response) => {
+    // The timeout covers the wait for headers. A stream may pause after them.
+    request.setTimeout(0);
     const eventStream = mediaType(response) === 'text/event-stream';
-    if (eventStream) request.setTimeout(0);
     void sendResponse(
       res,
       response,
@@ -225,6 +287,7 @@ function proxyApplication(
     ),
   );
   request.on('error', (error) => {
+    forgetAddress(application, address, error);
     req.unpipe(request);
     req.resume();
     sendFailure(
@@ -253,7 +316,7 @@ function connectSockets(
     peer.destroy();
     return;
   }
-  const headers = forwardHeaders(response.headers, ['set-cookie']);
+  const headers = appHeaders(response.headers);
   socket.write(
     'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n',
   );
@@ -280,7 +343,6 @@ function upgradeApplication(
   socket: Duplex,
   head: Buffer,
 ) {
-  const { upstream } = application;
   ensure(req.headers.origin === origin, 'Invalid origin', 'FORBIDDEN', 403);
   const protocols = req.headers['sec-websocket-protocol']
     ?.split(',')
@@ -288,16 +350,33 @@ function upgradeApplication(
     .filter(
       (value) => value !== LIVE_PROTOCOL && !value.startsWith(LIVE_KEY_PREFIX),
     );
+  const headers = {
+    ...requestHeaders(req, origin, application),
+    connection: 'Upgrade',
+    upgrade: 'websocket',
+    ...(protocols?.length
+      ? { 'sec-websocket-protocol': protocols.join(', ') }
+      : {}),
+  };
+  const address = addressOf(application);
+  void address.then((hostname) => {
+    if (!socket.destroyed)
+      openUpgrade(application, address, hostname, route, headers, socket, head);
+  });
+}
+
+function openUpgrade(
+  application: Application,
+  address: Promise<string>,
+  hostname: string,
+  route: string,
+  headers: IncomingHttpHeaders,
+  socket: Duplex,
+  head: Buffer,
+) {
   const request = http.request({
-    ...destination(upstream, route),
-    headers: {
-      ...requestHeaders(req, origin, application),
-      connection: 'Upgrade',
-      upgrade: 'websocket',
-      ...(protocols?.length
-        ? { 'sec-websocket-protocol': protocols.join(', ') }
-        : {}),
-    },
+    ...destination(hostname, application.upstream, route),
+    headers,
     timeout: UPGRADE_TIMEOUT,
   });
   const cancel = () => request.destroy();
@@ -310,7 +389,10 @@ function upgradeApplication(
     response.destroy();
     socket.destroy();
   });
-  request.on('error', () => socket.destroy());
+  request.on('error', (error) => {
+    forgetAddress(application, address, error);
+    socket.destroy();
+  });
   request.on('timeout', cancel);
   request.end();
 }

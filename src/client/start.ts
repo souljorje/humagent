@@ -3,6 +3,7 @@ import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import type { Context, SavedReview } from '@/session';
 import { signal } from '@/shared/signal';
 
+import { keyedSaves } from './core/keyed';
 import { type OwnerSession, ownerSession } from './core/session';
 import { type Submissions, submissions } from './core/submissions';
 import { changeInput } from './page/changes';
@@ -134,7 +135,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     },
   );
   const route = pageRoute(bootstrap);
-  const forms = bindMarkedForms(session, queue, route);
+  const forms = bindMarkedForms(keyedSaves(session, queue), route);
   const styles = new CSSStyleSheet();
   styles.replaceSync(variables + css);
   const sheets = pluginStyles(plugins.values());

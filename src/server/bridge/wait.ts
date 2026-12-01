@@ -8,7 +8,7 @@ import {
   type WaitResult,
 } from '@/protocol';
 import { noStore } from '@/server/assets';
-import { isUrl, sourceOf } from '@/server/pages/sources';
+import { appEntry, isUrl, sourceOf } from '@/server/pages/sources';
 import {
   agentStatus,
   change,
@@ -123,7 +123,11 @@ async function prepare(
   if (!current || !page || (current.ended && !recoverEnded))
     return resultOf({ status: 'ended', session: id });
 
-  const opened = openedSession(current, page);
+  const opened = openedSession(
+    current,
+    page,
+    isUrl(input.source) ? appEntry(input.source) : undefined,
+  );
   const early = {
     event: 'opened' as const,
     ...opened,

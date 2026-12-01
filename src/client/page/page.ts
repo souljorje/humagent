@@ -24,14 +24,30 @@ import css from './page.css?inline';
 // Bound each draft's contribution to Send independently of its target count.
 const LOOKUP_INDEX_LIMIT = 16;
 const HIGHLIGHT = 'humagent-draft';
+// Later dirty passes in one frame wait for the frame callback.
+const MICROTASK_PASSES = 4;
 
 export interface LocatedTarget {
   readonly element: Element;
   readonly content: ReturnType<typeof resolveTargetText>;
 }
 
+/**
+ * The state of one target on the page.
+ * - `found`: the page shows the target.
+ * - `hidden`: the source has the target, but the app hides it.
+ * - `covered`: the source has the target, but the preview of another draft hides it.
+ * - `missing`: the source lookup did not find the target.
+ * - `missing-text`: the page shows the element, but the source lookup did not find its text.
+ */
+type TargetState = 'found' | 'hidden' | 'covered' | 'missing' | 'missing-text';
+
+type DraftStatus = 'missing' | 'covered' | 'hidden';
+
 interface ResolutionReport {
   readonly missing: ReadonlySet<string>;
+  readonly hidden: ReadonlySet<string>;
+  readonly covered: ReadonlySet<string>;
   readonly otherPage: ReadonlySet<string>;
   readonly resolution: PageResolution;
 }
@@ -42,6 +58,13 @@ interface LocatedReview {
   /** Marker position in document coordinates before previews. */
   readonly sourcePoint?: MarkerPosition;
   readonly removals: Set<number>;
+  /** Targets that a preview of another draft can hide. */
+  covered: ReadonlySet<number>;
+}
+
+interface PreviewOwner {
+  readonly id: string;
+  readonly element: Element;
 }
 
 interface PageState {
@@ -59,6 +82,8 @@ interface PageState {
   located: Map<string, LocatedReview>;
   undos: readonly (() => void)[];
   dirty: boolean;
+  /** The source lookup may match by position. */
+  readonly positional: boolean;
 }
 
 export function mountOverlay(styles: readonly CSSStyleSheet[]) {
@@ -131,21 +156,22 @@ function visiblePoint(
     return point;
 }
 
+function textNodes({ content }: LocatedTarget, textTarget: boolean): Node[] {
+  const range = content?.range;
+  const text = content?.text;
+  if (range) return [range.start.node, range.end.node];
+  return text && textTarget ? [text.node] : [];
+}
+
 function visibleTarget(
   state: PageState,
   { targets, textTargets, removals }: LocatedReview,
   index: number,
 ) {
   const target = targets[index];
-  const content = target?.content;
-  if (!target?.element.isConnected || !content) return false;
+  if (!target?.element.isConnected || !target.content) return false;
   const { element } = target;
-  const { range, text } = content;
-  const nodes = range
-    ? [range.start.node, range.end.node]
-    : text && textTargets.has(index)
-      ? [text.node]
-      : [];
+  const nodes = textNodes(target, textTargets.has(index));
   const visible = isVisible(element);
   for (const node of nodes) {
     const container = element.contains(node)
@@ -165,6 +191,51 @@ function visibleTarget(
   );
 }
 
+function targetState(
+  state: PageState,
+  located: LocatedReview,
+  index: number,
+): TargetState {
+  const target = located.targets[index];
+  if (!target?.content) return 'missing';
+  const shown = visibleTarget(state, located, index);
+  if (located.textTargets.has(index) && !target.content.text)
+    return shown ? 'missing-text' : 'missing';
+  if (shown) return 'found';
+  return located.covered.has(index) ? 'covered' : 'hidden';
+}
+
+function hasMarker(state: TargetState) {
+  return state === 'found' || state === 'missing-text';
+}
+
+/** Find the targets that a preview of another draft contains. Call it before previews apply. */
+function coveredTargets(
+  id: string,
+  { targets, textTargets }: LocatedReview,
+  owners: readonly PreviewOwner[],
+) {
+  const covered = new Set<number>();
+  for (const [index, target] of targets.entries()) {
+    if (!target) continue;
+    const nodes = [
+      target.element,
+      ...textNodes(target, textTargets.has(index)),
+    ];
+    if (
+      owners.some(
+        (owner) =>
+          owner.id !== id &&
+          nodes.some((node) =>
+            Node.prototype.contains.call(owner.element, node),
+          ),
+      )
+    )
+      covered.add(index);
+  }
+  return covered;
+}
+
 function readText(editors: ReadonlyMap<Node, Text>, element: Element) {
   return editors.size
     ? textRuns(element, editors)
@@ -176,10 +247,12 @@ function readText(editors: ReadonlyMap<Node, Text>, element: Element) {
 function locate(
   state: PageState,
   target: Target,
-  equalRevision: boolean,
+  revision: string,
   read: (element: Element) => string,
 ): LocatedTarget | undefined {
-  const element = findTarget(target, equalRevision, read);
+  // The revision of a URL source does not change with the DOM, so it cannot prove positions.
+  const positional = state.positional && revision === state.bootstrap.revision;
+  const element = findTarget(target, positional, read);
   if (!element) return;
   return {
     element,
@@ -268,19 +341,16 @@ function showHighlights(
 }
 
 function drawSource(state: PageState) {
-  const {
-    page,
-    bootstrap: { revision },
-  } = state;
+  const { page } = state;
   const read = (element: Element) => readText(state.editors, element);
   const located: PageState['located'] = new Map();
   const elements = new Set<Element>();
   const locators: ReturnType<typeof watchLocator>[] = [];
   const previews: PreviewChange[] = [];
+  const owners: PreviewOwner[] = [];
   const reviews = [...state.pending, ...state.sent];
   for (const review of reviews) {
     if (review.context.page !== page) continue;
-    const equalRevision = review.context.revision === revision;
     const validChanges = state.ingress.changes(review);
     const textTargets = new Set(
       review.changes.flatMap((change, index) =>
@@ -289,22 +359,27 @@ function drawSource(state: PageState) {
     );
     const targets = review.targets.map((target) => {
       locators.push(watchLocator(target));
-      const match = locate(state, target, equalRevision, read);
+      const match = locate(state, target, review.context.revision, read);
       if (match) elements.add(match.element);
       return match;
     });
     const first = targets[0];
     const sourcePoint =
       first?.content && pointOnSource(first.element, markerOffset(review));
-    const match = {
+    const match: LocatedReview = {
       targets,
       textTargets,
       sourcePoint,
       removals: new Set<number>(),
+      covered: new Set<number>(),
     };
     located.set(review.id, match);
-    previews.push(...collectChanges(state, review, match));
+    const changes = collectChanges(state, review, match);
+    previews.push(...changes);
+    for (const { element } of changes) owners.push({ id: review.id, element });
   }
+  for (const [id, match] of located)
+    match.covered = coveredTargets(id, match, owners);
   state.located = located;
   state.elements = elements;
   state.locators = locators;
@@ -370,7 +445,7 @@ function inspectPage(
   const points = new Map<string, MarkerPosition>();
   for (const review of [...pending, ...sent]) {
     const located = state.located.get(review.id);
-    if (!located || !visibleTarget(state, located, 0)) continue;
+    if (!located || !hasMarker(targetState(state, located, 0))) continue;
     const point = visiblePoint(located, markerOffset(review));
     if (point) points.set(review.id, point);
   }
@@ -378,7 +453,11 @@ function inspectPage(
 }
 
 function resolutionReport(state: PageState): ResolutionReport {
-  const missing = new Set<string>();
+  const statuses = {
+    missing: new Set<string>(),
+    hidden: new Set<string>(),
+    covered: new Set<string>(),
+  } satisfies Record<DraftStatus, Set<string>>;
   const otherPage = new Set<string>();
   const entries: [string, PageResolution['reviews'][string]][] = [];
   for (const draft of state.pending) {
@@ -387,12 +466,12 @@ function resolutionReport(state: PageState): ResolutionReport {
       otherPage.add(draft.id);
       continue;
     }
-    const entry = lookupDraft(state, draft, match);
-    if (entry.unresolved.length) missing.add(draft.id);
+    const { entry, status } = lookupDraft(state, draft, match);
+    if (status) statuses[status].add(draft.id);
     entries.push([draft.id, entry]);
   }
   return {
-    missing,
+    ...statuses,
     otherPage,
     resolution: {
       page: state.page,
@@ -402,28 +481,29 @@ function resolutionReport(state: PageState): ResolutionReport {
   };
 }
 
+/** List the targets that the source lookup did not find, and give the status of the draft. */
 function lookupDraft(
   state: PageState,
   draft: SavedReview,
   match: LocatedReview,
-): PageResolution['reviews'][string] {
+): { entry: PageResolution['reviews'][string]; status?: DraftStatus } {
   const unresolved: number[] = [];
   const entry = {
     draftVersion: draft.draftVersion,
     revision: draft.context.revision,
     unresolved,
   };
+  let status: DraftStatus | undefined;
   for (const index of match.targets.keys()) {
-    if (
-      draftContent(match.targets[index], match.textTargets.has(index)) &&
-      visibleTarget(state, match, index)
-    )
-      continue;
+    const target = targetState(state, match, index);
+    if (target === 'covered') status = 'covered';
+    else if (target === 'hidden') status ??= 'hidden';
+    if (target !== 'missing' && target !== 'missing-text') continue;
     if (unresolved.length === LOOKUP_INDEX_LIMIT)
-      return { ...entry, partial: true };
+      return { entry: { ...entry, partial: true }, status: 'missing' };
     unresolved.push(index);
   }
-  return entry;
+  return { entry, status: unresolved.length ? 'missing' : status };
 }
 
 function savedSelection(
@@ -434,7 +514,7 @@ function savedSelection(
   const located = state.located.get(draft.id);
   if (!located) return;
   const match = located.targets[0];
-  if (!target || !match || !visibleTarget(state, located, 0)) return;
+  if (!target || !match || targetState(state, located, 0) !== 'found') return;
   const content = draftContent(match, located.textTargets.has(0));
   if (!content) return;
   const { element } = match;
@@ -455,11 +535,8 @@ function resolveSelection(
   return withSource(
     state,
     () => {
-      const match = locate(
-        state,
-        selection.target,
-        revision === state.bootstrap.revision,
-        (element) => readText(state.editors, element),
+      const match = locate(state, selection.target, revision, (element) =>
+        readText(state.editors, element),
       );
       if (
         match?.element === selection.element &&
@@ -477,12 +554,10 @@ function mountInline(state: PageState, node: Text, editor: HTMLElement) {
   if (!parent || !node.isConnected) return () => {};
   editor.dataset.humagentUi = '';
   editor.dataset.humagentInline = '';
-  readPageMutations();
   state.editors.set(editor, node);
   writePage(() => node.replaceWith(editor));
   state.update();
   return () => {
-    readPageMutations();
     if (editor.parentNode === parent) writePage(() => editor.replaceWith(node));
     state.editors.delete(editor);
     state.dirty = true;
@@ -520,6 +595,7 @@ export function createPage(
   update: () => void,
 ) {
   let frame: number | undefined;
+  let passes = 0;
   const schedule = () => {
     if (frame !== undefined) return;
     frame = requestAnimationFrame(() => {
@@ -542,13 +618,20 @@ export function createPage(
     located: new Map(),
     undos: [],
     dirty: true,
+    positional: route.file,
   };
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   let queued = false;
+  // A page that reverts foreign DOM changes in its own observer could loop forever in microtasks.
   const updateBeforePaint = () => {
     if (queued) return;
+    if (passes >= MICROTASK_PASSES) return schedule();
+    if (passes++ === 0)
+      requestAnimationFrame(() => {
+        passes = 0;
+      });
     queued = true;
     queueMicrotask(() => {
       queued = false;

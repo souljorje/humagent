@@ -1,8 +1,7 @@
-import type { OwnerSession } from '@/client/core/session';
-import type { Submissions } from '@/client/core/submissions';
+import { type KeyedSaves, submitKeyed } from '@/client/core/keyed';
 import { FORM_TOOL, isMarkedFormAnswers } from '@/client/forms/answers';
 import type { SavedReview } from '@/session';
-import { cloneJson, type Json, type ObjectValue } from '@/shared/json';
+import type { Json, ObjectValue } from '@/shared/json';
 
 import {
   type Answers,
@@ -18,8 +17,9 @@ const KEY = 'data-humagent-form';
 const COMMENT = 'data-humagent-form-comment';
 const FORM = `form[${KEY}]`;
 const STATUS = '[data-humagent-form-status]';
-const CONTROLS = 'fieldset,input,textarea,select,optgroup,option';
-const ASSOCIATED = 'input[form],textarea[form],select[form]';
+const ANSWERS = 'input,textarea,select';
+// These attributes can give a control a new name or make it an answer.
+const ANSWER_ATTRIBUTES = ['name', 'multiple', 'disabled', 'form', 'type'];
 
 interface FormRead {
   readonly form: HTMLFormElement;
@@ -34,12 +34,10 @@ interface FormState {
   reset?: Event;
   reading?: FormRead;
   recent?: Answers;
-  input?: { readonly target: EventTarget | null; readonly fingerprint: string };
 }
 
 interface Binding {
-  readonly session: OwnerSession;
-  readonly submissions: Submissions;
+  readonly saves: KeyedSaves;
   readonly route: PageRoute;
   readonly states: Map<string, FormState>;
   readonly mounted: WeakMap<HTMLFormElement, string>;
@@ -76,7 +74,10 @@ function showFailures(binding: Binding) {
   const shown = new Set<string>();
   for (const form of forms()) {
     const key = formKey(form)!;
-    showStatus(form, shown.has(key) ? '' : binding.submissions.failure(key));
+    showStatus(
+      form,
+      shown.has(key) ? '' : binding.saves.submissions.failure(key),
+    );
     shown.add(key);
   }
 }
@@ -122,13 +123,11 @@ function reconcile(
   {
     initial = false,
     routeChanged = false,
-    records = [],
-    associated,
+    added,
   }: {
     initial?: boolean;
     routeChanged?: boolean;
-    records?: readonly MutationRecord[];
-    associated?: ReadonlyMap<HTMLFormElement, ReadonlySet<string>>;
+    added?: ReadonlyMap<HTMLFormElement, ReadonlySet<string>>;
   } = {},
 ) {
   const { mounted, saved, states } = binding;
@@ -146,13 +145,11 @@ function reconcile(
     if (!initial) {
       const available = recent ?? answers;
       if (!available) continue;
-      const controlsChanged = records.some((record) =>
-        Node.prototype.contains.call(form, record.target),
-      );
-      if (changed || (!reading && (routeChanged || controlsChanged)))
+      // Refill a whole form only when it is new. Otherwise fill only the added controls.
+      if (changed || (!reading && routeChanged))
         restore(form, available, reading);
       else {
-        const names = associated?.get(form);
+        const names = added?.get(form);
         if (names) restore(form, available, reading, names);
       }
       continue;
@@ -209,8 +206,8 @@ function onFormEvent(binding: Binding, event: Event) {
     event.preventDefault();
     event.stopImmediatePropagation();
   }
-  const { route, submissions, session } = binding;
-  syncRoute(binding, session.snapshot()?.session.pending);
+  const { route, saves } = binding;
+  syncRoute(binding, saves.session.snapshot()?.session.pending);
   const context = route.context();
   const state: FormState = binding.states.get(key) ?? { edited: new Set() };
   binding.states.set(key, state);
@@ -225,7 +222,7 @@ function onFormEvent(binding: Binding, event: Event) {
   if (type === 'reset') reading.reset = event;
   else if (edited) reading.edited.add(edited);
   reading.pending++;
-  const job = submissions.submit(key, async () => {
+  const job = submitKeyed(saves, key, async () => {
     // Wait for page handlers and the native reset action, even if a write is held.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (--reading.pending === 0 && state.reading === reading)
@@ -236,59 +233,12 @@ function onFormEvent(binding: Binding, event: Event) {
     state.recent = answers;
     restoreReplacement(reading, key, answers);
     const comment = Element.prototype.getAttribute.call(form, COMMENT);
-    const summary = {
-      title: answers.title,
-      items: answers.items,
+    return {
+      type,
+      target,
+      answers,
       ...(comment ? { comment } : {}),
-    };
-    const fingerprint = JSON.stringify([
-      answers.values,
-      answers.partitions,
-      summary,
-    ]);
-    const previous = state.input;
-    state.input = undefined;
-    // An unchanged blur keeps the result of its input, including a refusal.
-    if (
-      type === 'change' &&
-      previous?.target === target &&
-      previous.fingerprint === fingerprint
-    )
-      return;
-    if (type === 'input' || type === 'compositionend')
-      state.input = { target, fingerprint };
-
-    return async (current) => {
-      if (!key.trim()) throw new Error('The form needs a key.');
-      if (answers.error) throw new Error(answers.error);
-      for (let active = session.writing(); active; active = session.writing())
-        await active;
-      if (!current()) return false;
-      let error = '';
-      const saved = await session.saveDraft(
-        {
-          key,
-          ...(answers.partitions
-            ? { local: cloneJson({ formPartitions: answers.partitions }) }
-            : {}),
-          review: {
-            data: cloneJson(answers.values),
-            summary,
-            changes: [],
-            targets: [],
-            tool: FORM_TOOL,
-            context,
-          },
-        },
-        (message) => {
-          error = message;
-        },
-      );
-      if (!saved)
-        throw new Error(
-          error || session.error() || 'The draft could not be saved.',
-        );
-      return true;
+      context,
     };
   });
   void job.then(() => showFailures(binding));
@@ -309,63 +259,44 @@ function affectsForms({
   addedNodes,
   removedNodes,
 }: MutationRecord) {
-  const inForm =
-    target instanceof Element && !!Element.prototype.closest.call(target, FORM);
   if (type === 'attributes')
-    return (
-      attributeName === KEY ||
-      (inForm &&
-        Element.prototype.matches.call(target, CONTROLS) &&
-        ['name', 'multiple', 'disabled'].includes(attributeName ?? '')) ||
-      (inForm &&
-        attributeName === 'value' &&
-        Element.prototype.matches.call(target, 'option'))
-    );
-  if (type !== 'childList') return false;
-  const changed = [...addedNodes, ...removedNodes];
+    return attributeName === KEY && target instanceof HTMLFormElement;
   return (
-    changed.some((node) => containsElement(node, FORM)) ||
-    (inForm && changed.some((node) => containsElement(node, CONTROLS)))
+    type === 'childList' &&
+    [...addedNodes, ...removedNodes].some((node) => containsElement(node, FORM))
   );
 }
 
-function addAssociatedField(
-  fields: Map<HTMLFormElement, Set<string>>,
-  node: Node,
-) {
-  if (!isAnswer(node) || !node.form || formKey(node.form) === null) return;
-  const names = fields.get(node.form) ?? new Set<string>();
-  names.add(node.name);
-  fields.set(node.form, names);
+function addAnswers(fields: Map<HTMLFormElement, Set<string>>, node: Node) {
+  if (!(node instanceof Element)) return;
+  const nodes = [
+    ...(Element.prototype.matches.call(node, ANSWERS) ? [node] : []),
+    ...Element.prototype.querySelectorAll.call(node, ANSWERS),
+  ];
+  for (const control of nodes) {
+    if (!isAnswer(control) || !control.form || formKey(control.form) === null)
+      continue;
+    const names = fields.get(control.form) ?? new Set<string>();
+    names.add(control.name);
+    fields.set(control.form, names);
+  }
 }
 
-function associatedFields(records: readonly MutationRecord[]) {
+/** The names of the controls that the page added to marked forms, or made answers. */
+function addedFields(records: readonly MutationRecord[]) {
   const fields = new Map<HTMLFormElement, Set<string>>();
   for (const { type, target, addedNodes, attributeName } of records) {
-    if (attributeName === 'form') addAssociatedField(fields, target);
-    if (type !== 'childList') continue;
-    for (const node of addedNodes) {
-      if (!(node instanceof Element)) continue;
-      if (Element.prototype.matches.call(node, ASSOCIATED))
-        addAssociatedField(fields, node);
-      const controls = Element.prototype.querySelectorAll.call(
-        node,
-        ASSOCIATED,
-      );
-      for (const control of controls) addAssociatedField(fields, control);
-    }
+    if (type === 'childList')
+      for (const node of addedNodes) addAnswers(fields, node);
+    else if (ANSWER_ATTRIBUTES.includes(attributeName ?? ''))
+      addAnswers(fields, target);
   }
   return fields;
 }
 
-export function bindMarkedForms(
-  session: OwnerSession,
-  submissions: Submissions,
-  route: PageRoute,
-) {
+export function bindMarkedForms(saves: KeyedSaves, route: PageRoute) {
   const binding: Binding = {
-    session,
-    submissions,
+    saves,
     route,
     page: route.address(),
     states: new Map(),
@@ -394,13 +325,11 @@ export function bindMarkedForms(
         binding.mounted.delete(target);
         showStatus(target, '');
       }
-    const relevant = records.filter(affectsForms);
-    const associated = associatedFields(records);
-    if (relevant.length || associated.size)
-      reconcile(binding, { records: relevant, associated });
+    const added = addedFields(records);
+    if (added.size || records.some(affectsForms)) reconcile(binding, { added });
   });
   route.watch(() => {
-    if (syncRoute(binding, session.snapshot()?.session.pending))
+    if (syncRoute(binding, saves.session.snapshot()?.session.pending))
       reconcile(binding, { routeChanged: true });
   });
   return {

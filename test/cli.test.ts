@@ -22,7 +22,7 @@ const pkg = JSON.parse(
   fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 );
 
-test('both CLI forms open the same localhost app entry on the session origin', async () => {
+test('one session serves each localhost app origin and opens each entry page', async () => {
   const home = fixture('app-cli');
   const server = cliRunner(home);
   const app = await loopback((request, response) =>
@@ -31,7 +31,17 @@ test('both CLI forms open the same localhost app entry on the session origin', a
       .end('<p>' + request.url + '</p>'),
   );
   const route = '/pages/start%20here?view=full&part=two';
+  const sourcePath = async (url: string) =>
+    /"sourcePath":("[^"]*")/.exec(await (await fetch(url)).text())?.[1];
   try {
+    const root = (
+      await server.run(
+        'wait',
+        app.origin.replace('127.0.0.1', 'localhost') + '/',
+        '--no-wait',
+        '--no-open',
+      )
+    ).value;
     const short = (
       await server.run(
         app.origin.replace('127.0.0.1', 'localhost') + route + '#ignored',
@@ -43,15 +53,15 @@ test('both CLI forms open the same localhost app entry on the session origin', a
       await server.run('wait', app.origin + route, '--no-wait', '--no-open')
     ).value;
     assert.deepEqual(long, short);
-    assert.deepEqual(short.source, { kind: 'url', value: app.origin + route });
+    assert.equal(short.session, root.session);
+    for (const opened of [root, short])
+      assert.deepEqual(opened.source, { kind: 'url', value: app.origin + '/' });
     const { origin } = new URL(short.url);
+    assert.equal(new URL(root.url).origin, origin);
     assert.notEqual(origin, app.origin);
     assert.notEqual(origin, server.record().origin);
-    assert.ok(
-      (await (await fetch(short.url)).text()).includes(
-        JSON.stringify({ sourcePath: route }),
-      ),
-    );
+    assert.equal(await sourcePath(root.url), JSON.stringify('/'));
+    assert.equal(await sourcePath(short.url), JSON.stringify(route));
     assert.ok(
       (await (await fetch(origin + route)).text()).endsWith(
         '<p>' + route + '</p>',

@@ -6,7 +6,12 @@ import type { Hono } from 'hono';
 
 import { Failure } from '@/shared/validate';
 
-import { isReserved, type RequestPath, requestPath } from './bridge/access';
+import {
+  checkSegments,
+  isReserved,
+  type RequestPath,
+  requestPath,
+} from './bridge/access';
 import { fail, sendFailure } from './bridge/http';
 
 export interface Env {
@@ -31,6 +36,7 @@ async function respond(
     const target = requestPath(req, origin);
     if (fallback && !isReserved(target.decoded))
       return await fallback(target, origin, req, res);
+    checkSegments(target);
   } catch (error) {
     sendFailure(res, error);
     return;

@@ -1,6 +1,6 @@
 import type { PreparedChange, PropertyKey } from '@/plugin-api';
 
-import { readPageMutations, writePage } from './mutations';
+import { writePage } from './mutations';
 
 export interface PreviewChange {
   readonly order: number;
@@ -45,7 +45,6 @@ export function applyPreviews(changes: readonly PreviewChange[]) {
       for (const property of properties) seen.add(property);
       return properties.size ? [{ change, properties }] : [];
     });
-  readPageMutations();
   return writePage(() =>
     winners.reverse().map(({ change, properties }) => {
       const undo = change.prepared.apply(properties);
@@ -56,7 +55,6 @@ export function applyPreviews(changes: readonly PreviewChange[]) {
 }
 
 export function undoPreviews(undos: readonly (() => void)[]) {
-  readPageMutations();
   writePage(() => {
     for (const undo of undos.toReversed()) undo();
   });

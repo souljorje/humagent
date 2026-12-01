@@ -1259,34 +1259,34 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     });
   await expect(indexText).toHaveText('Index-only preview');
   await expect(indexMarker).toBeVisible();
+  const coveredStatus = indexEdit.getByText('Hidden by another draft');
   const covering = await cover();
   await expect(indexText).toHaveText('Cover');
   await expect(indexMarker).toHaveCount(0);
-  await expect(indexCheck).not.toBeChecked();
-  await expect(indexEdit.getByText('Not found on this page')).toBeVisible();
+  await expect(coveredStatus).toBeVisible();
+  await expect(indexCheck).toBeChecked();
   await client.removeDraft({ id: covering.reviewId });
   await expect(indexMarker).toBeVisible();
-  await expect(indexCheck).toBeChecked();
+  await expect(coveredStatus).toBeHidden();
   await cover();
-  await expect(indexCheck).not.toBeChecked();
-  await indexCheck.check();
+  await expect(coveredStatus).toBeVisible();
+  await expect(indexCheck).toBeChecked();
   const receive = await humagent.wait(source);
   await composer(page)
     .getByRole('button', { name: 'Send', exact: true })
     .click();
   const delivery = await receive();
   if (!('receipt' in delivery)) throw new Error('Missing receipt');
-  expect(delivery.feedback[0].reviews).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        id: 'index-only-edit',
-        targets: [expect.objectContaining({ id: 'index-only', found: false })],
-      }),
-    ]),
+  const indexDelivery = delivery.feedback[0].reviews.find(
+    ({ id }) => id === 'index-only-edit',
   );
+  expect(indexDelivery?.targets).toEqual([
+    expect.objectContaining({ id: 'index-only' }),
+  ]);
+  expect(indexDelivery?.targets[0]).not.toHaveProperty('found');
 });
 
-test('covering previews agree with markers and Send, and an open panel clears composer errors', async ({
+test('hidden and covered targets agree with markers and Send, and an open panel clears composer errors', async ({
   page,
   humagent,
 }) => {
@@ -1298,7 +1298,8 @@ test('covering previews agree with markers and Send, and an open panel clears co
     group.innerHTML = `
       <article id="replaced"><p id="inside-html">Replaced copy</p></article>
       <article id="hidden"><p id="inside-remove">Hidden copy</p></article>
-      <p id="quoted">Visible text <span id="quoted-span">Quoted copy</span></p>`;
+      <p id="quoted">Visible text <span id="quoted-span">Quoted copy</span></p>
+      <dialog open id="dialog" style="position: static; margin: 0"><p id="in-dialog">Dialog copy</p></dialog>`;
     document.body.append(group);
   });
   const context = await page
@@ -1342,15 +1343,45 @@ test('covering previews agree with markers and Send, and an open panel clears co
   const row = (title: string) => draftRow(page, title);
   const check = (title: string) => row(title).getByRole('checkbox');
   const warning = (title: string) =>
-    row(title).getByText('Not found on this page');
+    row(title).getByText('Hidden by another draft');
   const marker = (title: string) =>
     page.getByRole('button', { name: new RegExp('Draft .*' + title) });
 
   await draft(affected[2]!, 'quoted', [], 'Quoted copy');
   await expect(marker(affected[2]!)).toBeVisible();
+  // A target that the app hides stays checked and is not reported as missing.
+  const dialogTitle = 'Review the dialog copy';
+  await draft(dialogTitle, 'in-dialog');
+  await expect(marker(dialogTitle)).toBeVisible();
+  await page
+    .locator('#dialog')
+    .evaluate((dialog: HTMLDialogElement) => dialog.close());
+  await expect(marker(dialogTitle)).toHaveCount(0);
+  await expect(
+    row(dialogTitle).getByText('Hidden', { exact: true }),
+  ).toBeVisible();
+  await expect(check(dialogTitle)).toBeChecked();
   const covering = await covers();
   await draft(affected[0]!, 'inside-html');
   await draft(affected[1]!, 'inside-remove');
+  await expect(page.locator('#replaced')).toHaveText('Preview copy');
+  // A page that reverts foreign changes in its own observer cannot hold the page in microtasks.
+  const reverts = await page.evaluate(async () => {
+    const element = document.getElementById('replaced')!;
+    const source = '<p id="inside-html">Replaced copy</p>';
+    let count = 0;
+    const observer = new MutationObserver(() => {
+      if (element.innerHTML === source) return;
+      count++;
+      element.innerHTML = source;
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    element.innerHTML = source;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    observer.disconnect();
+    return count;
+  });
+  expect(reverts).toBeGreaterThan(0);
   await expect(page.locator('#replaced')).toHaveText('Preview copy');
   await expect(page.locator('#hidden')).toBeHidden();
   await expect(page.locator('#quoted')).toBeVisible();
@@ -1359,10 +1390,9 @@ test('covering previews agree with markers and Send, and an open panel clears co
   await expect(marker('Hide the quoted span')).toBeVisible();
   for (const title of affected) {
     await expect(warning(title)).toBeVisible();
-    await expect(check(title)).not.toBeChecked();
+    await expect(check(title)).toBeChecked();
     await expect(marker(title)).toHaveCount(0);
   }
-  await check(affected[0]!).check();
 
   for (const { reviewId } of covering)
     await client.removeDraft({ id: reviewId });
@@ -1427,12 +1457,10 @@ test('covering previews agree with markers and Send, and an open panel clears co
   await summary.getByRole('button', { name: 'Close' }).click();
 
   await covers();
-  await expect(warning(affected[0]!)).toBeVisible();
-  await expect(check(affected[0]!)).toBeChecked();
-  await expect(check(affected[1]!)).not.toBeChecked();
-  await expect(check(affected[2]!)).not.toBeChecked();
-  await check(affected[1]!).check();
-  await check(affected[2]!).check();
+  for (const title of affected) {
+    await expect(warning(title)).toBeVisible();
+    await expect(check(title)).toBeChecked();
+  }
   const receive = await humagent.wait(opened.source.value);
   await send.click();
   const delivered = await receive();
@@ -1441,17 +1469,19 @@ test('covering previews agree with markers and Send, and an open panel clears co
     expect.arrayContaining([
       expect.objectContaining({
         summary: { title: affected[0], items: [] },
-        targets: [{ id: 'inside-html', found: false }],
+        targets: [{ id: 'inside-html' }],
       }),
       expect.objectContaining({
         summary: { title: affected[1], items: [] },
-        targets: [{ id: 'inside-remove', found: false }],
+        targets: [{ id: 'inside-remove' }],
       }),
       expect.objectContaining({
         summary: { title: affected[2], items: [] },
-        targets: [
-          { id: 'quoted', anchor: { quote: 'Quoted copy' }, found: false },
-        ],
+        targets: [{ id: 'quoted', anchor: { quote: 'Quoted copy' } }],
+      }),
+      expect.objectContaining({
+        summary: { title: dialogTitle, items: [] },
+        targets: [{ id: 'in-dialog' }],
       }),
     ]),
   );

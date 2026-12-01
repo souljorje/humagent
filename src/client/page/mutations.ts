@@ -73,6 +73,8 @@ export function readPageMutations() {
 
 /** Synchronous Humagent writes cannot transfer ownership to the page. */
 export function writePage<T>(write: () => T) {
+  // Deliver page changes first, so that the write discards only its own records.
+  readPageMutations();
   try {
     return write();
   } finally {

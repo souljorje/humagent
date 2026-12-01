@@ -106,13 +106,17 @@ export function pageServer(runtime: Runtime, session: Session) {
   return started;
 }
 
+/** The join page opens `entry` when it differs from the source entry page. */
 export function openedSession(
   session: Session,
   page: PageServer,
+  entry?: string,
 ): OpenedSession {
+  const query =
+    entry && entry !== '/' ? '?' + new URLSearchParams({ page: entry }) : '';
   return {
     session: session.id,
-    url: `${page.origin}${OPEN_PATH}#${session.sessionKey}`,
+    url: `${page.origin}${OPEN_PATH}${query}#${session.sessionKey}`,
     viewing: page.viewing(),
     source: { kind: session.source.kind, value: session.source.value },
     note:

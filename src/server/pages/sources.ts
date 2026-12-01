@@ -35,17 +35,27 @@ export function appUrl(value: string): URL {
     'Specify an HTTP localhost or 127.0.0.1 address without credentials',
   );
   const route = value.slice(authority.length).split('#')[0]!;
-  const target = parsePath(route.startsWith('/') ? route : '/' + route);
-  ensure(
-    !isReserved(target.decoded),
-    'This path is reserved',
-    'FORBIDDEN',
-    403,
-  );
+  checkEntryPath(route.startsWith('/') ? route : '/' + route);
   url.hostname = '127.0.0.1';
   url.hash = '';
   return url;
 }
+
+/** Check a path that the app proxy may open. The fixed host and port confine it. */
+export function checkEntryPath(route: string) {
+  const { decoded } = parsePath(route);
+  ensure(!isReserved(decoded), 'This path is reserved', 'FORBIDDEN', 403);
+  return route;
+}
+
+/** The path and the query of a URL source. The session opens this entry page. */
+export function appEntry(value: string) {
+  const url = appUrl(value);
+  return url.pathname + url.search;
+}
+
+/** The session identity of a URL source is its origin. */
+export const appOrigin = (value: string) => appUrl(value).origin + '/';
 
 export function sourceFileError(error: unknown): never {
   switch ((error as NodeJS.ErrnoException)?.code) {
@@ -95,7 +105,7 @@ export async function sourceOf(
   network = false,
 ): Promise<Session['source']> {
   if (isUrl(value))
-    return { kind: 'url', value: appUrl(value).href, network: true };
+    return { kind: 'url', value: appOrigin(value), network: true };
   ensure(isHtml(value), 'Specify an HTML file or a localhost app');
   const canonical = await fs
     .realpath(path.resolve(value))

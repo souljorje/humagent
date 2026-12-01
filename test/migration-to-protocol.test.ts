@@ -77,7 +77,7 @@ test('the built CLI delivers and completes a migrated localhost app receipt', as
     assert.deepEqual(completed.sent, []);
     assert.equal(ownerClient(completed).key, 'legacy-secret');
     const saved = JSON.parse(fs.readFileSync(stored, 'utf8'));
-    assert.equal(saved.session.source.value, url);
+    assert.equal(saved.session.source.value, app.origin + '/');
     assert.ok(saved.session.completedReceipts.includes(delivery.receipt));
     assert.deepEqual(fs.readdirSync(directory), [id + '.json']);
 

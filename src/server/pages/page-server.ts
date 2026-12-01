@@ -19,7 +19,7 @@ import { closeListener, type Env, listen } from '@/server/listener';
 import { ensure, Failure } from '@/shared/validate';
 
 import { JOIN_POLICY, joinDocument } from './documents';
-import type { PageSource } from './sources';
+import { checkEntryPath, type PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
 
@@ -121,16 +121,16 @@ export async function startPageServer(
       },
     })),
   );
-  app.get(
-    OPEN_PATH,
-    () =>
-      new Response(joinDocument(entryPath, join), {
-        headers: noStore('text/html; charset=utf-8', {
-          'content-security-policy': JOIN_POLICY,
-          'referrer-policy': 'no-referrer',
-        }),
+  app.get(OPEN_PATH, ({ req }) => {
+    const page = req.query('page');
+    const sourcePath = page === undefined ? entryPath : checkEntryPath(page);
+    return new Response(joinDocument(sourcePath, join), {
+      headers: noStore('text/html; charset=utf-8', {
+        'content-security-policy': JOIN_POLICY,
+        'referrer-policy': 'no-referrer',
       }),
-  );
+    });
+  });
   app.get(`${ASSET_PREFIX}*`, ({ req }) => {
     const asset = assets.get(req.path);
     if (!asset) notFound();

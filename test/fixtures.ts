@@ -65,14 +65,15 @@ export function sourceFixture(root: string, name = 'index.html') {
   return source;
 }
 
-export async function loopback(handler: RequestListener) {
+/** An app on one loopback address. An app on `::1` is reachable as `localhost`. */
+export async function loopback(handler: RequestListener, host = '127.0.0.1') {
   const server = http.createServer(handler);
-  server.listen(0, '127.0.0.1');
+  server.listen(0, host);
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
   return {
     server,
-    origin: `http://127.0.0.1:${port}`,
+    origin: `http://${host === '::1' ? 'localhost' : host}:${port}`,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
