@@ -10,7 +10,7 @@ interface DraftRow {
   readonly element: HTMLLIElement;
   readonly check: HTMLInputElement;
   readonly summary: HTMLSpanElement;
-  readonly missing: HTMLElement;
+  readonly status: HTMLElement;
   readonly remove: HTMLButtonElement;
   draftVersion?: number;
   label: string;
@@ -27,6 +27,11 @@ export interface ComposerActions {
   readonly pending: () => boolean;
   readonly sending: () => boolean;
   readonly remove: (id: string) => void;
+}
+
+export interface DraftAvailability {
+  readonly missing: ReadonlySet<string>;
+  readonly otherPage: ReadonlySet<string>;
 }
 
 interface Composer {
@@ -95,19 +100,16 @@ function createRow(view: Composer, id: string): DraftRow {
   const summary = createElement('span', { className: 'draft-summary' });
   const label = createElement('label', { className: 'draft-choice' });
   label.append(check, summary);
-  const missing = createElement('small', {
-    className: 'draft-missing',
-    textContent: 'Not found on this page',
-  });
-  missing.id = 'missing-' + id;
+  const status = createElement('small', { className: 'draft-missing' });
+  status.id = 'draft-status-' + id;
   const remove = button('Remove');
   remove.disabled = !view.writable;
-  element.append(label, tooltipAnchor(remove), missing);
+  element.append(label, tooltipAnchor(remove), status);
   const row: DraftRow = {
     element,
     check,
     summary,
-    missing,
+    status,
     remove,
     label: '',
     checked: false,
@@ -124,7 +126,7 @@ function createRow(view: Composer, id: string): DraftRow {
 function showDrafts(
   view: Composer,
   drafts: readonly SavedReview[],
-  missing: ReadonlySet<string>,
+  { missing, otherPage }: DraftAvailability,
   sessionId?: string,
 ) {
   const { rows, list } = view;
@@ -157,9 +159,15 @@ function showDrafts(
     const unavailable = missing.has(id);
     row.checked = isDraftSelected(unavailable, row.choice);
     row.check.checked = row.checked;
-    if (unavailable) row.check.setAttribute('aria-describedby', row.missing.id);
+    const status = unavailable
+      ? 'Not found on this page'
+      : otherPage.has(id)
+        ? 'Other page'
+        : '';
+    if (status) row.check.setAttribute('aria-describedby', row.status.id);
     else row.check.removeAttribute('aria-describedby');
-    row.missing.hidden = !unavailable;
+    setText(row.status, status);
+    row.status.hidden = !status;
   }
   if (pruneChoices) saveChoices(view);
 }
@@ -292,7 +300,7 @@ export function createComposer(
 
 export function updateComposer(
   view: Composer,
-  missing: ReadonlySet<string>,
+  availability: DraftAvailability,
   panelOpen: boolean,
 ) {
   const { session, connection, list, empty, instruction, error } = view;
@@ -309,7 +317,7 @@ export function updateComposer(
   );
   const snapshot = session.snapshot()?.session;
   const drafts = snapshot?.pending ?? [];
-  showDrafts(view, drafts, missing, snapshot?.id);
+  showDrafts(view, drafts, availability, snapshot?.id);
   list.hidden = drafts.length === 0;
   empty.hidden = drafts.length > 0;
   const saved = snapshot?.instruction ?? '';

@@ -1,20 +1,50 @@
 import fs from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
-
-import type { RequestPath } from '@/server/bridge/access';
+import type { Duplex } from 'node:stream';
 import type { Session } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
+import { isReserved, parsePath } from '@/server/bridge/access';
+import type { Fallback } from '@/server/listener';
 
 export interface PageSource {
   readonly entryPath: string;
-  fallback(
-    path: RequestPath,
-    request: { head: boolean; destination?: string; origin: string },
-  ): Response | Promise<Response>;
+  readonly fallback: Fallback;
+  upgrade?(
+    route: string,
+    origin: string,
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): void;
 }
 
 export const isHtml = (file: string) => /\.html?$/i.test(file);
 export const isUrl = (value: string) => /^[a-z][a-z\d+.-]*:\/\//i.test(value);
+
+const LOOPBACK = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?=[/?#]|$)/i;
+
+export function appUrl(value: string): URL {
+  const authority = LOOPBACK.exec(value)?.[0];
+  const url = URL.parse(value);
+  ensure(
+    authority &&
+      url &&
+      !Array.from(value).some((char) => char < ' ' || char === '\x7f'),
+    'Specify an HTTP localhost or 127.0.0.1 address without credentials',
+  );
+  const route = value.slice(authority.length).split('#')[0]!;
+  const target = parsePath(route.startsWith('/') ? route : '/' + route);
+  ensure(
+    !isReserved(target.decoded),
+    'This path is reserved',
+    'FORBIDDEN',
+    403,
+  );
+  url.hostname = '127.0.0.1';
+  url.hash = '';
+  return url;
+}
 
 export function sourceFileError(error: unknown): never {
   switch ((error as NodeJS.ErrnoException)?.code) {
@@ -63,7 +93,9 @@ export async function sourceOf(
   directory: string,
   network = false,
 ): Promise<Session['source']> {
-  ensure(!isUrl(value) && isHtml(value), 'Specify an HTML file');
+  if (isUrl(value))
+    return { kind: 'url', value: appUrl(value).href, network: true };
+  ensure(isHtml(value), 'Specify an HTML file or a localhost app');
   const canonical = await fs
     .realpath(path.resolve(value))
     .catch(sourceFileError);

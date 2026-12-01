@@ -1,13 +1,16 @@
 import type { Plugin } from '@/plugin-api';
 import type { OwnerBootstrap } from '@/protocol';
-import type { Context, PageResolution, SavedReview, Target } from '@/session';
+import type { PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
-
 import type { ReviewIngress } from '../reviews';
 import { restoreAnchor, textRuns } from './anchors';
+import { invalidates, watchLocator } from './invalidation';
+import { readPageMutations, watchPage, writePage } from './mutations';
+import css from './page.css?inline';
 import { previewContent } from './plugin-styles';
-import { applyPreviews, type PreviewChange, undoPreviews } from './previews';
+import { applyPreviews, undoPreviews, type PreviewChange } from './previews';
+import type { PageRoute } from './route';
 import {
   findTarget,
   isTarget,
@@ -15,8 +18,6 @@ import {
   resolveTargetText,
   type Selection,
 } from './targets';
-
-import css from './page.css?inline';
 
 // Bound each draft's contribution to Send independently of its target count.
 const LOOKUP_INDEX_LIMIT = 16;
@@ -29,6 +30,7 @@ export interface LocatedTarget {
 
 interface ResolutionReport {
   readonly missing: ReadonlySet<string>;
+  readonly otherPage: ReadonlySet<string>;
   readonly resolution: PageResolution;
 }
 
@@ -37,18 +39,21 @@ interface LocatedReview {
   readonly textTargets: ReadonlySet<number>;
   /** Marker position in document coordinates before previews. */
   readonly sourcePoint?: MarkerPosition;
+  readonly removals: Set<number>;
 }
 
 interface PageState {
   readonly bootstrap: OwnerBootstrap;
   readonly ingress: ReviewIngress;
   readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
-  readonly observer: MutationObserver;
+  readonly route: PageRoute;
   readonly editors: Map<Node, Text>;
   readonly update: () => void;
   pending: readonly SavedReview[];
   sent: readonly SavedReview[];
-  report: ResolutionReport;
+  page: string;
+  elements: ReadonlySet<Element>;
+  locators: readonly ReturnType<typeof watchLocator>[];
   located: Map<string, LocatedReview>;
   undos: readonly (() => void)[];
   dirty: boolean;
@@ -63,15 +68,6 @@ export function mountOverlay(styles: readonly CSSStyleSheet[]) {
   document.documentElement.append(host);
   host.showPopover();
   return shadow;
-}
-
-export function pageContext({ page, revision }: OwnerBootstrap): Context {
-  return {
-    page,
-    revision,
-    title: document.title,
-    viewport: { width: innerWidth, height: innerHeight },
-  };
 }
 
 function pointInRect(
@@ -92,6 +88,12 @@ function isVisible(element: Element) {
   );
 }
 
+function hasVisibleBox(element: Element | null) {
+  while (element && getComputedStyle(element).display === 'contents')
+    element = element.parentElement;
+  return !element || isVisible(element);
+}
+
 function markerOffset(review: SavedReview) {
   return review.marker ?? review.targets[0]?.point;
 }
@@ -107,12 +109,12 @@ function visiblePoint(
   { targets: [first], sourcePoint }: LocatedReview,
   offset?: MarkerPosition,
 ) {
-  const element = first?.content && first.element;
-  if (!element?.isConnected) return;
+  const element = first?.element;
+  if (!element) return;
   const rect = element.getBoundingClientRect();
   const point =
-    rect.width && rect.height
-      ? isVisible(element) && pointInRect(rect, offset)
+    rect.width && rect.height && isVisible(element)
+      ? pointInRect(rect, offset)
       : sourcePoint && {
           x: sourcePoint.x - scrollX,
           y: sourcePoint.y - scrollY,
@@ -127,23 +129,38 @@ function visiblePoint(
     return point;
 }
 
-function ownNode(node: Node) {
-  const element = node instanceof Element ? node : node.parentElement;
-  return !!element?.closest('[data-humagent-ui]');
-}
-
-function sourceMutation(record: MutationRecord) {
-  if (ownNode(record.target)) return false;
-  return (
-    record.type !== 'childList' ||
-    [...record.addedNodes, ...record.removedNodes].some(
-      (node) => !ownNode(node),
+function visibleTarget(
+  state: PageState,
+  { targets, textTargets, removals }: LocatedReview,
+  index: number,
+) {
+  const target = targets[index];
+  const content = target?.content;
+  if (!target?.element.isConnected || !content) return false;
+  const { element } = target;
+  const { range, text } = content;
+  const nodes = range
+    ? [range.start.node, range.end.node]
+    : text && textTargets.has(index)
+      ? [text.node]
+      : [];
+  const visible = isVisible(element);
+  for (const node of nodes) {
+    const container = element.contains(node)
+      ? node.parentElement
+      : [...state.editors].find(
+          ([editor, source]) => source === node && element.contains(editor),
+        )?.[0];
+    if (
+      !(container instanceof Element) ||
+      (visible && container !== element && !hasVisibleBox(container))
     )
+      return false;
+  }
+  // A removal may keep its own marker as long as its ancestors are visible.
+  return (
+    visible || (removals.has(index) && hasVisibleBox(element.parentElement))
   );
-}
-
-function noteMutations(state: PageState, records: readonly MutationRecord[]) {
-  state.dirty ||= records.some(sourceMutation);
 }
 
 function readText(editors: ReadonlyMap<Node, Text>, element: Element) {
@@ -176,7 +193,7 @@ function draftContent(match: LocatedTarget | undefined, requiresText: boolean) {
 function collectChanges(
   state: PageState,
   review: SavedReview,
-  targets: readonly (LocatedTarget | undefined)[],
+  { targets, removals }: LocatedReview,
 ) {
   const changes = state.ingress.changes(review);
   const sheet = state.sheets.get(review.tool);
@@ -192,9 +209,24 @@ function collectChanges(
       textNodeIndex: content?.text?.index,
       preview: (node) => previewContent(sheet, node),
     });
-    return prepared
-      ? [{ prepared, element: match.element, order: change.order }]
-      : [];
+    if (!prepared) return [];
+    const wasVisible = change.type === 'remove' && isVisible(element);
+    return [
+      {
+        prepared,
+        element,
+        order: change.order,
+        applied: wasVisible
+          ? (properties) => {
+              if (
+                properties.has('attribute:hidden') ||
+                properties.has('style:display')
+              )
+                removals.add(change.target);
+            }
+          : undefined,
+      },
+    ];
   });
 }
 
@@ -234,14 +266,17 @@ function showHighlights(
 }
 
 function drawSource(state: PageState) {
-  const { page, revision } = state.bootstrap;
+  const {
+    page,
+    bootstrap: { revision },
+  } = state;
   const read = (element: Element) => readText(state.editors, element);
   const located: PageState['located'] = new Map();
-  const missing = new Set<string>();
-  const entries: [string, PageResolution['reviews'][string]][] = [];
+  const elements = new Set<Element>();
+  const locators: ReturnType<typeof watchLocator>[] = [];
   const previews: PreviewChange[] = [];
   const reviews = [...state.pending, ...state.sent];
-  for (const [index, review] of reviews.entries()) {
+  for (const review of reviews) {
     if (review.context.page !== page) continue;
     const equalRevision = review.context.revision === revision;
     const validChanges = state.ingress.changes(review);
@@ -250,40 +285,38 @@ function drawSource(state: PageState) {
         validChanges[index] && change.type === 'text' ? [change.target] : [],
       ),
     );
-    const targets = review.targets.map((target) =>
-      locate(state, target, equalRevision, read),
-    );
+    const targets = review.targets.map((target) => {
+      locators.push(watchLocator(target));
+      const match = locate(state, target, equalRevision, read);
+      if (match) elements.add(match.element);
+      return match;
+    });
     const first = targets[0];
     const sourcePoint =
       first?.content && pointOnSource(first.element, markerOffset(review));
-    const match = { targets, textTargets, sourcePoint };
+    const match = {
+      targets,
+      textTargets,
+      sourcePoint,
+      removals: new Set<number>(),
+    };
     located.set(review.id, match);
-    if (index < state.pending.length) {
-      const entry = lookupDraft(review, match);
-      if (entry.unresolved.length) missing.add(review.id);
-      entries.push([review.id, entry]);
-    }
-    for (const preview of collectChanges(state, review, targets))
-      previews.push(preview);
+    previews.push(...collectChanges(state, review, match));
   }
   state.located = located;
-  state.report = {
-    missing,
-    resolution: { page, revision, reviews: Object.fromEntries(entries) },
-  };
+  state.elements = elements;
+  state.locators = locators;
   state.undos = applyPreviews(previews);
   showHighlights(reviews, located);
 }
 
 function withSource<T>(state: PageState, read: () => T, notify = false) {
-  noteMutations(state, state.observer.takeRecords());
   undoPreviews(state.undos);
+  state.page = state.route.address();
   try {
     return read();
   } finally {
     drawSource(state);
-    // Preview writes are synchronous and belong to this pass.
-    state.observer.takeRecords();
     state.dirty = false;
     if (notify) state.update();
   }
@@ -307,8 +340,9 @@ function refresh(
   pending: readonly SavedReview[],
   sent: readonly SavedReview[],
 ) {
-  noteMutations(state, state.observer.takeRecords());
+  readPageMutations();
   if (
+    state.page === state.route.address() &&
     !state.dirty &&
     sameReviews(state.pending, pending) &&
     sameReviews(state.sent, sent)
@@ -316,7 +350,11 @@ function refresh(
     return false;
   state.pending = pending;
   state.sent = sent;
+  const start = performance.now();
   withSource(state, () => {});
+  // Keep timing entries available to observers without retaining them in the page.
+  performance.measure('humagent:preview', { start, end: performance.now() });
+  performance.clearMeasures('humagent:preview');
   return true;
 }
 
@@ -330,16 +368,42 @@ function inspectPage(
   const points = new Map<string, MarkerPosition>();
   for (const review of [...pending, ...sent]) {
     const located = state.located.get(review.id);
-    if (!located) continue;
+    if (!located || !visibleTarget(state, located, 0)) continue;
     const point = visiblePoint(located, markerOffset(review));
     if (point) points.set(review.id, point);
   }
-  return { points, missing: state.report.missing };
+  return { points, ...resolutionReport(state) };
+}
+
+function resolutionReport(state: PageState): ResolutionReport {
+  const missing = new Set<string>();
+  const otherPage = new Set<string>();
+  const entries: [string, PageResolution['reviews'][string]][] = [];
+  for (const draft of state.pending) {
+    const match = state.located.get(draft.id);
+    if (!match) {
+      otherPage.add(draft.id);
+      continue;
+    }
+    const entry = lookupDraft(state, draft, match);
+    if (entry.unresolved.length) missing.add(draft.id);
+    entries.push([draft.id, entry]);
+  }
+  return {
+    missing,
+    otherPage,
+    resolution: {
+      page: state.page,
+      revision: state.bootstrap.revision,
+      reviews: Object.fromEntries(entries),
+    },
+  };
 }
 
 function lookupDraft(
+  state: PageState,
   draft: SavedReview,
-  { targets, textTargets }: LocatedReview,
+  match: LocatedReview,
 ): PageResolution['reviews'][string] {
   const unresolved: number[] = [];
   const entry = {
@@ -347,8 +411,12 @@ function lookupDraft(
     revision: draft.context.revision,
     unresolved,
   };
-  for (const [index, target] of targets.entries()) {
-    if (draftContent(target, textTargets.has(index))) continue;
+  for (const index of match.targets.keys()) {
+    if (
+      draftContent(match.targets[index], match.textTargets.has(index)) &&
+      visibleTarget(state, match, index)
+    )
+      continue;
     if (unresolved.length === LOOKUP_INDEX_LIMIT)
       return { ...entry, partial: true };
     unresolved.push(index);
@@ -364,7 +432,7 @@ function savedSelection(
   const located = state.located.get(draft.id);
   if (!located) return;
   const match = located.targets[0];
-  if (!target || !match?.element.isConnected) return;
+  if (!target || !match || !visibleTarget(state, located, 0)) return;
   const content = draftContent(match, located.textTargets.has(0));
   if (!content) return;
   const { element } = match;
@@ -407,16 +475,14 @@ function mountInline(state: PageState, node: Text, editor: HTMLElement) {
   if (!parent || !node.isConnected) return () => {};
   editor.dataset.humagentUi = '';
   editor.dataset.humagentInline = '';
-  noteMutations(state, state.observer.takeRecords());
+  readPageMutations();
   state.editors.set(editor, node);
-  node.replaceWith(editor);
-  state.observer.takeRecords();
+  writePage(() => node.replaceWith(editor));
   state.update();
   return () => {
-    noteMutations(state, state.observer.takeRecords());
-    if (editor.parentNode === parent) editor.replaceWith(node);
+    readPageMutations();
+    if (editor.parentNode === parent) writePage(() => editor.replaceWith(node));
     state.editors.delete(editor);
-    state.observer.takeRecords();
     state.dirty = true;
     state.update();
   };
@@ -446,6 +512,7 @@ function listenForTools(
 
 export function createPage(
   bootstrap: OwnerBootstrap,
+  route: PageRoute,
   ingress: ReviewIngress,
   sheets: ReadonlyMap<string, CSSStyleSheet>,
   update: () => void,
@@ -458,27 +525,18 @@ export function createPage(
       update();
     });
   };
-  const observer = new MutationObserver((records) => {
-    noteMutations(state, records);
-    if (state.dirty) schedule();
-  });
   const state: PageState = {
     bootstrap,
+    route,
     ingress,
     sheets,
-    observer,
     update: schedule,
     editors: new Map(),
     pending: [],
     sent: [],
-    report: {
-      missing: new Set(),
-      resolution: {
-        page: bootstrap.page,
-        revision: bootstrap.revision,
-        reviews: {},
-      },
-    },
+    page: route.address(),
+    elements: new Set(),
+    locators: [],
     located: new Map(),
     undos: [],
     dirty: true,
@@ -486,12 +544,21 @@ export function createPage(
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  observer.observe(document.documentElement, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
+  let queued = false;
+  const updateBeforePaint = () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      update();
+    });
+  };
+  watchPage((records) => {
+    state.dirty ||= invalidates(records, state.elements, state.locators);
+    if (state.dirty) updateBeforePaint();
+    else schedule();
   });
+  route.watch(updateBeforePaint);
   window.addEventListener('scroll', schedule, true);
   window.addEventListener('resize', schedule);
   if (document.body) new ResizeObserver(schedule).observe(document.body);
@@ -503,7 +570,7 @@ export function createPage(
     ) => inspectPage(state, pending, sent, measure),
     lookup(drafts: readonly SavedReview[], sent: readonly SavedReview[]) {
       if (refresh(state, drafts, sent)) schedule();
-      return state.report;
+      return resolutionReport(state);
     },
     resolveSelection: (selection: Selection, revision: string) =>
       resolveSelection(state, selection, revision),

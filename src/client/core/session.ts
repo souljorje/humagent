@@ -165,6 +165,7 @@ function open(runtime: Runtime) {
 async function performWrite(
   runtime: Runtime,
   request: (options: { signal: AbortSignal }) => Promise<OwnerSnapshot>,
+  report: (message: string) => void,
 ) {
   runtime.error.set('');
   const controller = new AbortController();
@@ -181,17 +182,21 @@ async function performWrite(
       void checkAccess(runtime);
     } else if (terminal(cause) && runtime.connection() !== 'stopped')
       stop(runtime, message);
-    else runtime.error.set(message);
+    else report(message);
     return false;
   } finally {
     clearTimeout(deadline);
   }
 }
 
-function write(runtime: Runtime, request: Parameters<typeof performWrite>[1]) {
-  if (refuseWrite(runtime)) return Promise.resolve(false);
+function write(
+  runtime: Runtime,
+  request: Parameters<typeof performWrite>[1],
+  report = runtime.error.set,
+) {
+  if (refuseWrite(runtime, report)) return Promise.resolve(false);
   const writing = Promise.resolve()
-    .then(() => performWrite(runtime, request))
+    .then(() => performWrite(runtime, request, report))
     .finally(() => runtime.writing.set(undefined));
   runtime.writing.set(writing);
   return writing;
@@ -228,8 +233,10 @@ export function ownerSession(
     busy: runtime.busy,
     writing: runtime.writing,
     error: runtime.error,
-    saveDraft: (input: Input<'saveDraft'>) =>
-      write(runtime, (options) => client.saveDraft(input, options)),
+    saveDraft: (
+      input: Input<'saveDraft'>,
+      report?: (message: string) => void,
+    ) => write(runtime, (options) => client.saveDraft(input, options), report),
     editDraft: (input: Input<'editDraft'>) =>
       write(runtime, (options) => client.editDraft(input, options)),
     removeDraft: (id: string) =>
@@ -258,9 +265,9 @@ export function writeBlock(session: OwnerState, allowBusy = false) {
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }
 
-export function refuseWrite(session: OwnerState) {
+export function refuseWrite(session: OwnerState, report = session.error.set) {
   const reason = writeBlock(session);
   if (!reason) return false;
-  session.error.set(reason);
+  report(reason);
   return true;
 }

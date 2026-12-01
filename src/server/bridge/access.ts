@@ -1,7 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-
-import { LIVE_KEY_PREFIX, LIVE_PROTOCOL, OWNER_KEY_HEADER } from '@/protocol';
+import {
+  LIVE_KEY_PREFIX,
+  LIVE_PROTOCOL,
+  OWNER_KEY_HEADER,
+  RESERVED_PATH,
+} from '@/protocol';
 import { ensure, Failure } from '@/shared/validate';
 
 function equal(a: string | null, b: string) {
@@ -56,9 +60,13 @@ export function requestPath(req: IncomingMessage, origin: string): RequestPath {
     'FORBIDDEN',
     403,
   );
-  const raw = req.url?.split('?')[0] ?? '';
+  return parsePath(req.url ?? '');
+}
+
+export function parsePath(route: string): RequestPath {
+  const raw = route.split('?')[0]!;
   ensure(
-    raw.startsWith('/') && !raw.startsWith('//'),
+    raw.startsWith('/') && !raw.startsWith('//') && !route.includes('#'),
     'Expected an absolute path',
     'INVALID_PATH',
   );
@@ -72,15 +80,18 @@ export function requestPath(req: IncomingMessage, origin: string): RequestPath {
     !/%(?:2f|5c)/i.test(raw) &&
       !decoded.includes('\\') &&
       !Array.from(decoded).some((char) => char < ' ' || char === '\x7f') &&
-      !decoded.split('/').some((part) => part.startsWith('.')),
-    'Hidden files and traversal are forbidden',
+      !decoded.split('/').some((part) => part === '.' || part === '..'),
+    'Invalid path segment',
     'FORBIDDEN',
     403,
   );
-  return { raw, decoded };
+  return { route, decoded };
 }
 
+export const isReserved = (path: string) =>
+  path === RESERVED_PATH || path.startsWith(RESERVED_PATH + '/');
+
 export interface RequestPath {
-  readonly raw: string;
+  readonly route: string;
   readonly decoded: string;
 }

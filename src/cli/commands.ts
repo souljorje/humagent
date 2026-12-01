@@ -199,8 +199,8 @@ async function runAgent<K extends AgentCommand>(
   if (name === 'wait') {
     const args = input as Input<'wait'>;
     const source = isUrl(args.source) ? args.source : path.resolve(args.source);
-    if (!args.done) {
-      ensure(!isUrl(source) && isHtml(source), 'Specify an HTML file');
+    if (!args.done && !isUrl(source)) {
+      ensure(isHtml(source), 'Specify an HTML file or a localhost app');
       ensure(fs.existsSync(source), `File not found: ${source}`);
     }
     return wait(

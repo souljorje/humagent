@@ -2,7 +2,13 @@ import type { Json, ObjectValue } from '@/shared/json';
 
 const FORM_LIMITS = { label: 500, labelFields: 100 };
 
-type FormControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+export interface Answers {
+  readonly values: ObjectValue;
+  readonly partitions?: ObjectValue;
+}
+
+export type FormControl =
+  HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 function hasTag<K extends keyof HTMLElementTagNameMap>(
   el: Element,
   tag: K,
@@ -151,18 +157,32 @@ function readField(field: FieldGroup & { readonly name: string }) {
   // A single control has its own label. A group has the label of its fieldset.
   const single = group.length === 1 && shape !== 'radio';
   const label = (single ? ownLabel(first) : groupName(first)) || name;
-  return { name, value, label: { label: clip(label), value: clip(shown) } };
+  const partitions =
+    group.filter(isMultiple).length > 1
+      ? group.map((el) => (isMultiple(el) ? el.selectedOptions.length : 1))
+      : undefined;
+  return {
+    name,
+    value,
+    partitions,
+    label: { label: clip(label), value: clip(shown) },
+  };
 }
 
 /** Read named values for the agent and readable labels for the bar. */
 export function readForm(form: HTMLFormElement, key: string) {
   const answers = controls(form);
-  for (const el of answers)
-    if (el.willValidate && !el.validity.valid)
-      throw new Error(`${ownLabel(el) || el.name}: ${el.validationMessage}`);
   const fields = groupsOf(answers).map(readField);
+  const partitions = fields.flatMap(({ name, partitions }) =>
+    partitions ? [[name, partitions] as const] : [],
+  );
+  const invalid = answers.find((el) => el.willValidate && !el.validity.valid);
   return {
     values: Object.fromEntries(fields.map(({ name, value }) => [name, value])),
+    partitions: partitions.length ? Object.fromEntries(partitions) : undefined,
+    error:
+      invalid &&
+      `${ownLabel(invalid) || invalid.name}: ${invalid.validationMessage}`,
     title: clip(accessibleName(form) || key),
     items: fields.slice(0, FORM_LIMITS.labelFields).map(({ label }) => label),
   };
@@ -172,15 +192,32 @@ function fillCheckbox(el: HTMLInputElement, value: Json) {
   el.checked = Array.isArray(value) ? value.includes(el.value) : value === true;
 }
 
+function selectOptions(el: HTMLSelectElement, selected: Map<string, number>) {
+  for (const option of el.options) {
+    const count = selected.get(option.value) ?? 0;
+    option.selected = count > 0;
+    if (count > 0) selected.set(option.value, count - 1);
+  }
+}
+
 function fillSelect(
   el: HTMLSelectElement,
   values: readonly Json[],
   index: number,
   end: number,
+  later: ReadonlySet<string>,
 ) {
   const available = new Map<string, number>();
   for (const { value } of el.options)
     available.set(value, (available.get(value) ?? 0) + 1);
+
+  // An entry only this select can restore anchors its part of a legacy array.
+  let anchor = end - 1;
+  for (; anchor > index; anchor--) {
+    const value = values[anchor];
+    if (typeof value === 'string' && available.has(value) && !later.has(value))
+      break;
+  }
 
   // Consume the select's entries in saved order, even if its options moved.
   const selected = new Map<string, number>();
@@ -188,32 +225,75 @@ function fillSelect(
     const value = values[index];
     if (typeof value !== 'string') break;
     const count = selected.get(value) ?? 0;
-    if (count >= (available.get(value) ?? 0)) break;
+    if (count >= (available.get(value) ?? 0)) {
+      if (index >= anchor && later.has(value)) {
+        // A repeat can mark the next select after an option disappeared here.
+        const repeat = values.indexOf(value, index + 1);
+        if (
+          available.has(value) ||
+          repeat < 0 ||
+          repeat >= end ||
+          !values
+            .slice(index + 1, repeat)
+            .some(
+              (next) =>
+                typeof next === 'string' &&
+                (available.get(next) ?? 0) > (selected.get(next) ?? 0),
+            )
+        )
+          break;
+      }
+      index++;
+      continue;
+    }
     selected.set(value, count + 1);
     index++;
   }
-  for (const option of el.options) {
-    const count = selected.get(option.value) ?? 0;
-    option.selected = count > 0;
-    if (count > 0) selected.set(option.value, count - 1);
-  }
+  selectOptions(el, selected);
   return index;
 }
 
-function fillValues(group: FormControl[], values: readonly Json[]) {
+function fillValues(
+  group: FormControl[],
+  values: readonly Json[],
+  partitions?: Json,
+) {
+  const lengths =
+    Array.isArray(partitions) &&
+    partitions.length === group.length &&
+    partitions.every(
+      (value) =>
+        typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
+    ) &&
+    partitions.reduce((total, value) => total + value, 0) === values.length
+      ? partitions
+      : undefined;
   let scalars = group.filter((el) => !isMultiple(el)).length;
   let selects = group.length - scalars;
   let index = 0;
-  for (const el of group) {
+  for (const [position, el] of group.entries()) {
+    const length = lengths?.[position];
     if (isMultiple(el)) {
       // Reserve one entry for each later scalar. The last select gets the rest.
-      const end = values.length - scalars;
-      if (--selects === 0) {
-        const selected = values.slice(index, Math.max(index, end));
-        for (const option of el.options)
-          option.selected = selected.includes(option.value);
-        index += selected.length;
-      } else index = fillSelect(el, values, index, end);
+      const end =
+        length === undefined ? values.length - scalars : index + length;
+      if (--selects === 0 || length !== undefined) {
+        const selected = new Map<string, number>();
+        for (; index < end; index++) {
+          const value = values[index];
+          if (typeof value === 'string')
+            selected.set(value, (selected.get(value) ?? 0) + 1);
+        }
+        selectOptions(el, selected);
+      } else {
+        const later = new Set(
+          group
+            .slice(position + 1)
+            .filter(isMultiple)
+            .flatMap((next) => Array.from(next.options, ({ value }) => value)),
+        );
+        index = fillSelect(el, values, index, end, later);
+      }
     } else {
       const value = values[index++];
       scalars--;
@@ -224,14 +304,14 @@ function fillValues(group: FormControl[], values: readonly Json[]) {
   }
 }
 
-function fillGroup(field: FieldGroup, value: Json) {
+function fillGroup(field: FieldGroup, value: Json, partitions?: Json) {
   const { shape, group } = field;
   if (shape === 'radio') {
     for (const el of group) el.checked = value === el.value;
   } else if (shape === 'checkbox' || shape === 'checkboxes') {
     for (const el of group) fillCheckbox(el, value);
   } else if (Array.isArray(value)) {
-    fillValues(group, value);
+    fillValues(group, value, partitions);
   } else {
     for (const el of group) {
       if (isInput(el, 'checkbox')) fillCheckbox(el, value);
@@ -245,14 +325,15 @@ function fillGroup(field: FieldGroup, value: Json) {
 
 export function fill(
   form: HTMLFormElement,
-  values: ObjectValue,
+  { values, partitions }: Answers,
   edited?: ReadonlySet<string>,
+  names?: ReadonlySet<string>,
 ) {
   for (const field of groupsOf(controls(form))) {
-    if (edited?.has(field.name)) continue;
+    if (edited?.has(field.name) || (names && !names.has(field.name))) continue;
     const value = Object.hasOwn(values, field.name)
       ? values[field.name]
       : undefined;
-    if (value !== undefined) fillGroup(field, value);
+    if (value !== undefined) fillGroup(field, value, partitions?.[field.name]);
   }
 }

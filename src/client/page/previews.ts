@@ -1,9 +1,11 @@
 import type { PreparedChange, PropertyKey } from '@/plugin-api';
+import { readPageMutations, writePage } from './mutations';
 
 export interface PreviewChange {
   readonly order: number;
   readonly element: Element;
   readonly prepared: PreparedChange;
+  readonly applied?: (properties: ReadonlySet<PropertyKey>) => void;
 }
 
 /** A children replacement competes with text and nested replacements in its subtree. */
@@ -40,13 +42,21 @@ export function applyPreviews(changes: readonly PreviewChange[]) {
         ),
       );
       for (const property of properties) seen.add(property);
-      return properties.size ? [{ prepared, properties }] : [];
+      return properties.size ? [{ change, properties }] : [];
     });
-  return winners
-    .reverse()
-    .map(({ prepared, properties }) => prepared.apply(properties));
+  readPageMutations();
+  return writePage(() =>
+    winners.reverse().map(({ change, properties }) => {
+      const undo = change.prepared.apply(properties);
+      change.applied?.(properties);
+      return undo;
+    }),
+  );
 }
 
 export function undoPreviews(undos: readonly (() => void)[]) {
-  for (const undo of undos.toReversed()) undo();
+  readPageMutations();
+  writePage(() => {
+    for (const undo of undos.toReversed()) undo();
+  });
 }

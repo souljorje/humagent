@@ -79,7 +79,7 @@ function onPointerout(tooltip: Tooltip, event: PointerEvent) {
   if (!(next instanceof Node) || !tooltip.active?.contains(next)) hide(tooltip);
 }
 
-function listen(tooltip: Tooltip) {
+function listen(tooltip: Tooltip, isMarker: (control: HTMLElement) => boolean) {
   const { root } = tooltip;
   root.addEventListener('pointerover', (event) =>
     show(tooltip, controlOf(event), HOVER_DELAY),
@@ -93,7 +93,11 @@ function listen(tooltip: Tooltip) {
     root.addEventListener(
       type,
       (event) => {
-        if (tooltip.active && event.composedPath().includes(tooltip.active))
+        const { active } = tooltip;
+        if (
+          active &&
+          (!isMarker(active) || event.composedPath().includes(active))
+        )
           hide(tooltip);
       },
       true,
@@ -103,7 +107,10 @@ function listen(tooltip: Tooltip) {
 }
 
 /** Tooltips stay outside clipped panels. */
-export function installTooltips(root: ShadowRoot) {
+export function installTooltips(
+  root: ShadowRoot,
+  isMarker: (control: HTMLElement) => boolean,
+) {
   const tooltip: Tooltip = {
     root,
     element: createElement('div', {
@@ -115,7 +122,7 @@ export function installTooltips(root: ShadowRoot) {
     active: null,
   };
   root.append(tooltip.element);
-  listen(tooltip);
+  listen(tooltip, isMarker);
   return (control: HTMLElement) => {
     if (tooltip.active === control && !tooltip.element.hidden)
       describe(tooltip, control);

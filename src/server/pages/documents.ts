@@ -7,6 +7,11 @@ export const DOCUMENT_LIMIT = 8 * 1024 * 1024;
 export const digest = (value: Uint8Array) =>
   createHash('sha256').update(value).digest('hex');
 
+export const attachesDocument = (destination: string | string[] | undefined) =>
+  destination === undefined ||
+  destination === 'document' ||
+  destination === 'iframe';
+
 function bootstrapScript(bootstrap: JoinBootstrap | OwnerBootstrap) {
   const data = JSON.stringify(bootstrap).replaceAll('<', '\\u003c');
   return `<script type="application/json" id="__humagent-bootstrap">${data}</script>`;

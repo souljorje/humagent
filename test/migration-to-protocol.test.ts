@@ -8,6 +8,7 @@ import {
   cliRunner,
   fixture,
   legacyFile,
+  loopback,
   opened,
   ownerClient,
   sourceFixture,
@@ -29,6 +30,69 @@ const malformedTarget = {
   point: { units: 'page' },
   anchor: { ...locator.anchor, start: -1, end: 1.5, prefix: 5, suffix: {} },
 };
+
+test('the built CLI delivers and completes a migrated localhost app receipt', async () => {
+  const home = fixture('migration-app');
+  const app = await loopback((_, response) =>
+    response.setHeader('content-type', 'text/html').end('<h1>Original</h1>'),
+  );
+  const server = cliRunner(home);
+  const id = 'old-app-session';
+  const route = '/editor?preview=1';
+  const url = app.origin + route;
+  const legacyUrl = url.replace('127.0.0.1', 'localhost');
+  const fragment = '#/draft?tab=live';
+  const { file } = legacyFile(
+    5,
+    { kind: 'url', value: legacyUrl + fragment, network: true },
+    id,
+  );
+  const directory = path.join(home, 'sessions');
+  const stored = path.join(directory, id + '.json');
+  fs.mkdirSync(directory);
+  fs.writeFileSync(stored, JSON.stringify(file));
+  try {
+    const delivery = (await server.run('wait', url, '--no-open')).value;
+    assert.equal(delivery.status, 'feedback');
+    assert.equal(delivery.session, id);
+    assert.equal(delivery.feedback[0].id, 'sent-feedback');
+    assert.equal(delivery.feedback[0].deliveries, 2);
+    assert.equal(delivery.feedback[0].reviews[0].context.page, url + fragment);
+    assert.equal(
+      delivery.feedback[0].reviews[0].changes[0].value,
+      'Replacement',
+    );
+
+    const completed = (
+      await server.run(
+        'wait',
+        legacyUrl,
+        '--done',
+        delivery.receipt,
+        '--no-wait',
+        '--no-open',
+      )
+    ).value;
+    assert.equal(completed.session, id);
+    assert.deepEqual(completed.sent, []);
+    assert.equal(ownerClient(completed).key, 'legacy-secret');
+    const saved = JSON.parse(fs.readFileSync(stored, 'utf8'));
+    assert.equal(saved.session.source.value, url);
+    assert.ok(saved.session.completedReceipts.includes(delivery.receipt));
+    assert.deepEqual(fs.readdirSync(directory), [id + '.json']);
+
+    await server.stop();
+    const reopened = (await server.run('wait', url, '--no-wait', '--no-open'))
+      .value;
+    assert.equal(reopened.session, id);
+    const { session } = await ownerClient(reopened).client.view({});
+    assert.equal(session.pending[0].context.page, url + fragment);
+  } finally {
+    await server.stop();
+    await app.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test('the built typed client decodes legacy deliveries from the production wait route', async () => {
   const root = fixture('migration');

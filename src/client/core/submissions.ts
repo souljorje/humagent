@@ -1,55 +1,51 @@
+import { errorMessage } from '@/shared/errors';
 import { signal } from '@/shared/signal';
 
-function clearFailure(
-  failures: Map<string, Set<number>>,
-  key: string,
-  attempt: number,
-) {
-  const attempts = failures.get(key);
-  if (attempts?.delete(attempt) && !attempts.size) failures.delete(key);
-}
+type Save = (current: () => boolean) => Promise<boolean>;
 
 export function submissions() {
   const pending = signal(0);
-  const failures = new Map<string, Set<number>>();
+  const failures = new Map<string, string>();
+  const latest = new Map<string, number>();
   let tail = Promise.resolve();
   let sequence = 0;
 
   return {
     pending,
-    submit(
-      key: string,
-      priorFailures: Map<string, number>,
-      save: () => Promise<boolean>,
-    ) {
+    failure: (key: string) => failures.get(key) ?? '',
+    submit(key: string, capture: () => Promise<Save | undefined>) {
       const attempt = ++sequence;
       pending.set(pending() + 1);
-      const job = tail.then(save);
-      tail = job
-        .then(
-          (saved) => {
-            if (!saved) return;
-            failures.delete(key);
-            // The same form may retry after its key changes.
-            for (const [priorKey, prior] of priorFailures)
-              clearFailure(failures, priorKey, prior);
-            priorFailures.clear();
-          },
-          () => {
-            const prior = priorFailures.get(key);
-            if (prior !== undefined) clearFailure(failures, key, prior);
-            const attempts = failures.get(key) ?? new Set();
-            attempts.add(attempt);
-            failures.set(key, attempts);
-            priorFailures.set(key, attempt);
-          },
-        )
-        .finally(() => pending.set(pending() - 1));
-      return job.then(() => undefined);
+      // Capture answers while earlier saves are still in flight.
+      const captured = Promise.resolve()
+        .then(capture)
+        .catch((cause: unknown): Save => async () => {
+          throw cause;
+        })
+        .then((save) => {
+          if (save && attempt > (latest.get(key) ?? 0))
+            latest.set(key, attempt);
+          return save;
+        });
+      const current = () => latest.get(key) === attempt;
+      tail = tail.then(async () => {
+        try {
+          const save = await captured;
+          if (save && current() && (await save(current))) failures.delete(key);
+        } catch (cause) {
+          failures.set(key, errorMessage(cause));
+        } finally {
+          pending.set(pending() - 1);
+        }
+      });
+      return tail;
     },
-    async flush<T>(run: (saved: boolean) => T) {
+    async flush<T>(
+      present: () => ReadonlySet<string>,
+      run: (saved: boolean) => T,
+    ) {
       while (pending()) await tail;
-      return run(failures.size === 0);
+      return run(![...present()].some((key) => failures.has(key)));
     },
   };
 }

@@ -1,25 +1,59 @@
+import { STATUS_CODES, type IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { createNodeWebSocket } from '@hono/node-ws';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
-
 import {
   LIVE_HEARTBEAT_MS,
   LIVE_PATH,
-  type LiveMessage,
   OPEN_PATH,
+  type LiveMessage,
   type OwnerSnapshot,
-  RESERVED_PATH,
 } from '@/protocol';
-import { ASSET_PREFIX, type Assets, noStore } from '@/server/assets';
-import { authorizeLive, requestPath } from '@/server/bridge/access';
+import { ensure, Failure } from '@/shared/validate';
+import { ASSET_PREFIX, noStore, type Assets } from '@/server/assets';
+import { authorizeLive, isReserved, requestPath } from '@/server/bridge/access';
 import { fail, notFound } from '@/server/bridge/http';
-import { closeListener, type Env, listen } from '@/server/listener';
-import { ensure } from '@/shared/validate';
-
-import { JOIN_POLICY, joinDocument } from './documents';
+import { closeListener, listen, type Env } from '@/server/listener';
+import { joinDocument, JOIN_POLICY } from './documents';
 import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
+
+type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+
+function routeUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  origin: string,
+  owner: Upgrade,
+  upgrade: PageSource['upgrade'],
+  appSockets: Set<Duplex>,
+) {
+  socket.on('error', () => socket.destroy());
+  try {
+    const { route, decoded } = requestPath(req, origin);
+    ensure(
+      req.method === 'GET' &&
+        req.headers.upgrade?.toLowerCase() === 'websocket',
+      'Expected a WebSocket upgrade',
+    );
+    if (route === LIVE_PATH) {
+      owner(req, socket, head);
+      return;
+    }
+    if (isReserved(decoded) || !upgrade) notFound();
+    upgrade(route, origin, req, socket, head);
+    appSockets.add(socket);
+    socket.once('close', () => appSockets.delete(socket));
+  } catch (error) {
+    const status = error instanceof Failure ? error.status : 500;
+    socket.end(
+      `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+    );
+  }
+}
 
 function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
   for (const socket of sockets) if (socket.readyState === 1) socket.send(value);
@@ -33,7 +67,7 @@ export interface PageServer {
 }
 
 export async function startPageServer(
-  { entryPath, fallback }: PageSource,
+  { entryPath, fallback, upgrade }: PageSource,
   key: string,
   { assets, join }: Assets,
   snapshot: () => OwnerSnapshot | undefined,
@@ -51,16 +85,11 @@ export async function startPageServer(
   app.get(
     LIVE_PATH,
     async (c, next) => {
-      // The WebSocket adapter builds a URL before routing. Use the incoming target.
       ensure(
         c.req.header('upgrade')?.toLowerCase() === 'websocket',
         'Expected a WebSocket upgrade',
         'UPGRADE_REQUIRED',
         426,
-      );
-      ensure(
-        (c.env.path ?? requestPath(c.env.incoming, origin)).raw === LIVE_PATH,
-        'Invalid live path',
       );
       authorizeLive(c.req.raw, origin, key);
       await next();
@@ -104,22 +133,18 @@ export async function startPageServer(
     if (!asset) notFound();
     return new Response(asset.bytes, { headers: noStore(asset.type) });
   });
-  app.on(['GET', 'HEAD'], '*', (c) => {
-    const target = c.env.path ?? requestPath(c.env.incoming, origin);
-    const { decoded } = target;
-    if (decoded === RESERVED_PATH || decoded.startsWith(RESERVED_PATH + '/'))
-      notFound();
-    return fallback(target, {
-      head: c.env.incoming.method === 'HEAD',
-      destination: c.req.header('sec-fetch-dest'),
-      origin,
-    });
-  });
-
-  const listener = await listen(app);
+  const listener = await listen(app, 0, fallback);
   origin = listener.origin;
   const { server } = listener;
+  const appSockets = new Set<Duplex>();
+  // The adapter would reject app upgrades if both handlers received them.
   injectWebSocket(server);
+  const owner = server.listeners('upgrade')[0] as Upgrade;
+  server.off('upgrade', owner);
+  server.on('upgrade', (req, socket, head) => {
+    if (closing) socket.destroy();
+    else routeUpgrade(req, socket, head, origin, owner, upgrade, appSockets);
+  });
   const beat = setInterval(
     () => broadcast(sockets, HEARTBEAT),
     LIVE_HEARTBEAT_MS,
@@ -138,6 +163,7 @@ export async function startPageServer(
     close() {
       if (closing) return closing;
       clearInterval(beat);
+      for (const socket of appSockets) socket.destroy();
       for (const socket of wss.clients) socket.close(1001);
       const timeout = setTimeout(() => {
         for (const socket of wss.clients) socket.terminate();

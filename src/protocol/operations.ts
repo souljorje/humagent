@@ -66,9 +66,12 @@ const pageLookup = z.strictObject({
 
 export const operations = defineOperations({
   wait: {
-    description: 'Open a source, complete a receipt, and wait for feedback.',
+    description:
+      'Open an HTML file or localhost app, complete a receipt, and wait for feedback.',
     input: z.strictObject({
-      source: nonempty().check(z.meta({ description: 'HTML file' })),
+      source: nonempty().check(
+        z.meta({ description: 'HTML file or HTTP localhost app' }),
+      ),
       done: z.optional(nonempty()).check(
         z.meta({
           title: 'receipt',

@@ -81,6 +81,29 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   );
   expect(first).toMatchObject({ key: 'launch', targets: [] });
 
+  await form.evaluate((original: HTMLFormElement) => {
+    const replacement = original.cloneNode(true) as HTMLFormElement;
+    replacement.reset();
+    const goal = original.querySelector<HTMLInputElement>('input[name=goal]')!;
+    goal.value = 'Goal before replacement';
+    goal.dispatchEvent(new Event('input', { bubbles: true }));
+    original.replaceWith(replacement);
+    const team =
+      replacement.querySelector<HTMLInputElement>('input[name=team]')!;
+    team.value = '9';
+    team.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(goal).toHaveValue('Goal before replacement');
+  await expect(team).toHaveValue('9');
+  await expect(savedForm).toContainText('Launch goal: Goal before replacement');
+  await expect(savedForm).toContainText('Team size: 9');
+  expect(
+    (await client.view({})).session.pending.find(({ key }) => key === 'launch'),
+  ).toMatchObject({
+    id: first?.id,
+    data: { goal: 'Goal before replacement', team: '9' },
+  });
+
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const instructionStarted = Promise.withResolvers<void>();
@@ -142,7 +165,7 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
     const pending = (await client.view({})).session.pending;
     expect(pending.find(({ tool }) => tool === 'form')).toMatchObject({
       id: first?.id,
-      data: { goal: 'Draft launch goal!', team: '2' },
+      data: { goal: 'Goal before replacement', team: '2' },
     });
     expect(pending).toHaveLength(2);
     release.resolve();
@@ -278,7 +301,10 @@ test('invalid and refused marked answers block Send until an explicit retry succ
   await second
     .getByRole('textbox', { name: 'Launch goal' })
     .fill('Second answer');
-  await expect(second.getByRole('status')).toHaveText('The form needs a key.');
+  await expect(
+    page.getByText('The form needs a key.', { exact: true }),
+  ).toHaveCount(1);
+  await expect(form.getByRole('status')).toHaveText('The form needs a key.');
 
   await goal.evaluate((input: HTMLInputElement) => {
     const form = input.form!;
@@ -305,6 +331,9 @@ test('invalid and refused marked answers block Send until an explicit retry succ
     'Answer after reset',
     'Second answer',
   ]);
+  await second.getByRole('textbox', { name: 'Launch goal' }).fill('');
+  await expect(second.getByRole('status')).toContainText('Launch goal');
+  await second.evaluate((form) => form.remove());
   const receive = await humagent.wait(opened.source.value);
   await sendButton(page).click();
   const received = await receive();
@@ -354,11 +383,19 @@ test('a normal copy of the demo restores named answers across source revisions',
           <option value="a" selected>Market A</option><option value="b" selected>Market B</option>
         </select></label>
         <label>Secondary markets <select multiple name="markets">
-          <option value="c" selected>Market C</option>
+          <option value="a" selected>Market A</option><option value="c" selected>Market C</option>
+        </select></label>
+        <label>Primary topics <select multiple name="topics">
+          <option value="gone" selected>Old topic</option><option value="keep" selected>Current topic</option>
+        </select></label>
+        <label>Secondary topics <select multiple name="topics">
+          <option value="gone">Old topic</option><option value="other" selected>Other topic</option>
         </select></label>
         <textarea name="details">First</textarea>
         <input name="details" value="Second">
+        <input name="closest" value="Closest answer">
         <input name="matches" value="Initial match">
+        <input name="contains" value="Contains answer">
         <input name="elements" value="Elements answer">
         <input type="password" name="password" value="stay-private">
         <input type="hidden" name="token" value="stay-private">
@@ -396,6 +433,17 @@ test('a normal copy of the demo restores named answers across source revisions',
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await expect(drafts(page)).toContainText(['matches: Changed match']);
+    const external = page.locator('input[form=questions][name=external]');
+    await external.fill('Saved outside answer');
+    await expect(drafts(page)).toContainText([
+      'external: Saved outside answer',
+    ]);
+    await external.evaluate((input: HTMLInputElement) => {
+      const replacement = input.cloneNode() as HTMLInputElement;
+      replacement.value = '';
+      input.replaceWith(replacement);
+    });
+    await expect(external).toHaveValue('Saved outside answer');
     const { client } = ownerClient(opened);
     const pending = (await client.view({})).session.pending;
     expect(pending).toHaveLength(1);
@@ -412,11 +460,14 @@ test('a normal copy of the demo restores named answers across source revisions',
       format: ['a'],
       notify: true,
       regions: ['eu', 'ap', 'memo'],
-      markets: ['a', 'b', 'c'],
+      markets: ['a', 'b', 'a', 'c'],
+      topics: ['gone', 'keep', 'other'],
       details: ['First', 'Second'],
+      closest: 'Closest answer',
       matches: 'Changed match',
+      contains: 'Contains answer',
       elements: 'Elements answer',
-      external: 'Outside',
+      external: 'Saved outside answer',
     });
     expect(pending[0].summary.items).toEqual(
       expect.arrayContaining([
@@ -425,6 +476,15 @@ test('a normal copy of the demo restores named answers across source revisions',
         { label: 'regions', value: 'Europe, Asia Pacific, memo' },
       ]),
     );
+    expect(pending[0].local).toEqual({
+      formPartitions: { markets: [2, 2], topics: [2, 1] },
+    });
+    const { tool, summary, context, data } = pending[0];
+    await client.saveDraft({
+      key: 'launch',
+      review: { tool, targets: [], changes: [], summary, context, data },
+    });
+    expect((await client.view({})).session.pending[0].local).toBeUndefined();
     fs.writeFileSync(
       source,
       html
@@ -440,8 +500,11 @@ test('a normal copy of the demo restores named answers across source revisions',
         .replace('name="regions" value="memo"', 'name="regions" value=""')
         .replace(
           '<option value="a" selected>Market A</option><option value="b" selected>Market B</option>',
-          '<option value="b">Market B</option><option value="a">Market A</option>',
+          '<option value="b">Market B</option>',
         )
+        .replace('<option value="gone" selected>Old topic</option>', '')
+        .replace('value="keep" selected', 'value="keep"')
+        .replace('value="other" selected', 'value="other"')
         .replace(
           '<textarea name="details">First</textarea>',
           '<textarea name="details">Edited default</textarea>',
@@ -493,10 +556,29 @@ test('a normal copy of the demo restores named answers across source revisions',
     ).toHaveValue('memo');
     await expect(
       changedForm.getByRole('listbox', { name: 'Primary markets' }),
-    ).toHaveValues(['b', 'a']);
+    ).toHaveValues(['b']);
+    const secondary = changedForm.getByRole('listbox', {
+      name: 'Secondary markets',
+    });
+    await expect(secondary).toHaveValues(['a', 'c']);
     await expect(
-      changedForm.getByRole('listbox', { name: 'Secondary markets' }),
-    ).toHaveValues(['c']);
+      changedForm.getByRole('listbox', { name: 'Primary topics' }),
+    ).toHaveValues(['keep']);
+    await expect(
+      changedForm.getByRole('listbox', { name: 'Secondary topics' }),
+    ).toHaveValues(['other']);
+    await changedForm.evaluate((form) => {
+      form.setAttribute('data-app-status', 'ready');
+      const select = form.querySelectorAll('select[name=markets]')[1];
+      select.replaceChildren(
+        ...Array.from(select.children, (child) => {
+          const option = child.cloneNode(true) as HTMLOptionElement;
+          option.defaultSelected = false;
+          return option;
+        }),
+      );
+    });
+    await expect(secondary).toHaveValues(['a', 'c']);
     await expect(changedForm.locator('textarea[name=details]')).toHaveValue(
       'First',
     );
@@ -519,12 +601,53 @@ test('a normal copy of the demo restores named answers across source revisions',
       notify: true,
       regions: ['eu', 'ap', 'memo'],
       markets: ['b', 'a', 'c'],
+      topics: ['keep', 'other'],
       details: ['First', 'Second'],
+      closest: 'Closest answer',
       matches: 'Changed match',
+      contains: 'Contains answer',
       reviewer: 'New reviewer',
-      external: 'Outside',
+      external: 'Saved outside answer',
     });
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('a native reset before the first snapshot keeps the reset answers', async ({
+  page,
+  humagent,
+}) => {
+  await humagent.demo();
+  const form = formOnPage(page);
+  const goal = form.getByRole('textbox', { name: 'Launch goal' });
+  const team = form.getByRole('spinbutton', { name: 'Team size' });
+  await goal.fill('Saved goal');
+  await team.fill('7');
+  await expect(drafts(page)).toContainText(['Team size: 7']);
+
+  const connect = Promise.withResolvers<void>();
+  await page.routeWebSocket(`**${LIVE_PATH}`, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage(async (message) => {
+      await connect.promise;
+      socket.send(message);
+    });
+  });
+  try {
+    await page.reload();
+    await expect(page.getByText('Connecting…')).toBeVisible();
+    await form.evaluate((el: HTMLFormElement) => {
+      el.querySelector<HTMLInputElement>('input[name=goal]')!.value =
+        'Set by app';
+      el.reset();
+    });
+    await expect(form.getByRole('status')).toContainText('Launch goal');
+  } finally {
+    connect.resolve();
+  }
+  await humagent.ready();
+  await expect(goal).toHaveValue('');
+  await expect(team).toHaveValue('');
+  await expect(drafts(page)).toContainText(['Team size: 7']);
 });

@@ -4,6 +4,7 @@ import { jsonValue, marker, review } from '@/protocol/schemas';
 import { migrateSession, type Session } from '@/session';
 import { cloneJson } from '@/shared/json';
 import { ensure, object } from '@/shared/validate';
+import { appUrl } from '@/server/pages/sources';
 
 export const FORMAT = 6;
 
@@ -67,6 +68,32 @@ function validateReferences({ reviews, feedback, receipt }: Session) {
   );
 }
 
+function canonicalUrl(value: string) {
+  try {
+    return appUrl(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function canonicalAppSession(session: Session, upstream: URL): Session {
+  const reviews = session.reviews.map((review) => {
+    const savedPage = review.context.page;
+    const page = canonicalUrl(savedPage);
+    if (page?.origin !== upstream.origin) return review;
+    const fragment = savedPage.indexOf('#');
+    if (fragment !== -1) page.hash = savedPage.slice(fragment);
+    return page.href !== savedPage
+      ? { ...review, context: { ...review.context, page: page.href } }
+      : review;
+  });
+  return {
+    ...session,
+    source: { kind: 'url', value: upstream.href, network: true },
+    reviews,
+  };
+}
+
 export function readSession(
   file: unknown,
   id: string,
@@ -90,5 +117,7 @@ export function readSession(
     source: { root: __, ...source },
     ...session
   } = parsed.data;
-  return { ...session, source };
+  const restored = { ...session, source };
+  const upstream = source.kind === 'url' && canonicalUrl(source.value);
+  return upstream ? canonicalAppSession(restored, upstream) : restored;
 }

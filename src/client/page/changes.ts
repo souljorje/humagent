@@ -2,6 +2,7 @@ import { isText } from '@/client/text';
 import type { ChangeInput, ChangeValues, Json, PluginApi } from '@/plugin-api';
 
 import { fields } from '../forms/fields';
+import { trackWrite } from './mutations';
 
 const noop = () => {};
 
@@ -16,21 +17,23 @@ function describe(label: string, { value, oldValue }: ChangeValues) {
 /** Track writes even when the source adopts the exact preview value. */
 function ownedWrite(
   node: Node,
-  options: MutationObserverInit,
   write: () => void,
   restore: () => void,
-  affectsWrite: (record: MutationRecord) => boolean = () => true,
+  affectsWrite: (record: MutationRecord) => boolean,
+  subtree = false,
 ) {
   write();
   let owned = true;
-  const observer = new MutationObserver((records) => {
-    owned &&= !records.some(affectsWrite);
-  });
-  observer.observe(node, options);
+  const untrack = trackWrite(
+    node,
+    (records) => {
+      owned &&= !records.some(affectsWrite);
+    },
+    subtree,
+  );
   return () => {
-    const unchanged = owned && !observer.takeRecords().some(affectsWrite);
-    observer.disconnect();
-    if (unchanged) restore();
+    untrack();
+    if (owned) restore();
   };
 }
 
@@ -47,13 +50,13 @@ const textChange: PluginApi['changes']['text'] = {
         const original = textNode.data;
         return ownedWrite(
           textNode,
-          { characterData: true },
           () => {
             textNode.data = value;
           },
           () => {
-            textNode.data = original;
+            if (textNode.data === value) textNode.data = original;
           },
+          (record) => record.type === 'characterData',
         );
       },
     };
@@ -185,17 +188,17 @@ function writeStyles(element: Element, entries: readonly StyleEntry[]) {
     for (const property of owned) property.owned = false;
   });
   const parser = document.createElement('div').style;
-  const process = (records: readonly MutationRecord[]) =>
-    retireStyleWrites(owned, records, element.getAttribute('style'), parser);
-  const observer = new MutationObserver(process);
-  observer.observe(element, {
-    attributeFilter: ['style'],
-    attributeOldValue: true,
-  });
+  const unwatch = trackWrite(element, (records) =>
+    retireStyleWrites(
+      owned,
+      records.filter(({ attributeName }) => attributeName === 'style'),
+      element.getAttribute('style'),
+      parser,
+    ),
+  );
   return () => {
-    process(observer.takeRecords());
     const current = element.getAttribute('style');
-    observer.disconnect();
+    unwatch();
     untrack();
     for (const property of owned)
       property.owned &&= matchingStyle(style, property.name, property.preview);
@@ -290,11 +293,14 @@ function writeAttribute(element: Element, name: string, value: string | null) {
   if (before === value) return noop;
   return ownedWrite(
     element,
-    { attributeFilter: [name] },
     () => {
       setAttribute(element, name, value);
     },
-    () => setAttribute(element, name, before),
+    () => {
+      if (element.getAttribute(name) === value)
+        setAttribute(element, name, before);
+    },
+    (record) => record.attributeName === name,
   );
 }
 
@@ -373,18 +379,13 @@ const htmlChange: PluginApi['changes']['html'] = {
           .setHTML;
         return ownedWrite(
           element,
-          {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            characterData: true,
-          },
           () => {
             if (native) native.call(element, markup.innerHTML);
             else element.replaceChildren(markup.content);
           },
           () => element.replaceChildren(...nodes),
           (record) => record.type !== 'attributes' || record.target !== element,
+          true,
         );
       },
     };

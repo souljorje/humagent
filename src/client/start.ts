@@ -1,21 +1,20 @@
 import type { DraftInput, Plugin } from '@/plugin-api';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
-import type { SavedReview } from '@/session';
+import type { Context, SavedReview } from '@/session';
 import { signal } from '@/shared/signal';
-
-import { type OwnerSession, ownerSession } from './core/session';
-import { type Submissions, submissions } from './core/submissions';
-import { bindMarkedForms, FORM_TOOL } from './forms/marked';
+import variables from '@/shared/styles/variables.css?inline';
+import { ownerSession, type OwnerSession } from './core/session';
+import { submissions, type Submissions } from './core/submissions';
 import { changeInput } from './page/changes';
-import { createPage, mountOverlay, type Page, pageContext } from './page/page';
+import { bindMarkedForms } from './page/marked';
+import { createPage, mountOverlay, type Page } from './page/page';
 import { pluginStyles } from './page/plugin-styles';
+import { pageRoute, type PageRoute } from './page/route';
 import type { Selection } from './page/targets';
-import { pluginRegistry, type ReviewIngress, reviewIngress } from './reviews';
+import { pluginRegistry, reviewIngress, type ReviewIngress } from './reviews';
 import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
-
 import css from './ui/styles.css?inline';
-import variables from '@/shared/styles/variables.css?inline';
 
 const TEXT_UNAVAILABLE = 'Selected text is unavailable in the source.';
 
@@ -29,24 +28,24 @@ function ownerKey() {
 
 interface Client {
   readonly session: OwnerSession;
-  readonly bootstrap: OwnerBootstrap;
+  readonly route: PageRoute;
+  readonly formKeys: () => ReadonlySet<string>;
   readonly page: Page;
   readonly ingress: ReviewIngress;
   readonly submissions: Submissions;
 }
 
 function saveDraft(
-  { session, bootstrap, page, ingress }: Client,
+  { session, route, page, ingress }: Client,
   plugin: Plugin,
   input: DraftInput,
   selection: Selection,
+  context: Context,
   draft?: SavedReview,
 ) {
   if (
-    !page.resolveSelection(
-      selection,
-      draft?.context.revision ?? bootstrap.revision,
-    )
+    route.address() !== context.page ||
+    !page.resolveSelection(selection, context.revision)
   )
     throw new Error(
       'Target unavailable. Cancel this edit and inspect the page.',
@@ -76,13 +75,16 @@ function saveDraft(
       changes,
       tool: plugin.id,
       targets,
-      context: pageContext(bootstrap),
+      context,
     },
   });
 }
 
-function afterSaves<T>({ session, submissions }: Client, run: () => T) {
-  return submissions.flush((saved) => {
+function afterSaves<T>(
+  { session, submissions, formKeys }: Client,
+  run: () => T,
+) {
+  return submissions.flush(formKeys, (saved) => {
     if (saved) return run();
     session.error.set('Resolve the form error before sending.');
     return false;
@@ -126,30 +128,22 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     ownerKey(),
     (snapshot) => {
       ingress.accept(snapshot);
-      if (!session.snapshot())
-        restoreForms(
-          snapshot.session.pending.filter(
-            (draft) =>
-              draft.tool === FORM_TOOL &&
-              draft.context.page === bootstrap.page &&
-              ingress.editable(draft),
-          ),
-        );
+      forms.accept(snapshot.session.pending);
     },
   );
-  const restoreForms = bindMarkedForms(session, queue, () =>
-    pageContext(bootstrap),
-  );
+  const route = pageRoute(bootstrap);
+  const forms = bindMarkedForms(session, queue, route);
   const styles = new CSSStyleSheet();
   styles.replaceSync(variables + css);
   const sheets = pluginStyles(plugins.values());
   const shadow = mountOverlay([styles]);
-  const page = createPage(bootstrap, ingress, sheets, () =>
+  const page = createPage(bootstrap, route, ingress, sheets, () =>
     overlay.renderPage(),
   );
   const client: Client = {
     session,
-    bootstrap,
+    route,
+    formKeys: forms.keys,
     page,
     ingress,
     submissions: queue,
@@ -163,8 +157,8 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     ingress,
     sheets,
     {
-      save: (plugin, selection, input, draft) =>
-        saveDraft(client, plugin, input, selection, draft),
+      save: (plugin, selection, input, context, draft) =>
+        saveDraft(client, plugin, input, selection, context, draft),
       setInstruction: (instruction) => void session.setInstruction(instruction),
       pending: () => client.submissions.pending() > 0,
       sending,
@@ -184,7 +178,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     overlay.pluginFor,
     (plugin, selection) => {
       if (session.error() === TEXT_UNAVAILABLE) session.error.set('');
-      overlay.open(plugin, selection);
+      overlay.open(plugin, selection, route.context());
     },
     () => session.error.set(TEXT_UNAVAILABLE),
   );

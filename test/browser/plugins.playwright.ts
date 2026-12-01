@@ -91,6 +91,7 @@ test('plain-object plugins use host Save and custom changes', async ({
     'color',
     await instruction.evaluate((el) => getComputedStyle(el).color),
   );
+  const panelHeight = (await copyPanel.boundingBox())!.height;
   const saveCopy = copyPanel.getByRole('button', { name: 'Save', exact: true });
   const copyError = copyPanel.getByRole('alert');
   await expect(limit).toHaveValue('');
@@ -111,11 +112,34 @@ test('plain-object plugins use host Save and custom changes', async ({
   await expect(copyDraft).toContainText('Use a direct tone.');
   const copyMarker = page.getByRole('button', { name: /Draft .*Copy notes/ });
   const editCopy = copyPanel.getByRole('button', { name: 'Edit', exact: true });
+  const dock = page.locator('.dock');
+  await controls.evaluate(
+    (el: HTMLElement, top) => {
+      el.style.cssText = `position: fixed; margin: 0; right: 24px; top: ${top}px; height: 20px;`;
+    },
+    (await dock.boundingBox())!.y - panelHeight - 42,
+  );
   await copyMarker.click();
   await editCopy.click();
   await expect(limit).toHaveValue('32');
   await expect(notes).toHaveValue('Use a direct tone.');
+  await copyPanel.evaluate((panel) => {
+    const root = panel.getRootNode() as ShadowRoot;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('.panel .actions .primary { width: 72px; }');
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  });
+  const beforeLabel = (await copyPanel.boundingBox())!.height;
+  const clearance = async () => {
+    const panel = (await copyPanel.boundingBox())!;
+    return (await dock.boundingBox())!.y - panel.y - panel.height;
+  };
+  await expect.poll(clearance).toBeGreaterThanOrEqual(9);
   await copyPanel.getByRole('button', { name: 'Disable host Save' }).click();
+  await expect
+    .poll(async () => (await copyPanel.boundingBox())!.height)
+    .toBeGreaterThan(beforeLabel);
+  await expect.poll(clearance).toBeGreaterThanOrEqual(9);
   const saveFixed = copyPanel.getByRole('button', { name: 'Save fixed limit' });
   await expect(saveFixed).toBeDisabled();
   await limit.fill('13');

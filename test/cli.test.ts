@@ -10,6 +10,7 @@ import {
   agentClient,
   cliRunner,
   fixture,
+  loopback,
   ownerClient,
   sampleReview,
   sourceFixture,
@@ -20,6 +21,48 @@ const cli = fileURLToPath(new URL('../dist/node/cli.js', import.meta.url));
 const pkg = JSON.parse(
   fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 );
+
+test('both CLI forms open the same localhost app entry on the session origin', async () => {
+  const home = fixture('app-cli');
+  const server = cliRunner(home);
+  const app = await loopback((request, response) =>
+    response
+      .setHeader('content-type', 'text/html')
+      .end('<p>' + request.url + '</p>'),
+  );
+  const route = '/pages/start%20here?view=full&part=two';
+  try {
+    const short = (
+      await server.run(
+        app.origin.replace('127.0.0.1', 'localhost') + route + '#ignored',
+        '--no-wait',
+        '--no-open',
+      )
+    ).value;
+    const long = (
+      await server.run('wait', app.origin + route, '--no-wait', '--no-open')
+    ).value;
+    assert.deepEqual(long, short);
+    assert.deepEqual(short.source, { kind: 'url', value: app.origin + route });
+    const { origin } = new URL(short.url);
+    assert.notEqual(origin, app.origin);
+    assert.notEqual(origin, server.record().origin);
+    assert.ok(
+      (await (await fetch(short.url)).text()).includes(
+        JSON.stringify({ sourcePath: route }),
+      ),
+    );
+    assert.ok(
+      (await (await fetch(origin + route)).text()).endsWith(
+        '<p>' + route + '</p>',
+      ),
+    );
+  } finally {
+    await server.stop();
+    await app.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test('the built CLI keeps feedback, drafts, and receipts through restart', async () => {
   const root = fixture('cli');

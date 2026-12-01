@@ -1,18 +1,24 @@
 /** Read-only serving of an HTML source and the assets beside it. */
 import fs from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-
-import { demoSource, type DocumentAssets, noStore } from '@/server/assets';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
-
-import { digest, DOCUMENT_LIMIT, inject, sourcePolicy } from './documents';
+import { demoSource, noStore, type DocumentAssets } from '@/server/assets';
+import { notFound } from '@/server/bridge/http';
+import {
+  attachesDocument,
+  digest,
+  DOCUMENT_LIMIT,
+  inject,
+  sourcePolicy,
+} from './documents';
 import {
   isHtml,
-  type PageSource,
   sourceFileError,
   sourceRoot,
   within,
+  type PageSource,
 } from './sources';
 
 const MIME: Record<string, string> = {
@@ -59,27 +65,35 @@ async function serveFile(
   network: boolean,
   assets: DocumentAssets,
   demo: string | undefined,
-  { head, destination, origin }: Parameters<PageSource['fallback']>[1],
+  origin: string,
+  req: IncomingMessage,
+  res: ServerResponse,
 ) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') notFound();
+  ensure(
+    !decoded.split('/').some((part) => part.startsWith('.')),
+    'Hidden files are forbidden',
+    'FORBIDDEN',
+    403,
+  );
   const file = await safeFile(root, decoded);
   const type = MIME[path.extname(file).toLowerCase()];
   ensure(type, 'This file type is not shared', 'FORBIDDEN', 403);
   const stat = await fs.stat(file).catch(sourceFileError);
   ensure(stat.isFile(), 'Not a file', 'FORBIDDEN', 403);
   ensure(stat.size <= DOCUMENT_LIMIT, 'Asset exceeds 8 MiB', 'TOO_LARGE', 413);
-  const bytes = head ? null : await fs.readFile(file).catch(sourceFileError);
+  const bytes =
+    req.method === 'HEAD'
+      ? null
+      : await fs.readFile(file).catch(sourceFileError);
   ensure(
     !bytes || bytes.length <= DOCUMENT_LIMIT,
     'Asset exceeds 8 MiB',
     'TOO_LARGE',
     413,
   );
-  const attach =
-    destination === undefined ||
-    destination === 'document' ||
-    destination === 'iframe';
   const body =
-    bytes && attach && isHtml(file)
+    bytes && attachesDocument(req.headers['sec-fetch-dest']) && isHtml(file)
       ? inject(
           bytes.toString('utf8'),
           {
@@ -91,11 +105,16 @@ async function serveFile(
           assets,
         )
       : bytes;
-  return new Response(body, {
-    headers: noStore(type, {
+  res.writeHead(
+    200,
+    noStore(type, {
       'content-security-policy': sourcePolicy(origin, network),
+      ...(body === null
+        ? {}
+        : { 'content-length': String(Buffer.byteLength(body)) }),
     }),
-  });
+  );
+  res.end(body);
 }
 
 export function bindFileSource(
@@ -110,14 +129,16 @@ export function bindFileSource(
   const demo = value === demoSource(directory) ? value : undefined;
   return {
     entryPath: '/' + encodeURIComponent(name),
-    fallback: ({ decoded }, request) =>
+    fallback: ({ decoded }, origin, req, res) =>
       serveFile(
         root,
         decoded === '/' ? entry : decoded,
         network,
         assets,
         demo,
-        request,
+        origin,
+        req,
+        res,
       ),
   };
 }

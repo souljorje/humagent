@@ -9,7 +9,7 @@ import { fail, JSON_HEADERS, notFound } from './bridge/http';
 import { registerRpc } from './bridge/rpc';
 import { type Env, listen } from './listener';
 import { claimDirectory } from './record';
-import { closeRuntime, type Runtime } from './runtime';
+import { closeRuntime, sweepIdle, type Runtime } from './runtime';
 import { openStore } from './sessions/store';
 import { version } from './version';
 
@@ -55,6 +55,7 @@ export async function createServer(options: ServerOptions) {
     state.origin = origin;
     state.listener = server;
     claim.publish({ origin, token: state.token, version });
+    state.sweep = setInterval(sweepIdle, 60_000, state).unref();
     return { origin, close: () => closeRuntime(state) };
   } catch (error) {
     if (runtime) await closeRuntime(runtime);

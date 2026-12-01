@@ -645,6 +645,11 @@ test('the built demo previews text, preserves checked drafts across source chang
   const tooltip = page.getByRole('tooltip');
   await tool(page).hover();
   await expect(tooltip).toHaveText('Comment');
+  await composer(page)
+    .getByRole('textbox', { name: 'Instruction' })
+    .dispatchEvent('keydown', { key: 'x' });
+  await expect(tooltip).toBeHidden();
+  await tool(page).hover();
   await page.locator('#headline').hover();
   await expect(tooltip).toBeHidden();
   await tool(page).hover();
@@ -1109,7 +1114,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
       .readFileSync(source, 'utf8')
       .replace(
         /<h1 id="headline">[^<]+<\/h1>/,
-        '<article id="legacy-edits"><h1>Earlier heading</h1><h1><b></b><i></i>Original</h1></article>',
+        '<article id="legacy-edits"><h1>Earlier heading</h1><h1><b></b><i></i>Original</h1><p id="index-only"><b></b><i></i>Index only</p></article>',
       ),
   );
   const file = legacy.file;
@@ -1132,6 +1137,15 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
               },
             },
           },
+          {
+            ...draft,
+            review: {
+              ...draft.review,
+              id: 'index-only-edit',
+              target: { id: 'index-only', textNode: 2 },
+              data: { before: 'Index only', after: 'Index-only preview' },
+            },
+          },
         ],
         feedback: [],
         delivery: undefined,
@@ -1141,10 +1155,17 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   const resumed = await humagent.demo();
   expect(resumed.session).toBe(opened.session);
   const edited = page.locator('#legacy-edits > h1').last();
+  const indexTitle = 'Text: Index only → Index-only preview';
+  const indexMarker = markers(page).and(
+    page.getByRole('button', { name: /Draft .*Index-only preview/ }),
+  );
+  const quoteMarker = markers(page).and(
+    page.getByRole('button', { name: /Draft .*Original →/ }),
+  );
   await expect(edited).toHaveText('Replacement');
   await expect(edited.locator('b, i')).toHaveCount(2);
   await expect(draftRow(page, 'Text: Original → Replacement')).toBeVisible();
-  await markers(page).click();
+  await quoteMarker.click();
   await expect(page.getByRole('dialog', { name: 'Text edit' })).toContainText(
     'Text: Original → Replacement',
   );
@@ -1161,7 +1182,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   );
   await expect(edited).toHaveText('Original');
   await expect(refined.getByRole('checkbox')).not.toBeChecked();
-  await expect(markers(page)).toHaveCount(1);
+  await expect(quoteMarker).toHaveCount(1);
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -1170,7 +1191,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     )
     .toEqual(['Original']);
 
-  await markers(page).click();
+  await quoteMarker.click();
   const reviewPanel = page.getByRole('dialog', { name: 'Text edit' });
   const edit = reviewPanel.getByRole('button', { name: 'Edit' });
   await expect(edit).toBeVisible();
@@ -1186,7 +1207,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     repeated.textContent = ' Original';
     element.append(repeated);
   });
-  await expect(markers(page)).toHaveCount(0);
+  await expect(quoteMarker).toHaveCount(0);
   await expect(refined.getByRole('checkbox')).not.toBeChecked();
   await expect(edited).toHaveText('Original Original');
   await expect
@@ -1196,7 +1217,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   await edited.locator(':scope > span').evaluate((element) => element.remove());
   await expect(edited).toHaveText('Refined legacy edit Original');
   await expect(refined.getByRole('checkbox')).toBeChecked();
-  await expect(markers(page)).toHaveCount(1);
+  await expect(quoteMarker).toHaveCount(1);
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -1210,7 +1231,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   });
   await expect(edited).toHaveText('Original and more Original');
   await expect(refined.getByRole('checkbox')).not.toBeChecked();
-  await expect(markers(page)).toHaveCount(1);
+  await expect(quoteMarker).toHaveCount(1);
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -1218,4 +1239,220 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
       ),
     )
     .toEqual(['Original']);
+
+  const { client } = ownerClient(resumed);
+  const indexEdit = draftRow(page, indexTitle);
+  const indexCheck = indexEdit.getByRole('checkbox');
+  const indexText = page.locator('#index-only');
+  const { session } = await client.view({});
+  const cover = () =>
+    client.saveDraft({
+      review: {
+        tool: 'comment',
+        targets: [{ id: 'index-only' }],
+        changes: [
+          { id: 'html', type: 'html', target: 0, value: '<em>Cover</em>' },
+        ],
+        context: session.pending[0].context,
+        summary: { title: 'Cover the index-only text', items: [] },
+      },
+    });
+  await expect(indexText).toHaveText('Index-only preview');
+  await expect(indexMarker).toBeVisible();
+  const covering = await cover();
+  await expect(indexText).toHaveText('Cover');
+  await expect(indexMarker).toHaveCount(0);
+  await expect(indexCheck).not.toBeChecked();
+  await expect(indexEdit.getByText('Not found on this page')).toBeVisible();
+  await client.removeDraft({ id: covering.reviewId });
+  await expect(indexMarker).toBeVisible();
+  await expect(indexCheck).toBeChecked();
+  await cover();
+  await expect(indexCheck).not.toBeChecked();
+  await indexCheck.check();
+  const receive = await humagent.wait(source);
+  await composer(page)
+    .getByRole('button', { name: 'Send', exact: true })
+    .click();
+  const delivery = await receive();
+  if (!('receipt' in delivery)) throw new Error('Missing receipt');
+  expect(delivery.feedback[0].reviews).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: 'index-only-edit',
+        targets: [expect.objectContaining({ id: 'index-only', found: false })],
+      }),
+    ]),
+  );
+});
+
+test('covering previews agree with markers and Send, and an open panel clears composer errors', async ({
+  page,
+  humagent,
+}) => {
+  const opened = await humagent.demo();
+  const { client } = ownerClient(opened);
+  await page.evaluate(() => {
+    const group = document.createElement('div');
+    group.style.cssText = 'position: fixed; top: 160px; left: 40px';
+    group.innerHTML = `
+      <article id="replaced"><p id="inside-html">Replaced copy</p></article>
+      <article id="hidden"><p id="inside-remove">Hidden copy</p></article>
+      <p id="quoted">Visible text <span id="quoted-span">Quoted copy</span></p>`;
+    document.body.append(group);
+  });
+  const context = await page
+    .locator('#__humagent-bootstrap')
+    .evaluate(
+      (element) =>
+        JSON.parse(element.textContent!) as { page: string; revision: string },
+    );
+  const draft = (
+    title: string,
+    target: string,
+    changes: Input<'saveDraft'>['review']['changes'] = [],
+    quote?: string,
+  ) =>
+    client.saveDraft({
+      review: {
+        tool: 'comment',
+        targets: [{ id: target, ...(quote ? { anchor: { quote } } : {}) }],
+        changes,
+        context: { page: context.page, revision: context.revision },
+        summary: { title, items: [] },
+      },
+    });
+  const covers = () =>
+    Promise.all([
+      draft('Replace the contents', 'replaced', [
+        { id: 'html', type: 'html', target: 0, value: '<em>Preview copy</em>' },
+      ]),
+      draft('Hide the section', 'hidden', [
+        { id: 'remove', type: 'remove', target: 0, value: true },
+      ]),
+      draft('Hide the quoted span', 'quoted-span', [
+        { id: 'remove', type: 'remove', target: 0, value: true },
+      ]),
+    ]);
+  const affected = [
+    'Review the replaced copy',
+    'Review the hidden copy',
+    'Review the quoted copy',
+  ];
+  const row = (title: string) => draftRow(page, title);
+  const check = (title: string) => row(title).getByRole('checkbox');
+  const warning = (title: string) =>
+    row(title).getByText('Not found on this page');
+  const marker = (title: string) =>
+    page.getByRole('button', { name: new RegExp('Draft .*' + title) });
+
+  await draft(affected[2]!, 'quoted', [], 'Quoted copy');
+  await expect(marker(affected[2]!)).toBeVisible();
+  const covering = await covers();
+  await draft(affected[0]!, 'inside-html');
+  await draft(affected[1]!, 'inside-remove');
+  await expect(page.locator('#replaced')).toHaveText('Preview copy');
+  await expect(page.locator('#hidden')).toBeHidden();
+  await expect(page.locator('#quoted')).toBeVisible();
+  await expect(page.locator('#quoted-span')).toBeHidden();
+  await expect(marker('Hide the section')).toBeVisible();
+  await expect(marker('Hide the quoted span')).toBeVisible();
+  for (const title of affected) {
+    await expect(warning(title)).toBeVisible();
+    await expect(check(title)).not.toBeChecked();
+    await expect(marker(title)).toHaveCount(0);
+  }
+  await check(affected[0]!).check();
+
+  for (const { reviewId } of covering)
+    await client.removeDraft({ id: reviewId });
+  for (const title of affected) {
+    await expect(warning(title)).toBeHidden();
+    await expect(check(title)).toBeChecked();
+    await expect(marker(title)).toBeVisible();
+  }
+
+  // Position the review just above the dock so increasing its height would cover the panel.
+  const summary = page.getByRole('dialog', { name: 'Comment' });
+  const dock = page.locator('.dock');
+  await marker(affected[0]!).click();
+  const { height } = (await summary.boundingBox())!;
+  const { y } = (await dock.boundingBox())!;
+  await page.locator('#inside-html').evaluate(
+    (el: HTMLElement, top) => {
+      el.style.cssText = `position: fixed; margin: 0; right: 24px; top: ${top}px; height: 20px;`;
+    },
+    y - height - 32,
+  );
+  const panelGap = async () => {
+    const box = (await summary.boundingBox())!;
+    return (await dock.boundingBox())!.y - box.y - box.height;
+  };
+  await expect.poll(panelGap).toBeGreaterThanOrEqual(9);
+  await expect.poll(panelGap).toBeLessThan(30);
+  await page.route(
+    `**${RPC_PATH}/send`,
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: {
+          error: 'INVALID_INPUT',
+          message:
+            'A composer error with enough text to expand the dock. '.repeat(5),
+        },
+      }),
+    { times: 1 },
+  );
+  const send = composer(page).getByRole('button', {
+    name: 'Send',
+    exact: true,
+  });
+  await send.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(composer(page).getByRole('alert')).toBeVisible();
+  await expect
+    .poll(async () => (await dock.boundingBox())!.y)
+    .toBeLessThan(y - 30);
+  await expect.poll(panelGap).toBeGreaterThanOrEqual(9);
+  const viewport = page.viewportSize()!;
+  await page.locator('#inside-html').evaluate((el: HTMLElement) => {
+    el.style.top = '24px';
+  });
+  await page.setViewportSize({ width: 350, height: 125 });
+  await expect(summary).toBeVisible();
+  await expect.poll(panelGap).toBeGreaterThanOrEqual(9);
+  await expect
+    .poll(async () => (await summary.boundingBox())!.y)
+    .toBeGreaterThanOrEqual(0);
+  await page.setViewportSize(viewport);
+  await summary.getByRole('button', { name: 'Close' }).click();
+
+  await covers();
+  await expect(warning(affected[0]!)).toBeVisible();
+  await expect(check(affected[0]!)).toBeChecked();
+  await expect(check(affected[1]!)).not.toBeChecked();
+  await expect(check(affected[2]!)).not.toBeChecked();
+  await check(affected[1]!).check();
+  await check(affected[2]!).check();
+  const receive = await humagent.wait(opened.source.value);
+  await send.click();
+  const delivered = await receive();
+  if (!('receipt' in delivered)) throw new Error('Missing receipt');
+  expect(delivered.feedback[0].reviews).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        summary: { title: affected[0], items: [] },
+        targets: [{ id: 'inside-html', found: false }],
+      }),
+      expect.objectContaining({
+        summary: { title: affected[1], items: [] },
+        targets: [{ id: 'inside-remove', found: false }],
+      }),
+      expect.objectContaining({
+        summary: { title: affected[2], items: [] },
+        targets: [
+          { id: 'quoted', anchor: { quote: 'Quoted copy' }, found: false },
+        ],
+      }),
+    ]),
+  );
 });

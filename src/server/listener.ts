@@ -1,43 +1,46 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-
 import { getRequestListener, RequestError } from '@hono/node-server';
 import type { Hono } from 'hono';
-
 import { Failure } from '@/shared/validate';
-
-import { type RequestPath, requestPath } from './bridge/access';
-import { fail } from './bridge/http';
+import { isReserved, requestPath, type RequestPath } from './bridge/access';
+import { fail, sendFailure } from './bridge/http';
 
 export interface Env {
-  Bindings: { incoming: IncomingMessage; path?: RequestPath };
+  Bindings: { incoming: IncomingMessage };
 }
+
+export type Fallback = (
+  path: RequestPath,
+  origin: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+) => void | Promise<void>;
 
 async function respond(
   handle: ReturnType<typeof getRequestListener>,
-  paths: WeakMap<IncomingMessage, RequestPath>,
+  fallback: Fallback | undefined,
   origin: string,
   req: IncomingMessage,
   res: ServerResponse,
 ) {
   try {
-    paths.set(req, requestPath(req, origin));
+    const target = requestPath(req, origin);
+    if (fallback && !isReserved(target.decoded))
+      return await fallback(target, origin, req, res);
   } catch (error) {
-    const refusal = fail(error);
-    res.writeHead(refusal.status, Object.fromEntries(refusal.headers));
-    res.end(await refusal.text());
+    sendFailure(res, error);
     return;
   }
   await handle(req, res);
 }
 
-export async function listen(app: Hono<Env>, port = 0) {
+export async function listen(app: Hono<Env>, port = 0, fallback?: Fallback) {
   let origin = '';
-  const paths = new WeakMap<IncomingMessage, RequestPath>();
   const handle = getRequestListener(
     (request, env) => {
       const incoming = env.incoming as IncomingMessage;
-      return app.fetch(request, { incoming, path: paths.get(incoming) });
+      return app.fetch(request, { incoming });
     },
     {
       overrideGlobalObjects: false,
@@ -50,7 +53,7 @@ export async function listen(app: Hono<Env>, port = 0) {
     },
   );
   const server = http.createServer(
-    (req, res) => void respond(handle, paths, origin, req, res),
+    (req, res) => void respond(handle, fallback, origin, req, res),
   );
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   server.once('error', reject);

@@ -1,27 +1,31 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-
+import { gzipSync } from 'node:zlib';
 import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
-  type LiveMessage,
   OPEN_PATH,
   OWNER_KEY_HEADER,
   RPC_PATH,
   RpcError,
+  type LiveMessage,
 } from '../dist/node/protocol.js';
 import {
   agentClient,
   cliRunner,
   fixture,
   legacyFile,
+  loopback,
   opened,
   ownerClient,
   sampleReview,
@@ -459,7 +463,7 @@ test('file delivery uses the canonical directory, inert bootstrap, and startup a
     await assert.rejects(
       () =>
         opened(
-          agent.wait({ source: 'http://127.0.0.1:1234/', openOnly: true }),
+          agent.wait({ source: 'https://127.0.0.1:1234/', openOnly: true }),
         ),
       guard('INVALID_INPUT'),
     );
@@ -468,6 +472,322 @@ test('file delivery uses the canonical directory, inert bootstrap, and startup a
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('the app proxy confines requests and upgrades to the bound loopback app', async () => {
+  const home = fixture('app-proxy');
+  const server = cliRunner(home);
+  const document = Buffer.from(
+    '<!doctype html><title>Local app</title><p>Café</p>',
+  );
+  const legacyDocument = Buffer.from(
+    '<!doctype html><p>Café \x80</p>',
+    'latin1',
+  );
+  const policy = "default-src 'self'; script-src 'self'; object-src 'none'";
+  const large = gzipSync(Buffer.alloc(8 * 1024 * 1024 + 1));
+  const calls: { route: string; headers: http.IncomingHttpHeaders }[] = [];
+  let foreignHits = 0;
+  const other = await loopback((_, response) => {
+    foreignHits++;
+    response.end();
+  });
+  const app = await loopback((request, response) => {
+    const route = request.url ?? '';
+    calls.push({ route, headers: request.headers });
+    if (route === '/local') {
+      response.writeHead(302, { location: './editor?name=a%2Fb#main' }).end();
+      return;
+    }
+    if (route === '/foreign') {
+      response.writeHead(302, { location: other.origin + '/outside' }).end();
+      return;
+    }
+    if (route === '/created') {
+      response
+        .writeHead(201, { location: other.origin + '/resource' })
+        .end('Created');
+      return;
+    }
+    if (route === '/legacy-charset') {
+      response.setHeader('content-type', 'text/html; charset="windows-1252"');
+      response.end(legacyDocument);
+      return;
+    }
+    if (route === '/echo') {
+      response.setHeader('content-type', 'text/plain');
+      response.write(request.method + '\n');
+      request.pipe(response);
+      return;
+    }
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    response.setHeader('content-security-policy', policy);
+    response.setHeader('set-cookie', 'app=value; Path=/');
+    if (route === '/missing') response.statusCode = 404;
+    if (route === '/oversized') {
+      response.setHeader('content-encoding', 'gzip').end(large);
+      return;
+    }
+    if (route === '/compressed') {
+      response.setHeader('content-encoding', 'gzip').end(gzipSync(document));
+      return;
+    }
+    response.setHeader('content-length', document.length).end(document);
+  });
+  app.server.on('upgrade', (request, socket) => {
+    calls.push({ route: request.url ?? '', headers: request.headers });
+    const accept = createHash('sha1')
+      .update(
+        request.headers['sec-websocket-key'] +
+          '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
+      )
+      .digest('base64');
+    socket.end(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Connection: Upgrade\r\nUpgrade: websocket\r\n' +
+        'Sec-WebSocket-Accept: ' +
+        accept +
+        '\r\n\r\n',
+    );
+  });
+  try {
+    const route = '/editor?name=a%2Fb&repeat=a&repeat=b';
+    const start = (
+      await server.run(app.origin + route, '--no-wait', '--no-open')
+    ).value;
+    const { origin, key, client } = ownerClient(start);
+    const record = server.record();
+    const agent = agentClient(record);
+    for (const source of [
+      other.origin.replace('127.0.0.1', 'example.com'),
+      'http://name@127.0.0.1/',
+    ]) {
+      await assert.rejects(
+        () => opened(agent.wait({ source, openOnly: true })),
+        guard('INVALID_INPUT'),
+      );
+    }
+    for (const destination of [
+      undefined,
+      'document',
+      'iframe',
+      'empty',
+      'image',
+    ]) {
+      const response = await fetch(origin + route, {
+        headers: destination ? { 'sec-fetch-dest': destination } : {},
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-security-policy'), policy);
+      assert.equal(response.headers.get('set-cookie'), null);
+      if (destination === 'empty' || destination === 'image')
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), document);
+      else {
+        const html = await response.text();
+        assert.deepEqual(bootstrap(html), {
+          origin,
+          page: app.origin + route,
+          revision: createHash('sha256').update(document).digest('hex'),
+        });
+        assert.match(
+          html,
+          /<script type="module" src="\/__humagent\/assets\/[^"]+"><\/script>/,
+        );
+        assert.ok(!html.includes(key));
+        assert.match(html, /<p>Café<\/p>/);
+      }
+      assert.equal(calls.at(-1)?.route, route);
+    }
+    for (const destination of ['document', 'iframe', 'empty']) {
+      const response = await fetch(origin + '/missing', {
+        headers: { 'sec-fetch-dest': destination },
+      });
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('content-security-policy'), policy);
+      if (destination === 'empty')
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), document);
+      else
+        assert.equal(
+          bootstrap(await response.text()).page,
+          app.origin + '/missing',
+        );
+    }
+    const head = await fetch(origin + route, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get('content-length'), String(document.length));
+    assert.equal(await head.text(), '');
+    const compressed = await fetch(origin + '/compressed');
+    assert.equal(compressed.headers.get('content-encoding'), null);
+    assert.equal(
+      bootstrap(await compressed.text()).page,
+      app.origin + '/compressed',
+    );
+    const oversized = await fetch(origin + '/oversized');
+    assert.equal(oversized.status, 413);
+    assert.equal((await oversized.json()).error, 'TOO_LARGE');
+    const legacy = await fetch(origin + '/legacy-charset');
+    const legacyHtml = await legacy.text();
+    assert.match(legacy.headers.get('content-type')!, /charset=utf-8/);
+    assert.match(legacyHtml, /<p>Café €<\/p>/);
+    assert.equal(
+      bootstrap(legacyHtml).revision,
+      createHash('sha256').update(legacyDocument).digest('hex'),
+    );
+    const legacyFetch = await fetch(origin + '/legacy-charset', {
+      headers: { 'sec-fetch-dest': 'empty' },
+    });
+    assert.match(legacyFetch.headers.get('content-type')!, /windows-1252/);
+    assert.deepEqual(
+      Buffer.from(await legacyFetch.arrayBuffer()),
+      legacyDocument,
+    );
+    const local = await fetch(origin + '/local', { redirect: 'manual' });
+    assert.equal(local.status, 302);
+    assert.equal(
+      local.headers.get('location'),
+      origin + '/editor?name=a%2Fb#main',
+    );
+    await local.text();
+    const foreign = await fetch(origin + '/foreign');
+    assert.equal(foreign.status, 502);
+    assert.equal((await foreign.json()).error, 'UPSTREAM_REDIRECT');
+    const created = await fetch(origin + '/created');
+    assert.equal(created.status, 201);
+    assert.equal(created.headers.get('location'), other.origin + '/resource');
+    assert.equal(await created.text(), 'Created');
+    assert.equal(foreignHits, 0);
+
+    const credentials = {
+      authorization: 'Bearer ' + record.token,
+      [OWNER_KEY_HEADER]: key,
+      cookie: 'humagent=' + key,
+    };
+    const echo = await fetch(origin + '/echo', {
+      method: 'PATCH',
+      headers: { ...credentials, origin },
+      body: 'streamed request body',
+    });
+    assert.equal(await echo.text(), 'PATCH\nstreamed request body');
+    const httpHeaders = calls.at(-1)!.headers;
+    assert.equal(httpHeaders.host, new URL(app.origin).host);
+    assert.equal(httpHeaders.origin, app.origin);
+    for (const name of Object.keys(credentials))
+      assert.equal(httpHeaders[name], undefined);
+
+    const upgrade = {
+      ...credentials,
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      origin,
+      'sec-websocket-version': '13',
+      'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+      'sec-websocket-protocol':
+        'app, ' + LIVE_PROTOCOL + ', ' + LIVE_KEY_PREFIX + key,
+    };
+    assert.equal(await rawStatus(origin, '/socket?channel=app', upgrade), 101);
+    assert.equal(calls.at(-1)?.route, '/socket?channel=app');
+    const wsHeaders = calls.at(-1)!.headers;
+    assert.equal(wsHeaders.host, new URL(app.origin).host);
+    assert.equal(wsHeaders.origin, app.origin);
+    assert.equal(wsHeaders['sec-websocket-protocol'], 'app');
+    for (const name of Object.keys(credentials))
+      assert.equal(wsHeaders[name], undefined);
+
+    for (const authorization of ['Basic dXNlcjpwYXNz', 'Bearer app-token']) {
+      const reply = await fetch(origin + '/echo', {
+        headers: { authorization },
+      });
+      assert.equal(await reply.text(), 'GET\n');
+      assert.equal(calls.at(-1)!.headers.authorization, authorization);
+      assert.equal(
+        await rawStatus(origin, '/socket', { ...upgrade, authorization }),
+        101,
+      );
+      assert.equal(calls.at(-1)!.headers.authorization, authorization);
+    }
+
+    const requests = calls.length;
+    for (const [target, status] of [
+      ['http://localhost/other', 400],
+      ['//' + new URL(other.origin).host, 400],
+      ['/nested/%2e%2e/route', 403],
+      ['/x%2fy', 403],
+      ['/x%5cy', 403],
+      ['/%zz', 400],
+      ['/__humagent/elsewhere', 404],
+      ['/%5f_humagent/elsewhere', 404],
+    ] as const) {
+      assert.equal(await rawStatus(origin, target), status, target);
+      assert.equal(await rawStatus(origin, target, upgrade), status, target);
+    }
+    assert.equal(
+      await rawStatus(origin, '/socket', { ...upgrade, origin: other.origin }),
+      403,
+    );
+    assert.equal(
+      (
+        await post(origin, 'view', '{}', {
+          authorization: credentials.authorization,
+        })
+      ).status,
+      401,
+    );
+    assert.equal((await client.view({})).session.ended, false);
+    assert.equal(
+      await upgradeStatus(origin, LIVE_PROTOCOL + ', ' + LIVE_KEY_PREFIX + key),
+      101,
+    );
+    assert.equal(calls.length, requests);
+    assert.equal(foreignHits, 0);
+  } finally {
+    await server.stop();
+    await app.close();
+    await other.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test(
+  'the app event stream flushes its headers and survives the initial upstream timeout',
+  { timeout: 24000 },
+  async () => {
+    const home = fixture('app-events');
+    const server = cliRunner(home);
+    let events: http.ServerResponse | undefined;
+    const app = await loopback((_, response) => {
+      events = response;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.flushHeaders();
+    });
+    const abort = new AbortController();
+    try {
+      const opened = (await server.run(app.origin, '--no-wait', '--no-open'))
+        .value;
+      const { origin } = new URL(opened.url);
+      const stream = await fetch(origin + '/events', {
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(22000)]),
+      });
+      assert.equal(stream.headers.get('content-type'), 'text/event-stream');
+      assert.ok(events && !events.destroyed && events.writableLength === 0);
+      assert.ok(stream.body);
+      const reader = stream.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      events.write('data: first\n\n');
+      assert.equal((await reader.read()).value, 'data: first\n\n');
+      await delay(15_150);
+      assert.equal(events.destroyed, false);
+      events.end('data: second\n\n');
+      assert.equal((await reader.read()).value, 'data: second\n\n');
+      assert.equal((await reader.read()).done, true);
+    } finally {
+      abort.abort();
+      events?.end();
+      await server.stop();
+      await app.close();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
 
 test('Send marks known misses from compact lookups and leaves stale or incomplete results unknown', async () => {
   const root = fixture('send-lookup');
@@ -676,6 +996,130 @@ test('wait ownership is checked before side effects and released on disconnect',
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test(
+  'a running server expires idle empty sessions and protects saved input',
+  { timeout: 15000 },
+  async () => {
+    const root = fixture('idle');
+    const home = path.join(root, 'state');
+    const clock = path.join(root, 'clock');
+    const initial = Date.now();
+    const idleLimit = 3 * 24 * 60 * 60 * 1000;
+    const advance = (time: number) => {
+      fs.writeFileSync(clock + '.next', String(time));
+      fs.renameSync(clock + '.next', clock);
+    };
+    advance(initial);
+    const preload = [
+      "import { readFileSync } from 'node:fs';",
+      'Date.now = () => Number(readFileSync(' +
+        JSON.stringify(clock) +
+        ", 'utf8'));",
+      'const interval = globalThis.setInterval;',
+      'globalThis.setInterval = (run, ms, ...args) => interval(run, ms === 60_000 ? 20 : ms, ...args);',
+    ].join('\n');
+    const server = cliRunner(home);
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'data:text/javascript,' + encodeURIComponent(preload),
+        cli,
+        'server',
+        '--home',
+        home,
+      ],
+      { stdio: 'ignore' },
+    );
+    const exited = once(child, 'exit');
+    try {
+      await until(
+        () =>
+          fs.existsSync(path.join(home, 'server.json')) &&
+          server.record().origin !== undefined,
+        'The built server must start',
+      );
+      const agent = agentClient(server.record());
+      const sources = ['empty', 'draft', 'instruction', 'feedback'].map(
+        (name) => sourceFixture(root, name + '.html'),
+      );
+      const [empty, draft, instruction, feedback] = await Promise.all(
+        sources.map((source) => opened(agent.wait({ source, openOnly: true }))),
+      );
+      const aged = ownerClient(empty!);
+      assert.equal((await fetch(aged.origin)).status, 200);
+      await ownerClient(draft!).client.saveDraft({
+        review: sampleReview(sources[1]!),
+      });
+      await ownerClient(instruction!).client.setInstruction({
+        instruction: 'Keep this instruction',
+      });
+      const sent = ownerClient(feedback!).client;
+      const saved = await sent.saveDraft({ review: sampleReview(sources[3]!) });
+      const receiving = agent
+        .wait({ source: sources[3]! }, { signal: AbortSignal.timeout(8000) })
+        [Symbol.asyncIterator]();
+      assert.equal((await receiving.next()).value?.event, 'opened');
+      await sent.send({ revision: 'revision', checked: [saved.reviewId] });
+      assert.equal((await receiving.next()).value?.event, 'result');
+      assert.equal((await receiving.next()).done, true);
+
+      advance(initial + idleLimit - 1);
+      const pending = agent
+        .wait({ source: sources[0]! }, { signal: AbortSignal.timeout(8000) })
+        [Symbol.asyncIterator]();
+      assert.equal((await pending.next()).value?.event, 'opened');
+      await delay(60);
+      const before = await agent.status({ session: empty!.session });
+      assert.ok('agent' in before && before.agent === 'connected');
+      assert.ok(
+        fs.existsSync(path.join(home, 'sessions', empty!.session + '.json')),
+      );
+      advance(initial + idleLimit);
+      assert.deepEqual((await pending.next()).value, {
+        event: 'result',
+        result: { status: 'ended', session: empty!.session },
+      });
+      assert.equal((await pending.next()).done, true);
+      await assert.rejects(
+        () => agent.status({ session: empty!.session }),
+        guard('NOT_FOUND'),
+      );
+      const protectedIds = [
+        draft!.session,
+        instruction!.session,
+        feedback!.session,
+      ].sort();
+      assert.deepEqual(
+        fs.readdirSync(path.join(home, 'sessions')).sort(),
+        protectedIds.map((id) => id + '.json'),
+      );
+      const remaining = await agent.status({});
+      assert.ok('sessions' in remaining);
+      assert.deepEqual(
+        remaining.sessions.map(({ id }) => id).sort(),
+        protectedIds,
+      );
+      await until(async () => {
+        try {
+          await (await fetch(aged.origin)).text();
+          return false;
+        } catch {
+          return true;
+        }
+      }, 'The expired page listener must close');
+    } finally {
+      try {
+        await server.stop();
+      } finally {
+        child.kill();
+        await exited;
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+  },
+);
 
 const require = createRequire(import.meta.url);
 const { WebSocket: Socket } = createRequire(

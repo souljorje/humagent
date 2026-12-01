@@ -43,6 +43,11 @@
   width: min(348px, calc(100% - 24px));
   pointer-events: auto;
 }
+.dock:has(~ .panel:not([hidden])) {
+  /* Leave room for both scrollable surfaces on short viewports. */
+  max-height: max(calc(50% - 12px), calc(100% - 112px));
+  overflow: auto;
+}
 .toolbar {
   display: flex;
   align-items: center;

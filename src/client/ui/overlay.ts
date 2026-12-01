@@ -1,32 +1,31 @@
 import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
-import type { SavedReview } from '@/session';
+import type { Context, SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
-import { effect, type Signal, signal } from '@/shared/signal';
+import { effect, signal, type Signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
-
-import { type OwnerState, refuseWrite, writeBlock } from '../core/session';
-import { type FieldEntries, type FormModel, formModel } from '../forms/model';
+import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
+import { formModel, type FieldEntries, type FormModel } from '../forms/model';
 import { pluginApi } from '../page/changes';
 import type { Page } from '../page/page';
 import type { Selection } from '../page/targets';
 import { draftForView, type ReviewIngress } from '../reviews';
 import {
-  type ComposerActions,
   createComposer,
   updateComposer,
+  type ComposerActions,
+  type DraftAvailability,
 } from './composer';
 import {
   button,
-  type ControlEvents,
   controlEvents,
   tooltipAnchor,
+  type ControlEvents,
 } from './controls';
-import { summaryText } from './summary';
-
 import pluginViewCss from './plugin-view.css?inline';
+import { summaryText } from './summary';
 
 const MARGIN = 12;
 const GAP = 10;
@@ -34,6 +33,7 @@ const GAP = 10;
 interface Editor {
   readonly plugin: Plugin;
   readonly selection: Selection;
+  readonly context: Context;
   readonly draft?: SavedReview;
   form?: FormModel;
   cleanup?: () => void;
@@ -55,6 +55,7 @@ interface Actions extends ComposerActions {
     plugin: Plugin,
     selection: Selection,
     input: DraftInput,
+    context: Context,
     draft?: SavedReview,
   ) => Promise<boolean>;
 }
@@ -71,7 +72,7 @@ interface Overlay {
   readonly plugins: ReadonlyMap<string, Plugin>;
   readonly tools: ReadonlyMap<string, HTMLButtonElement>;
   readonly inspection: Signal<PageInspection | undefined>;
-  readonly missing: Signal<ReadonlySet<string>>;
+  readonly availability: Signal<DraftAvailability>;
   readonly updateTooltip: (control: HTMLElement) => void;
   readonly fallback: HTMLButtonElement | undefined;
   readonly hint: HTMLElement;
@@ -102,17 +103,16 @@ function placePanel(
   { x, y }: MarkerPosition,
   dock: DOMRect,
 ) {
-  const { offsetWidth: width, offsetHeight: height } = panel;
+  const width = panel.offsetWidth;
   const left = Math.max(MARGIN, Math.min(x + GAP, innerWidth - width - MARGIN));
   const below = y + GAP;
   const bottom =
     left + width >= dock.left ? dock.top - GAP : innerHeight - MARGIN;
-  const top = Math.max(
-    MARGIN,
-    Math.min(
-      below + height <= bottom ? below : y - height - GAP,
-      bottom - height,
-    ),
+  panel.style.maxHeight = Math.max(0, bottom - MARGIN) + 'px';
+  const height = panel.offsetHeight;
+  const top = Math.min(
+    bottom - height,
+    Math.max(MARGIN, below + height <= bottom ? below : y - height - GAP),
   );
   panel.style.left = Math.round(left) + 'px';
   panel.style.top = Math.round(top) + 'px';
@@ -163,6 +163,7 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
         data,
         comment,
       },
+      current.context,
       current.draft,
     );
   } catch (cause) {
@@ -273,11 +274,20 @@ function editSelection(view: Overlay, review: SavedReview) {
   const plugin = view.plugins.get(review.tool);
   if (!session || !draft || !plugin || !view.ingress.editable(draft)) return;
   const selection = view.page.selection(draft, session.pending, session.sent);
-  if (selection) return { plugin, selection, draft };
+  if (selection) return { plugin, selection, context: draft.context, draft };
 }
 
-function placeOpenPanel(view: Overlay, point: MarkerPosition) {
-  placePanel(view.panel, point, view.dock.getBoundingClientRect());
+function panelPoint(view: Overlay, current: OpenPanel) {
+  return 'plugin' in current
+    ? current.selection.anchor
+    : view.inspection()?.points.get(current.review.id);
+}
+
+function placeOpenPanel(view: Overlay) {
+  const current = view.open();
+  if (!current || view.panel.hidden) return;
+  const point = panelPoint(view, current);
+  if (point) placePanel(view.panel, point, view.dock.getBoundingClientRect());
 }
 
 function updateEditorSave(view: Overlay, current: Editor) {
@@ -299,13 +309,12 @@ function updatePanel(view: Overlay) {
   panel.hidden = !current;
   if (!current) return;
 
-  let point: MarkerPosition | undefined;
+  const point = panelPoint(view, current);
   let focus: HTMLElement | undefined;
   if ('review' in current) {
     const inspection = view.inspection();
     const review = current.review;
     const plugin = view.plugins.get(review.tool);
-    point = inspection?.points.get(review.id);
     panel.removeAttribute('data-inline');
     panel.ariaLabel = plugin?.label ?? review.summary.title;
     field.hidden = true;
@@ -322,9 +331,8 @@ function updatePanel(view: Overlay) {
     error.hidden = true;
     focus = close;
   } else {
-    const { plugin, selection } = current;
+    const { plugin } = current;
     const blocked = writeBlock(session);
-    point = selection.anchor;
     panel.toggleAttribute('data-inline', !!current.cleanup);
     if (opening) {
       if (current.cleanup)
@@ -361,7 +369,7 @@ function updatePanel(view: Overlay) {
   }
 
   if (!point) return closePanel(view);
-  placeOpenPanel(view, point);
+  placeOpenPanel(view);
   if (opening) focus?.focus({ preventScroll: true });
 }
 
@@ -373,14 +381,18 @@ function updatePage(view: Overlay, measure: boolean) {
   if (!inspection) return;
   updateMarkers(view, [...pending, ...sent], pending.length, inspection.points);
   // The composer can resize the dock before the panel measures it.
-  view.missing.set(inspection.missing);
+  view.availability.set(inspection);
   view.inspection.set({ points: inspection.points, pending });
 }
 
 function updateControls(view: Overlay) {
   const { session, active, open, tools, hint, composer } = view;
   const current = open();
-  updateComposer(composer, view.missing(), !!current && 'plugin' in current);
+  updateComposer(
+    composer,
+    view.availability(),
+    !!current && 'plugin' in current,
+  );
   const writable = !writeBlock(session);
   view.edit.disabled = !writable;
   for (const [id, control] of tools) {
@@ -450,7 +462,7 @@ function updateComment(view: Overlay) {
   if (!current || !('plugin' in current)) return;
   autosize(view.field);
   updateEditorSave(view, current);
-  placeOpenPanel(view, current.selection.anchor);
+  placeOpenPanel(view);
 }
 
 function editReview(view: Overlay) {
@@ -534,7 +546,10 @@ export function createOverlay(
 
   const markers = createElement('div', { className: 'markers' });
   shadow.append(markers, dock, panel);
-  const updateTooltip = installTooltips(shadow);
+  const updateTooltip = installTooltips(
+    shadow,
+    (control) => control.parentElement === markers,
+  );
 
   const view: Overlay = {
     session,
@@ -548,7 +563,7 @@ export function createOverlay(
     plugins,
     tools,
     inspection: signal(undefined),
-    missing: signal(NO_DRAFTS),
+    availability: signal({ missing: NO_DRAFTS, otherPage: NO_DRAFTS }),
     updateTooltip,
     fallback: tools.values().next().value,
     hint,
@@ -582,11 +597,10 @@ export function createOverlay(
   effect(() => updatePage(view, false));
   effect(() => updateControls(view));
   effect(() => updatePanel(view));
-  window.addEventListener('resize', () => {
-    const current = view.open();
-    if (current && 'plugin' in current && !view.panel.hidden)
-      placeOpenPanel(view, current.selection.anchor);
-  });
+  const resize = new ResizeObserver(() => placeOpenPanel(view));
+  resize.observe(panel);
+  resize.observe(dock);
+  window.addEventListener('resize', () => placeOpenPanel(view));
   return {
     renderPage: () => updatePage(view, true),
     pluginFor(event: MouseEvent) {
@@ -598,7 +612,7 @@ export function createOverlay(
           ({ trigger }) => trigger === 'dblclick',
         );
     },
-    open: (plugin: Plugin, selection: Selection) =>
-      openEditor(view, { plugin, selection }),
+    open: (plugin: Plugin, selection: Selection, context: Context) =>
+      openEditor(view, { plugin, selection, context }),
   };
 }

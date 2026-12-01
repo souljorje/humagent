@@ -46,9 +46,11 @@ async function resolveSession(
   signal: AbortSignal,
 ) {
   const { source, done, network } = input;
-  const value = isUrl(source) ? source : path.resolve(source);
+  const app = isUrl(source);
+  const value = app ? source : path.resolve(source);
   // A receipt remains completable after its source is deleted.
-  const recorded = done ? receiptSession(runtime, value, done) : undefined;
+  const recorded =
+    done && !app ? receiptSession(runtime, value, done) : undefined;
   if (recorded?.ended) return recorded;
   const canonical = await sourceOf(value, runtime.directory, network).catch(
     (error) => {

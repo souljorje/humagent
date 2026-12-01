@@ -1,6 +1,7 @@
-import { noStore } from '@/server/assets';
+import type { ServerResponse } from 'node:http';
 import { cloneJson } from '@/shared/json';
 import { ensure, Failure } from '@/shared/validate';
+import { noStore } from '@/server/assets';
 
 export const JSON_HEADERS = noStore('application/json');
 
@@ -73,6 +74,19 @@ export function fail(error: unknown) {
     status: error instanceof Failure ? error.status : 500,
     headers: JSON_HEADERS,
   });
+}
+
+export function sendFailure(response: ServerResponse, error: unknown) {
+  if (response.destroyed || response.writableEnded) return;
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  response.writeHead(
+    error instanceof Failure ? error.status : 500,
+    JSON_HEADERS,
+  );
+  response.end(JSON.stringify(failure(error)));
 }
 
 export function notFound(): never {

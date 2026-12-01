@@ -1,6 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-
+import type { FieldType, FormSpec, Plugin } from '@/plugin-api';
+import type { SavedReview } from '@/session';
+import { LIMITS } from '@/shared/limits';
+import { submissions } from '@/client/core/submissions';
 import { fields } from '@/client/forms/fields';
 import {
   describeFields,
@@ -9,9 +12,6 @@ import {
 } from '@/client/forms/model';
 import { pluginApi } from '@/client/page/changes';
 import { pluginRegistry, reviewIngress } from '@/client/reviews';
-import type { FieldType, FormSpec, Plugin } from '@/plugin-api';
-import type { SavedReview } from '@/session';
-import { LIMITS } from '@/shared/limits';
 
 test('field validation checks required answers and bound options', () => {
   const label = { label: 'Name' };
@@ -239,4 +239,76 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
   const malformedForm = { ...form, draftVersion: 2, data: { count: 1 } };
   snapshot(7, malformedForm);
   assert.equal(ingress.editable(malformedForm), false);
+});
+
+test('only the latest queued answers for a replaced form reach the agent', async () => {
+  const queue = submissions();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const captured = Promise.withResolvers<void>();
+  const written: string[] = [];
+  void queue.submit('answers', async () => async () => {
+    started.resolve();
+    await release.promise;
+    written.push('In flight');
+    return true;
+  });
+  await started.promise;
+
+  void queue.submit('answers', async () => async () => {
+    written.push('Old form');
+    return true;
+  });
+  void queue.submit('answers', async () => {
+    captured.resolve();
+    return async () => {
+      written.push('Replacement');
+      return true;
+    };
+  });
+  const send = queue.flush(
+    () => new Set(['answers']),
+    (saved) => saved,
+  );
+  await captured.promise;
+  assert.deepEqual(written, []);
+  release.resolve();
+  assert.equal(await send, true);
+  assert.deepEqual(written, ['In flight', 'Replacement']);
+});
+
+test('Send waits for pending saves and ignores a refusal for an absent key', async () => {
+  const queue = submissions();
+  const held = Promise.withResolvers<void>();
+  const keys = new Set(['answers']);
+  void queue.submit('answers', async () => async () => {
+    await held.promise;
+    throw new Error('Refused');
+  });
+  const blocked = queue.flush(
+    () => keys,
+    (saved) => saved,
+  );
+  held.resolve();
+  assert.equal(await blocked, false);
+  assert.equal(queue.failure('answers'), 'Refused');
+
+  keys.delete('answers');
+  assert.equal(
+    await queue.flush(
+      () => keys,
+      (saved) => saved,
+    ),
+    true,
+  );
+  keys.add('answers');
+  await queue.submit('answers', async () => async () => true);
+  assert.equal(queue.failure('answers'), '');
+  assert.equal(
+    await queue.flush(
+      () => keys,
+      (saved) => saved,
+    ),
+    true,
+  );
 });
