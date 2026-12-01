@@ -1,52 +1,55 @@
-import { signal, type Signal } from '@/shared/signal';
+import { signal } from '@/shared/signal';
 
-type Source = string | object;
-
-interface Queue {
-  readonly pending: Signal<number>;
-  readonly latest: Map<Source, symbol>;
-  readonly failures: Set<Source>;
-  tail: Promise<void>;
-}
-
-function finish(
-  queue: Queue,
-  source: Source,
-  attempt: symbol,
-  saved: boolean | undefined,
+function clearFailure(
+  failures: Map<string, Set<number>>,
+  key: string,
+  attempt: number,
 ) {
-  if (queue.latest.get(source) === attempt) queue.latest.delete(source);
-  if (saved === false) queue.failures.add(source);
-  else if (saved) queue.failures.delete(source);
-  queue.pending.set(queue.pending() - 1);
+  const attempts = failures.get(key);
+  if (attempts?.delete(attempt) && !attempts.size) failures.delete(key);
 }
 
 export function submissions() {
-  const queue: Queue = {
-    pending: signal(0),
-    latest: new Map(),
-    failures: new Set(),
-    tail: Promise.resolve(),
-  };
+  const pending = signal(0);
+  const failures = new Map<string, Set<number>>();
+  let tail = Promise.resolve();
+  let sequence = 0;
 
   return {
-    pending: queue.pending,
-    submit(source: Source, save: () => Promise<true | undefined>) {
-      const attempt = Symbol();
-      queue.latest.set(source, attempt);
-      queue.pending.set(queue.pending() + 1);
-      const job = queue.tail.then(() => {
-        if (queue.latest.get(source) === attempt) return save();
-      });
-      queue.tail = job.then(
-        (saved) => finish(queue, source, attempt, saved),
-        () => finish(queue, source, attempt, false),
-      );
+    pending,
+    submit(
+      key: string,
+      priorFailures: Map<string, number>,
+      save: () => Promise<boolean>,
+    ) {
+      const attempt = ++sequence;
+      pending.set(pending() + 1);
+      const job = tail.then(save);
+      tail = job
+        .then(
+          (saved) => {
+            if (!saved) return;
+            failures.delete(key);
+            // The same form may retry after its key changes.
+            for (const [priorKey, prior] of priorFailures)
+              clearFailure(failures, priorKey, prior);
+            priorFailures.clear();
+          },
+          () => {
+            const prior = priorFailures.get(key);
+            if (prior !== undefined) clearFailure(failures, key, prior);
+            const attempts = failures.get(key) ?? new Set();
+            attempts.add(attempt);
+            failures.set(key, attempts);
+            priorFailures.set(key, attempt);
+          },
+        )
+        .finally(() => pending.set(pending() - 1));
       return job.then(() => undefined);
     },
     async flush<T>(run: (saved: boolean) => T) {
-      while (queue.pending()) await queue.tail;
-      return run(queue.failures.size === 0);
+      while (pending()) await tail;
+      return run(failures.size === 0);
     },
   };
 }

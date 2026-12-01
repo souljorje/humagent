@@ -36,44 +36,46 @@ interface ApiContext {
 
 export type FieldValues = Readonly<Record<string, Json>>;
 
-export interface FieldContext<Options extends Json = Json> {
+export interface FieldContext {
   readonly label: string;
   readonly required?: boolean;
-  readonly options?: Options;
 }
 
 export interface FieldType<
   Value extends Json = Json,
-  Options extends Json = Json,
+  Control extends HTMLElement = HTMLElement,
 > {
   render(
     document: Document,
     value: Value | undefined,
-    field: FieldContext<Options>,
-  ): HTMLElement;
-  read(control: HTMLElement, field: FieldContext<Options>): Json;
+    field: FieldContext,
+  ): {
+    readonly control: Control;
+    /** Throw an error with a message if the control has no readable value. */
+    read(): Value;
+  };
   /** Override the form's default check for a missing required answer. */
-  isEmpty?(value: Json, field: FieldContext<Options>): boolean;
-  validate(value: Json, field: FieldContext<Options>): value is Value;
-  describe(value: Value, field: FieldContext<Options>): Json;
+  isEmpty?(value: Json, field: FieldContext): boolean;
+  /** Return a message to refuse a value. */
+  validate(value: Json, field: FieldContext): string | void;
+  describe(value: Value, field: FieldContext): Json;
 }
 
 export interface FieldSpec<
-  Options extends Json = Json,
-> extends FieldContext<Options> {
-  readonly type: FieldType<Json, Options>;
-  readonly initial?: Json;
+  Value extends Json = Json,
+  Control extends HTMLElement = HTMLElement,
+> extends FieldContext {
+  readonly type: FieldType<Value, Control>;
+  readonly initial?: Value;
 }
 
 export type FormSpec = Readonly<Record<string, FieldSpec>>;
 
 export interface FormContext {
-  /** Read the current values, including defaults for unmounted fields. */
-  values(): FieldValues;
   /** Return a labeled field. Repeated calls return the same node. */
   field(name: string): HTMLElement;
   /** Place the host's comment control in a custom layout. */
-  comment(): HTMLTextAreaElement | undefined;
+  comment(): HTMLElement | undefined;
 }
 
 export interface ViewContext extends ApiContext {
@@ -83,8 +85,12 @@ export interface ViewContext extends ApiContext {
   readonly form: FormContext;
   /** Replace the selected text node with an editor until this view closes. */
   inline(editor: HTMLElement): void;
-  /** Show the host Save button. It is enabled when an input is ready to save. */
+  /**
+   * Show the host Save button. Pass undefined to disable it.
+   * An explicit data value replaces the values from the form.
+   */
   setSave(input: DraftInput | undefined, label?: string): void;
+  /** An explicit data value replaces the values from the form. */
   submit(input?: DraftInput): Promise<boolean>;
   cancel(): void;
 }
@@ -116,34 +122,10 @@ export interface PreparedChange {
 }
 
 export interface ChangeType<Value extends Json = Json> {
-  validate(
-    value: Json,
-    context: ApiContext & { readonly oldValue?: Json },
-  ): value is Value;
+  /** Return a message to refuse a value. */
+  validate(value: Json, context: ApiContext): string | void;
   describe(change: ChangeValues<Value>): Summary['items'][number];
   prepare(change: ChangeContext<Value>): PreparedChange | undefined;
-}
-
-export interface Submission extends DraftInput {
-  readonly summary?: Omit<Summary, 'comment'>;
-}
-
-export interface MountContext extends ApiContext {
-  readonly document: Document;
-  /** This plugin's drafts for the current page revision at connection time. */
-  readonly drafts: Promise<
-    readonly {
-      readonly id: string;
-      readonly key?: string;
-      readonly data?: Json;
-    }[]
-  >;
-  /** Save a targetless draft. Use a stable source when the draft key can change. */
-  submit(
-    /** Return undefined to skip the write. */
-    read: () => Submission | undefined | Promise<Submission | undefined>,
-    options: { readonly key: string; readonly source?: object },
-  ): Promise<void>;
 }
 
 export interface Plugin {
@@ -154,9 +136,8 @@ export interface Plugin {
   readonly trigger?: 'dblclick';
   readonly target?: 'element' | 'text';
   readonly guidance?: string;
-  readonly toolbar?: false;
   readonly styles?: string;
-  readonly fields?: FormSpec | ((context: ApiContext) => FormSpec);
+  fields?(context: ApiContext): FormSpec;
   readonly changes?: Readonly<Record<string, ChangeType>>;
   readonly comment?: false;
   view?(context: ViewContext): Node | readonly Node[] | void;
@@ -164,27 +145,24 @@ export interface Plugin {
   validate?(
     draft: DraftInput,
     context: ApiContext & { readonly targets: readonly Target[] },
-  ): string | undefined;
+  ): string | void;
   summary?(draft: DraftInput, summary: Summary, context: ApiContext): Summary;
-  onMount?(context: MountContext): void;
 }
 
 export interface PluginApi {
   readonly fields: {
-    readonly text: FieldType<string>;
-    readonly number: FieldType<
-      number | null,
-      { readonly min?: number; readonly max?: number; readonly step?: number }
-    >;
-    readonly choice: FieldType<
-      string | null,
-      {
-        readonly choices: readonly {
-          readonly value: string;
-          readonly label: string;
-        }[];
-      }
-    >;
+    readonly text: FieldType<string, HTMLInputElement>;
+    number(options?: {
+      readonly min?: number;
+      readonly max?: number;
+      readonly step?: number;
+    }): FieldType<number | null, HTMLInputElement>;
+    choice(options: {
+      readonly choices: readonly {
+        readonly value: string;
+        readonly label: string;
+      }[];
+    }): FieldType<string | null, HTMLSelectElement>;
   };
   readonly changes: {
     readonly text: ChangeType<string>;

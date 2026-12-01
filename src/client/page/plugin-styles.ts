@@ -13,16 +13,13 @@ export function pluginStyles(plugins: Iterable<Plugin>) {
 }
 
 export function previewContent(
-  plugin: string,
   sheet: CSSStyleSheet | undefined,
   content: Node,
 ) {
   const host = createElement('span', { dataset: { humagentUi: '' } });
   const root = host.attachShadow({ mode: 'open' });
   if (sheet) root.adoptedStyleSheets = [sheet];
-  const container = createElement('span', {
-    dataset: { humagentPlugin: plugin },
-  });
+  const container = createElement('span');
   container.append(content);
   root.append(container);
   return host;

@@ -34,7 +34,7 @@ test.beforeAll(async () => {
   script = module.code;
 });
 
-test('plain-object plugins mount on each document and use host Save and custom changes', async ({
+test('plain-object plugins use host Save and custom changes', async ({
   page,
   humagent,
 }) => {
@@ -63,11 +63,10 @@ test('plain-object plugins mount on each document and use host Save and custom c
     'Change title',
   ]);
   const controls = page.locator('#controls-title');
-  await expect(controls).toHaveAttribute('title', note);
-
   await toolbar.getByRole('button', { name: 'Copy notes' }).click();
   await controls.click();
   const copyPanel = page.getByRole('dialog', { name: 'Copy notes' });
+  await expect(copyPanel).toContainText(note);
   const notes = copyPanel.getByRole('textbox', { name: 'Review comment' });
   const limit = copyPanel.getByRole('spinbutton', { name: 'Word limit' });
   const instruction = page.getByRole('textbox', { name: 'Instruction' });
@@ -90,13 +89,45 @@ test('plain-object plugins mount on each document and use host Save and custom c
     'color',
     await instruction.evaluate((el) => getComputedStyle(el).color),
   );
+  const saveCopy = copyPanel.getByRole('button', { name: 'Save', exact: true });
+  const copyError = copyPanel.getByRole('alert');
+  await expect(limit).toHaveValue('');
+  await limit.press('-');
+  await saveCopy.click();
+  await expect(copyError).toHaveText('Word limit: Enter a number.');
+  await limit.fill('13');
+  await saveCopy.click();
+  await expect(copyError).toHaveText('Use a word limit other than 13.');
   await notes.fill('Use a direct tone.');
   await limit.fill('32');
-  await copyPanel.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.drafts li')).toContainText(['Word limit: 32']);
-  await expect(page.locator('.drafts li')).toContainText([
-    'Use a direct tone.',
-  ]);
+  await saveCopy.click();
+  const copyDraft = page
+    .locator('.drafts li')
+    .filter({ hasText: 'Copy notes' });
+  await expect(copyDraft).toContainText('Word limit: 32');
+  await expect(copyDraft).toContainText('Purpose: Copy review');
+  await expect(copyDraft).toContainText('Use a direct tone.');
+  const copyMarker = page.getByRole('button', { name: /Draft .*Copy notes/ });
+  const editCopy = copyPanel.getByRole('button', { name: 'Edit', exact: true });
+  await copyMarker.click();
+  await editCopy.click();
+  await expect(limit).toHaveValue('32');
+  await expect(notes).toHaveValue('Use a direct tone.');
+  await copyPanel.getByRole('button', { name: 'Disable host Save' }).click();
+  const saveFixed = copyPanel.getByRole('button', { name: 'Save fixed limit' });
+  await expect(saveFixed).toBeDisabled();
+  await limit.fill('13');
+  await copyPanel.getByRole('button', { name: 'Use fixed limit' }).click();
+  await saveFixed.click();
+  await expect(copyDraft).toContainText('Word limit: 40');
+  await expect(copyDraft).toContainText('Purpose: Fixed limit');
+  await copyMarker.click();
+  await editCopy.click();
+  await expect(limit).toHaveValue('40');
+  await limit.fill('13');
+  await copyPanel.getByRole('button', { name: 'Submit fixed limit' }).click();
+  await expect(copyDraft).toContainText('Word limit: 48');
+  await expect(copyDraft).toContainText('Purpose: Direct submit');
 
   await toolbar.getByRole('button', { name: 'Change title' }).click();
   const headline = page.locator('#headline');
@@ -144,7 +175,6 @@ test('plain-object plugins mount on each document and use host Save and custom c
   await expect(headline).toHaveAttribute('title', revisedTitle);
   await page.reload();
   await humagent.ready();
-  await expect(controls).toHaveAttribute('title', note);
   await expect(headline).toHaveAttribute('title', revisedTitle);
   await page
     .locator('.drafts li')
@@ -183,7 +213,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
       applyPreviews(
         changes.flatMap(({ order, type, context }) => {
           const { element } = context;
-          if (!type.validate(context.value, { api })) return [];
+          if (type.validate(context.value, { api }) !== undefined) return [];
           const prepared = type.prepare({
             api,
             ...context,
@@ -428,7 +458,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
           },
           { api },
         ),
-      ],
+      ].map((message) => typeof message === 'string'),
       nativeCalls,
       nativeHTML,
       fallbackHTML,
@@ -462,7 +492,7 @@ test('built-in DOM changes apply data, preserve source writes, and resolve ancho
     removed: [true, true, 'none'],
     shown: true,
     adopted: 'Adopted text',
-    blocked: [false, false, false, false, false],
+    blocked: [true, true, true, true, true],
     nativeCalls: 1,
     nativeHTML: '<b>Safe</b>',
     fallbackHTML: '<b>Safe</b>',

@@ -1,9 +1,4 @@
-import type {
-  DraftInput,
-  FormContext,
-  Plugin,
-  ViewContext,
-} from '@/plugin-api';
+import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { errorMessage } from '@/shared/errors';
@@ -12,7 +7,7 @@ import type { MarkerPosition } from '@/shared/marker';
 import { effect, signal, type Signal } from '@/shared/signal';
 import { installTooltips } from '@/shared/tooltips';
 import { refuseWrite, writeBlock, type OwnerState } from '../core/session';
-import { formModel } from '../forms/model';
+import { formModel, type FieldEntries, type FormModel } from '../forms/model';
 import { pluginApi } from '../page/changes';
 import type { Page } from '../page/page';
 import type { Selection } from '../page/targets';
@@ -38,7 +33,7 @@ interface Editor {
   readonly plugin: Plugin;
   readonly selection: Selection;
   readonly draft?: SavedReview;
-  form?: FormContext;
+  form?: FormModel;
   cleanup?: () => void;
   inline?: HTMLElement;
   submitting?: boolean;
@@ -51,6 +46,7 @@ interface PageInspection {
   readonly pending: readonly SavedReview[];
 }
 const NO_DRAFTS: ReadonlySet<string> = new Set();
+const NO_FIELDS: FieldEntries = new Map();
 
 interface Actions extends ComposerActions {
   readonly save: (
@@ -129,7 +125,6 @@ function closePanel(view: Overlay) {
   custom.host.after(field);
   custom.host.hidden = true;
   custom.content.replaceChildren();
-  custom.content.removeAttribute('data-humagent-plugin');
   custom.root.adoptedStyleSheets = [custom.styles];
   const id = 'review' in current ? current.review.id : current.draft?.id;
   const marker = id && markerNodes.get(id);
@@ -175,7 +170,7 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
     return false;
   } finally {
     current.submitting = false;
-    updateEditorSave(view, current, writeBlock(view.session));
+    updateEditorSave(view, current);
     if (editable != null)
       current.inline?.setAttribute('contenteditable', editable);
   }
@@ -183,29 +178,34 @@ async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
   return saved;
 }
 
-function saveEditor(view: Overlay) {
-  const current = view.open();
-  if (!current || !('plugin' in current) || view.save.hidden) return;
-  if (current.plugin.view) {
-    if (current.save?.input || (!current.save && current.form))
-      void submit(view, current, current.save?.input);
-  } else if (current.form || view.field.value.trim())
-    void submit(view, current);
+function editorSaveState(view: Overlay, current: Editor) {
+  const comment = current.plugin.comment !== false;
+  const visible = !!(current.save || current.form || comment);
+  const label = current.save?.label ?? 'Save';
+  let input: DraftInput | undefined;
+  if (!current.submitting && !writeBlock(view.session)) {
+    if (current.save) input = current.save.input;
+    else if (current.form || (comment && view.field.value.trim())) input = {};
+  }
+  return { visible, label, input };
 }
 
-function commentKey(view: Overlay, event: Event) {
+function saveEditor(view: Overlay, event?: Event) {
   const current = view.open();
+  if (!current || !('plugin' in current)) return;
+  const { visible, input } = editorSaveState(view, current);
+  if (!visible) return;
   if (
-    !(event instanceof KeyboardEvent) ||
-    event.isComposing ||
-    event.key !== 'Enter' ||
-    event.shiftKey ||
-    view.save.hidden ||
-    (current && 'plugin' in current && current.plugin.view)
+    event &&
+    (!(event instanceof KeyboardEvent) ||
+      event.isComposing ||
+      event.key !== 'Enter' ||
+      event.shiftKey ||
+      current.plugin.view)
   )
     return;
-  event.preventDefault();
-  saveEditor(view);
+  event?.preventDefault();
+  if (input) void submit(view, current, input);
 }
 
 function escape(view: Overlay, event: Event) {
@@ -278,19 +278,11 @@ function placeOpenPanel(view: Overlay, point: MarkerPosition) {
   placePanel(view.panel, point, view.dock.getBoundingClientRect());
 }
 
-function updateEditorSave(view: Overlay, current: Editor, blocked?: string) {
-  const { field, save } = view;
-  const custom = !!current.plugin.view;
-  save.hidden = custom
-    ? !current.save && !current.form
-    : field.hidden && !current.form;
-  save.disabled =
-    !!blocked ||
-    !!current.submitting ||
-    (custom && current.save
-      ? !current.save.input
-      : !current.form && !field.value.trim());
-  const label = current.save?.label ?? 'Save';
+function updateEditorSave(view: Overlay, current: Editor) {
+  const { save } = view;
+  const { visible, label, input } = editorSaveState(view, current);
+  save.hidden = !visible;
+  save.disabled = !input;
   if (save.ariaLabel !== label) {
     save.ariaLabel = label;
     view.saveLabel.data = label;
@@ -342,7 +334,7 @@ function updatePanel(view: Overlay) {
       plugin.view || current.form ? 'Review comment' : plugin.label;
     field.hidden = plugin.comment === false;
     field.readOnly = !!blocked;
-    updateEditorSave(view, current, blocked);
+    updateEditorSave(view, current);
     edit.hidden = true;
     detail.hidden = true;
     close.disabled = session.busy();
@@ -402,22 +394,24 @@ function openEditor(view: Overlay, current: Editor) {
   const { plugin, selection, draft } = current;
   active.set(undefined);
   field.value = draft?.summary.comment ?? '';
-  content.dataset.humagentPlugin = plugin.id;
   const sheet = view.sheets.get(plugin.id);
   root.adoptedStyleSheets = sheet ? [styles, sheet] : [styles];
-  const spec = view.ingress.fields(plugin);
-  const form = formModel(content.ownerDocument, spec ?? {}, draft?.data, () =>
-    plugin.comment === false ? undefined : field,
+  const fields = view.ingress.fields(plugin);
+  const form = formModel(
+    content.ownerDocument,
+    fields ?? NO_FIELDS,
+    draft?.data,
+    () => (plugin.comment === false ? undefined : field),
   );
-  if (spec) current.form = form;
+  if (fields) current.form = form;
   open.set(current);
-  if (!plugin.view && spec)
-    content.append(...Object.keys(spec).map((name) => form.field(name)));
+  if (!plugin.view && fields)
+    content.append(...Array.from(fields.keys(), form.view.field));
   const contents = plugin.view?.({
     api: pluginApi,
     elements: () => [selection.element],
     draft: draft && draftForView(draft),
-    form,
+    form: form.view,
     textNode: selection.textNode,
     inline(editor) {
       if (!selection.textNode || current.cleanup) return;
@@ -426,8 +420,7 @@ function openEditor(view: Overlay, current: Editor) {
     },
     setSave(input, label = 'Save') {
       current.save = { input, label };
-      if (view.rendered === current)
-        updateEditorSave(view, current, writeBlock(view.session));
+      if (view.rendered === current) updateEditorSave(view, current);
     },
     submit: (input) => submit(view, current, input),
     cancel: () => closePanel(view),
@@ -454,7 +447,7 @@ function updateComment(view: Overlay) {
   const current = view.open();
   if (!current || !('plugin' in current)) return;
   autosize(view.field);
-  updateEditorSave(view, current, writeBlock(view.session));
+  updateEditorSave(view, current);
   placeOpenPanel(view, current.selection.anchor);
 }
 
@@ -489,9 +482,7 @@ export function createOverlay(
     ariaLabel: 'Humagent tools',
   });
   const tools = new Map(
-    [...plugins.values()]
-      .filter(({ toolbar }) => toolbar !== false)
-      .map((plugin) => [plugin.id, toolButton(plugin)]),
+    Array.from(plugins, ([id, plugin]) => [id, toolButton(plugin)]),
   );
   const hint = createElement('span', {
     role: 'status',
@@ -584,7 +575,7 @@ export function createOverlay(
   on('click', edit, () => editReview(view));
   on('click', save, () => saveEditor(view));
   on('input', field, () => updateComment(view));
-  on('keydown', field, (event) => commentKey(view, event));
+  on('keydown', field, (event) => saveEditor(view, event));
   on('keydown', shadow, (event) => escape(view, event));
   effect(() => updatePage(view, false));
   effect(() => updateControls(view));
@@ -602,7 +593,7 @@ export function createOverlay(
       if (event.type === 'click') return active;
       if (!active)
         return [...plugins.values()].find(
-          ({ trigger, toolbar }) => toolbar !== false && trigger === 'dblclick',
+          ({ trigger }) => trigger === 'dblclick',
         );
     },
     open: (plugin: Plugin, selection: Selection) =>

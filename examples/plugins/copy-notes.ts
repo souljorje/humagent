@@ -1,8 +1,14 @@
 import type { Plugin, ViewContext } from 'humagent/plugin';
 
-function layout({ form }: ViewContext) {
+function layout({ api, elements, form }: ViewContext) {
   const region = document.createElement('div');
   region.className = 'copy-notes-layout';
+  const note = elements()[0]?.getAttribute('data-copy-note');
+  if (api.validateText(note)) {
+    const help = document.createElement('p');
+    help.textContent = note;
+    region.append(help);
+  }
   const comment = form.comment();
   if (comment) region.append(comment);
   region.append(form.field('limit'));
@@ -25,14 +31,7 @@ export default {
     textarea { color: rgb(202, 80, 216) !important; }
   `,
   fields: ({ api }) => ({
-    limit: { type: api.fields.number, label: 'Word limit', options: { min: 1 } },
+    limit: { type: api.fields.number({ min: 1 }), label: 'Word limit' },
   }),
   view: layout,
-  onMount({ api, document }) {
-    for (const element of document.querySelectorAll('[data-copy-note]')) {
-      const note = element.getAttribute('data-copy-note');
-      if (api.validateText(note) && !element.hasAttribute('title'))
-        element.setAttribute('title', note);
-    }
-  },
 } satisfies Plugin;

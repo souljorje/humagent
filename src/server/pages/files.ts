@@ -105,6 +105,7 @@ export function bindFileSource(
   const root = sourceRoot(value, directory);
   const name = path.basename(value);
   const entry = '/' + name;
+  const demo = value === demoSource(directory) ? value : undefined;
   return {
     entryPath: '/' + encodeURIComponent(name),
     fallback: ({ decoded }, request) =>
@@ -113,7 +114,7 @@ export function bindFileSource(
         decoded === '/' ? entry : decoded,
         network,
         assets,
-        value === demoSource(directory) ? value : undefined,
+        demo,
         request,
       ),
   };

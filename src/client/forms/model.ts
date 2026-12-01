@@ -21,28 +21,31 @@ function fieldValues(value: Json | undefined): FieldValues | undefined {
     return value as FieldValues;
 }
 
-function fieldNames(spec: FormSpec) {
-  const names = Object.keys(spec);
-  if (names.some((name) => !name || isReservedJsonKey(name)))
-    throw new Error('Invalid field name.');
-  return names;
+export function resolveFields(spec: FormSpec) {
+  const entries = new Map<string, FieldSpec>();
+  for (const [name, field] of Object.entries(spec)) {
+    if (!name || isReservedJsonKey(name))
+      throw new Error('Invalid field name.');
+    entries.set(name, field);
+  }
+  return entries;
 }
 
-export function validateFields(spec: FormSpec, data: Json | undefined) {
+export type FieldEntries = ReadonlyMap<string, FieldSpec>;
+
+export function validateFields(fields: FieldEntries, data: Json | undefined) {
   const values = fieldValues(data);
-  const names = fieldNames(spec);
-  if (!values || Object.keys(values).length !== names.length)
+  if (!values || Object.keys(values).length !== fields.size)
     throw new Error('Invalid form values.');
-  return names.map((name) => {
-    const field = spec[name]!;
+  return Array.from(fields, ([name, field]) => {
     const value = Object.hasOwn(values, name) ? values[name] : undefined;
     if (
       value === undefined ||
       (field.required && (field.type.isEmpty?.(value, field) ?? empty(value)))
     )
       throw new Error(`${field.label} is required.`);
-    if (!field.type.validate(value, field))
-      throw new Error(`Enter a valid value for ${field.label}.`);
+    const message = field.type.validate(value, field);
+    if (message !== undefined) throw new Error(message);
     return { field, value };
   });
 }
@@ -58,12 +61,11 @@ export function describeFields(
 
 interface RenderedField {
   readonly label: HTMLLabelElement;
-  readonly control: HTMLElement;
+  readonly rendered: ReturnType<FieldSpec['type']['render']>;
 }
 
 interface FormState {
   readonly document: Document;
-  readonly spec: FormSpec;
   readonly saved: FieldValues | undefined;
   readonly rendered: Map<string, RenderedField>;
 }
@@ -73,18 +75,18 @@ function renderField(
   field: FieldSpec,
   value: Json | undefined,
 ) {
-  const control = field.type.render(document, value, field);
+  const rendered = field.type.render(document, value, field);
   const label = document.createElement('label');
   label.className = 'form-field';
   const title = document.createElement('span');
   title.textContent = field.label;
-  label.append(title, control);
-  return { label, control };
+  label.append(title, rendered.control);
+  return { label, rendered };
 }
 
-function readField(field: FieldSpec, control: HTMLElement) {
+function readField(field: FieldSpec, { rendered }: RenderedField) {
   try {
-    return field.type.read(control, field);
+    return rendered.read();
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : String(cause);
     throw new Error(`${field.label}: ${message}`);
@@ -92,40 +94,47 @@ function readField(field: FieldSpec, control: HTMLElement) {
 }
 
 function getField(
-  { document, spec, saved, rendered }: FormState,
+  { document, saved, rendered }: FormState,
   name: string,
+  field: FieldSpec,
 ) {
-  if (!Object.hasOwn(spec, name)) throw new Error(`Unknown field: ${name}`);
-  const field = spec[name]!;
+  const existing = rendered.get(name);
+  if (existing) return existing;
   const initial =
     saved && Object.hasOwn(saved, name) ? saved[name] : field.initial;
-  const node = rendered.get(name) ?? renderField(document, field, initial);
+  const node = renderField(document, field, initial);
   rendered.set(name, node);
   return node;
 }
 
 export function formModel(
   document: Document,
-  spec: FormSpec,
+  fields: FieldEntries,
   data: Json | undefined,
   comment: FormContext['comment'],
-): FormContext {
-  const names = fieldNames(spec);
-  const state = {
+) {
+  const state: FormState = {
     document,
-    spec,
     saved: fieldValues(data),
     rendered: new Map(),
   };
   return {
     values: () =>
       Object.fromEntries(
-        names.map((name) => [
+        Array.from(fields, ([name, field]) => [
           name,
-          readField(spec[name]!, getField(state, name).control),
+          readField(field, getField(state, name, field)),
         ]),
       ),
-    field: (name) => getField(state, name).label,
-    comment,
+    view: {
+      field(name) {
+        const field = fields.get(name);
+        if (!field) throw new Error(`Unknown field: ${name}`);
+        return getField(state, name, field).label;
+      },
+      comment,
+    } satisfies FormContext,
   };
 }
+
+export type FormModel = ReturnType<typeof formModel>;

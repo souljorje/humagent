@@ -1,5 +1,6 @@
 import type { PluginApi } from '@/plugin-api';
 import { LIMITS } from '@/shared/limits';
+import { isText } from '@/client/text';
 
 export const fields: PluginApi['fields'] = {
   text: {
@@ -9,54 +10,56 @@ export const fields: PluginApi['fields'] = {
       input.value = value ?? '';
       input.required = !!field.required;
       input.maxLength = LIMITS.text;
-      return input;
+      return { control: input, read: () => input.value };
     },
-    read(control) {
-      return (control as HTMLInputElement).value;
-    },
-    validate: (value): value is string =>
-      typeof value === 'string' && value.length <= LIMITS.text,
+    validate: (value, { label }) =>
+      isText(value) ? undefined : `Enter a valid value for ${label}.`,
     describe: (value) => value,
   },
-  number: {
-    render(document, value, { options, required }) {
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.value = value == null ? '' : String(value);
-      input.required = !!required;
-      if (options?.min !== undefined) input.min = String(options.min);
-      if (options?.max !== undefined) input.max = String(options.max);
-      input.step = String(options?.step ?? 'any');
-      return input;
-    },
-    read(control) {
-      const input = control as HTMLInputElement;
-      if (input.validity.badInput) throw new Error('Enter a number.');
-      return input.value === '' ? null : input.valueAsNumber;
-    },
-    validate(value, { options }): value is number | null {
-      if (value === null) return true;
-      if (typeof value !== 'number' || !Number.isFinite(value)) return false;
-      if (
-        value < (options?.min ?? -Infinity) ||
-        value > (options?.max ?? Infinity)
-      )
-        return false;
-      if (!options?.step) return true;
-      const steps = (value - (options.min ?? 0)) / options.step;
-      return Math.abs(steps - Math.round(steps)) < 1e-7;
-    },
-    describe: (value) => value ?? '',
+  number(options) {
+    const { min, max, step } = options ?? {};
+    return {
+      render(document, value, { required }) {
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.value = value == null ? '' : String(value);
+        input.required = !!required;
+        if (min !== undefined) input.min = String(min);
+        if (max !== undefined) input.max = String(max);
+        input.step = String(step ?? 'any');
+        return {
+          control: input,
+          read() {
+            if (input.validity.badInput) throw new Error('Enter a number.');
+            return input.value === '' ? null : input.valueAsNumber;
+          },
+        };
+      },
+      validate(value, { label }) {
+        if (value === null) return;
+        const invalid = `Enter a valid value for ${label}.`;
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value < (min ?? -Infinity) ||
+          value > (max ?? Infinity)
+        )
+          return invalid;
+        if (!step) return;
+        const steps = (value - (min ?? 0)) / step;
+        if (!(Math.abs(steps - Math.round(steps)) < 1e-7)) return invalid;
+      },
+      describe: (value) => value ?? '',
+    };
   },
-  choice: {
-    render(document, value, { options, required }) {
+  choice: ({ choices }) => ({
+    render(document, value, { required }) {
       const select = document.createElement('select');
       select.required = !!required;
       const empty = document.createElement('option');
       empty.value = '';
       empty.textContent = 'Choose…';
       select.append(empty);
-      const choices = options?.choices ?? [];
       for (const choice of choices) {
         const option = document.createElement('option');
         option.value = choice.value;
@@ -65,17 +68,17 @@ export const fields: PluginApi['fields'] = {
       }
       select.selectedIndex =
         choices.findIndex((choice) => choice.value === value) + 1;
-      return select;
-    },
-    read(control) {
-      const select = control as HTMLSelectElement;
-      return select.selectedIndex > 0 ? select.value : null;
+      return {
+        control: select,
+        read: () => (select.selectedIndex > 0 ? select.value : null),
+      };
     },
     isEmpty: (value) => value === null,
-    validate: (value, { options }): value is string | null =>
-      value === null ||
-      !!options?.choices.some((choice) => choice.value === value),
-    describe: (value, { options }) =>
-      options?.choices.find((choice) => choice.value === value)?.label ?? '',
-  },
+    validate(value, { label }) {
+      if (value !== null && !choices.some((choice) => choice.value === value))
+        return `Enter a valid value for ${label}.`;
+    },
+    describe: (value) =>
+      choices.find((choice) => choice.value === value)?.label ?? '',
+  }),
 };

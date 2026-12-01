@@ -8,14 +8,13 @@ export default {
     audience: { label: 'Audience', type: api.fields.text, required: true },
     priority: {
       label: 'Priority',
-      type: api.fields.choice,
-      options: {
+      type: api.fields.choice({
         choices: [
           { value: 'high', label: 'High priority' },
           { value: 'normal', label: 'Normal priority' },
           { value: '', label: 'No priority' },
         ],
-      },
+      }),
     },
   }),
 } satisfies Plugin;

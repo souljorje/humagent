@@ -1,15 +1,16 @@
-import type { MountContext, Plugin, Submission } from '@/plugin-api';
+import type { DraftInput, Plugin } from '@/plugin-api';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import type { SavedReview } from '@/session';
 import { signal } from '@/shared/signal';
 import variables from '@/shared/styles/variables.css?inline';
 import { ownerSession, type OwnerSession } from './core/session';
 import { submissions, type Submissions } from './core/submissions';
-import { changeInput, pluginApi } from './page/changes';
+import { bindMarkedForms, FORM_TOOL } from './forms/marked';
+import { changeInput } from './page/changes';
 import { createPage, mountOverlay, pageContext, type Page } from './page/page';
 import { pluginStyles } from './page/plugin-styles';
 import type { Selection } from './page/targets';
-import { reviewIngress, type ReviewIngress } from './reviews';
+import { pluginRegistry, reviewIngress, type ReviewIngress } from './reviews';
 import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
 import css from './ui/styles.css?inline';
@@ -32,19 +33,14 @@ interface Client {
   readonly submissions: Submissions;
 }
 
-type DraftLocation =
-  | { readonly selection: Selection; readonly draft?: SavedReview }
-  | { readonly key: string };
-
 function saveDraft(
   { session, bootstrap, page, ingress }: Client,
   plugin: Plugin,
-  input: Submission,
-  location: DraftLocation,
+  input: DraftInput,
+  selection: Selection,
+  draft?: SavedReview,
 ) {
-  const { selection, draft } = 'selection' in location ? location : {};
   if (
-    selection &&
     !page.resolveSelection(
       selection,
       draft?.context.revision ?? bootstrap.revision,
@@ -55,12 +51,11 @@ function saveDraft(
     );
   const changes = input.changes ?? draft?.changes.map(changeInput) ?? [];
   const data = input.data === undefined ? draft?.data : input.data;
-  const targets = selection?.captured ? [selection.target] : [];
+  const targets = selection.captured ? [selection.target] : [];
   const summary = ingress.summarize(
     plugin,
     { ...input, changes, data },
     draft?.targets ?? targets,
-    input.summary,
   );
   const fields = { summary, ...(data === undefined ? {} : { data }) };
   if (draft)
@@ -72,9 +67,8 @@ function saveDraft(
         ...(input.changes ? { changes: input.changes } : {}),
       },
     });
-  if (selection && !selection.captured) return Promise.resolve(false);
+  if (!selection.captured) return Promise.resolve(false);
   return session.saveDraft({
-    ...('key' in location ? { key: location.key } : {}),
     review: {
       ...fields,
       changes,
@@ -85,30 +79,12 @@ function saveDraft(
   });
 }
 
-function mountContext(
-  client: Client,
-  plugin: Plugin,
-  drafts: MountContext['drafts'],
-): MountContext {
-  return {
-    api: pluginApi,
-    document,
-    drafts,
-    submit: (read, { key, source }) =>
-      client.submissions.submit(
-        source ?? JSON.stringify([plugin.id, key]),
-        async () => {
-          const input = await read();
-          if (!input) return;
-          const { session } = client;
-          while (session.busy()) await session.writing();
-          const saved = await saveDraft(client, plugin, input, { key });
-          if (!saved)
-            throw new Error(session.error() || 'The draft could not be saved.');
-          return true;
-        },
-      ),
-  };
+function afterSaves<T>({ session, submissions }: Client, run: () => T) {
+  return submissions.flush((saved) => {
+    if (saved) return run();
+    session.error.set('Resolve the form error before sending.');
+    return false;
+  });
 }
 
 async function sendFeedback(
@@ -116,17 +92,13 @@ async function sendFeedback(
   choiceFor: (id: string) => boolean | undefined,
   instruction: string | undefined,
 ) {
-  const { session, submissions } = client;
   if (instruction !== undefined) {
-    const saved = await submissions.flush(
-      (ready) =>
-        readyToSend(session, ready) && session.setInstruction(instruction),
+    const saved = await afterSaves(client, () =>
+      client.session.setInstruction(instruction),
     );
     if (!saved) return;
   }
-  await submissions.flush((ready) => {
-    if (readyToSend(session, ready)) return sendSelected(client, choiceFor);
-  });
+  await afterSaves(client, () => sendSelected(client, choiceFor));
 }
 
 function sendSelected(
@@ -143,19 +115,29 @@ function sendSelected(
   return session.send({ revision: resolution.revision, resolution, checked });
 }
 
-function readyToSend(session: OwnerSession, saved: boolean) {
-  if (!saved) session.error.set('Resolve the form error before sending.');
-  return saved;
-}
-
 export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
-  const plugins = new Map(tools.map((plugin) => [plugin.id, plugin]));
+  const plugins = pluginRegistry(tools);
   const ingress = reviewIngress(plugins);
-  const drafts = Promise.withResolvers<readonly SavedReview[]>();
-  const session = ownerSession(bootstrap.origin, ownerKey(), (snapshot) => {
-    ingress.accept(snapshot);
-    drafts.resolve(snapshot.session.pending);
-  });
+  const queue = submissions();
+  const session: OwnerSession = ownerSession(
+    bootstrap.origin,
+    ownerKey(),
+    (snapshot) => {
+      ingress.accept(snapshot);
+      if (!session.snapshot())
+        restoreForms(
+          snapshot.session.pending.filter(
+            (draft) =>
+              draft.tool === FORM_TOOL &&
+              draft.context.page === bootstrap.page &&
+              ingress.editable(draft),
+          ),
+        );
+    },
+  );
+  const restoreForms = bindMarkedForms(session, queue, () =>
+    pageContext(bootstrap),
+  );
   const styles = new CSSStyleSheet();
   styles.replaceSync(variables + css);
   const sheets = pluginStyles(plugins.values());
@@ -168,7 +150,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     bootstrap,
     page,
     ingress,
-    submissions: submissions(),
+    submissions: queue,
   };
   const sending = signal(false);
   const overlay = createOverlay(
@@ -180,7 +162,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     sheets,
     {
       save: (plugin, selection, input, draft) =>
-        saveDraft(client, plugin, input, { selection, draft }),
+        saveDraft(client, plugin, input, selection, draft),
       setInstruction: (instruction) => void session.setInstruction(instruction),
       pending: () => client.submissions.pending() > 0,
       sending,
@@ -204,19 +186,4 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     },
     () => session.error.set(TEXT_UNAVAILABLE),
   );
-  for (const plugin of plugins.values()) {
-    if (!plugin.onMount) continue;
-    const pending = drafts.promise.then((items) =>
-      items
-        .filter(
-          (draft) =>
-            draft.tool === plugin.id &&
-            draft.context.page === bootstrap.page &&
-            draft.context.revision === bootstrap.revision &&
-            ingress.editable(draft),
-        )
-        .map(({ id, key, data }) => ({ id, key, data })),
-    );
-    plugin.onMount(mountContext(client, plugin, pending));
-  }
 }

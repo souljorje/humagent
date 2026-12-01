@@ -4,7 +4,6 @@ import type {
   ChangeValues,
   Draft,
   DraftInput,
-  FormSpec,
   Plugin,
   Summary,
   Target,
@@ -12,7 +11,13 @@ import type {
 import type { OwnerSnapshot } from '@/protocol';
 import type { SavedReview } from '@/session';
 import { cloneJson } from '@/shared/json';
-import { describeFields, validateFields } from './forms/model';
+import { FORM_TOOL, isMarkedFormAnswers } from './forms/marked';
+import {
+  describeFields,
+  resolveFields,
+  validateFields,
+  type FieldEntries,
+} from './forms/model';
 import { changeInput, pluginApi } from './page/changes';
 
 export interface ValidatedChange {
@@ -29,9 +34,11 @@ function validateChange(plugin: Plugin | undefined, change: ChangeInput) {
     : types && Object.hasOwn(types, name)
       ? types[name]
       : undefined;
+  if (!type) throw new Error('Invalid change.');
   const { value, oldValue } = change;
-  const values = { api: pluginApi, value, oldValue };
-  if (type?.validate(value, values)) return { type, values };
+  const message = type.validate(value, { api: pluginApi });
+  if (message !== undefined) throw new Error(message);
+  return { type, values: { api: pluginApi, value, oldValue } };
 }
 
 export function draftForView(draft: SavedReview): Draft {
@@ -45,13 +52,13 @@ export function draftForView(draft: SavedReview): Draft {
 
 function validateDraft(
   plugin: Plugin | undefined,
-  fields: FormSpec | undefined,
+  fields: FieldEntries | undefined,
   draft: DraftInput,
   targets: readonly Target[],
 ) {
   const values = fields ? validateFields(fields, draft.data) : [];
   const message = plugin?.validate?.(draft, { api: pluginApi, targets });
-  if (message) throw new Error(message);
+  if (message !== undefined) throw new Error(message);
   return values;
 }
 
@@ -62,9 +69,18 @@ interface ValidatedReview {
 
 function savedShape(
   plugin: Plugin | undefined,
-  fields: FormSpec | undefined,
+  fields: FieldEntries | undefined,
   review: SavedReview,
 ): ValidatedReview {
+  if (review.tool === FORM_TOOL)
+    return {
+      editable:
+        !review.targets.length &&
+        !review.changes.length &&
+        isMarkedFormAnswers(review.data),
+      changes: [],
+    };
+
   try {
     validateDraft(plugin, fields, draftForView(review), review.targets);
   } catch {
@@ -80,14 +96,21 @@ function savedShape(
   return { editable: changes.every(Boolean), changes };
 }
 
+export function pluginRegistry(plugins: readonly Plugin[]) {
+  const registry = new Map<string, Plugin>();
+  for (const plugin of plugins) {
+    if (plugin.id === FORM_TOOL)
+      throw new Error('The tool ID "form" is reserved for marked forms.');
+    registry.set(plugin.id, plugin);
+  }
+  return registry;
+}
+
 export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
-  const specs = new Map<string, FormSpec>();
-  for (const { id, fields } of plugins.values()) {
-    if (fields)
-      specs.set(
-        id,
-        typeof fields === 'function' ? fields({ api: pluginApi }) : fields,
-      );
+  const specs = new Map<string, FieldEntries>();
+  for (const plugin of plugins.values()) {
+    if (plugin.fields)
+      specs.set(plugin.id, resolveFields(plugin.fields({ api: pluginApi })));
   }
   const validated = new WeakMap<SavedReview, ValidatedReview>();
   let previous = new Map<string, SavedReview>();
@@ -107,12 +130,7 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
     },
     changes: (review: SavedReview) => validated.get(review)?.changes ?? [],
     editable: (review: SavedReview) => !!validated.get(review)?.editable,
-    summarize(
-      plugin: Plugin,
-      draft: DraftInput,
-      targets: readonly Target[],
-      proposed?: Omit<Summary, 'comment'>,
-    ) {
+    summarize(plugin: Plugin, draft: DraftInput, targets: readonly Target[]) {
       const { data, changes = [], comment } = draft;
       const payload = cloneJson({
         changes,
@@ -125,7 +143,6 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
       for (const change of payload.changes) {
         const validated = validateChange(plugin, change);
         if (
-          !validated ||
           !Number.isInteger(change.target) ||
           change.target < 0 ||
           change.target >= targets.length
@@ -134,7 +151,8 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
         items.push(validated.type.describe(validated.values));
       }
       const fallback: Summary = {
-        ...(proposed ?? { title: plugin.label, items }),
+        title: plugin.label,
+        items,
         ...(comment ? { comment } : {}),
       };
       const { title, items: shown } =

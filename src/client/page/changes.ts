@@ -1,11 +1,11 @@
 import type { ChangeInput, ChangeValues, Json, PluginApi } from '@/plugin-api';
-import { LIMITS } from '@/shared/limits';
+import { isText } from '@/client/text';
 import { fields } from '../forms/fields';
 
 const noop = () => {};
 
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= LIMITS.text;
+function validateText(value: Json) {
+  if (!isText(value)) return 'Invalid change.';
 }
 
 function describe(label: string, { value, oldValue }: ChangeValues) {
@@ -34,7 +34,7 @@ function ownedWrite(
 }
 
 const textChange: PluginApi['changes']['text'] = {
-  validate: isText,
+  validate: validateText,
   describe: (change) => describe('Text', change),
   prepare({ api, textNode, textNodeIndex, value }) {
     if (!textNode) return;
@@ -63,7 +63,7 @@ type Styles = { readonly [property: string]: string };
 const CSS_VALUE =
   /[\\;{}]|\/\*|\b(?:url|src|image|(?:-webkit-)?image-set|var|attr|paint|element)\s*\(/i;
 
-function isStyle(value: Json): value is Styles {
+function isStyle(value: Json) {
   return (
     !!value &&
     typeof value === 'object' &&
@@ -215,7 +215,7 @@ function writeStyles(element: Element, entries: readonly StyleEntry[]) {
 }
 
 const styleChange: PluginApi['changes']['style'] = {
-  validate: isStyle,
+  validate: (value) => (isStyle(value) ? undefined : 'Invalid change.'),
   describe: (change) => describe('Style', change),
   prepare({ api, element, value }) {
     const entries = [...declarations(value)].map(([name, declaration]) => ({
@@ -251,8 +251,6 @@ const ATTRIBUTES = new Set([
   'width',
 ]);
 
-type Attribute = { readonly name: string; readonly value: string | null };
-
 function safeUrl(value: string) {
   try {
     return ['http:', 'https:'].includes(
@@ -263,7 +261,7 @@ function safeUrl(value: string) {
   }
 }
 
-function isAttribute(value: Json): value is Attribute {
+function isAttribute(value: Json) {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -300,7 +298,7 @@ function writeAttribute(element: Element, name: string, value: string | null) {
 }
 
 const attributeChange: PluginApi['changes']['attribute'] = {
-  validate: isAttribute,
+  validate: (value) => (isAttribute(value) ? undefined : 'Invalid change.'),
   describe: (change) => describe(change.value.name, change),
   prepare({ api, element, value: { name, value } }) {
     const key = api.keys.attribute(name);
@@ -352,7 +350,7 @@ function inertMarkup(doc: Document, html: string) {
 }
 
 const htmlChange: PluginApi['changes']['html'] = {
-  validate: isText,
+  validate: validateText,
   describe: (change) => describe('HTML', change),
   prepare({ api, element, value }) {
     const key = api.keys.children;
@@ -393,7 +391,7 @@ const htmlChange: PluginApi['changes']['html'] = {
 };
 
 const removeChange: PluginApi['changes']['remove'] = {
-  validate: (value): value is boolean => value === true,
+  validate: (value) => (value === true ? undefined : 'Invalid change.'),
   describe: (change) => describe('Remove', change),
   prepare({ api, element }) {
     const hidden = api.keys.attribute('hidden');

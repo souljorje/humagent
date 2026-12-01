@@ -23,9 +23,9 @@ interface Runtime {
   readonly connection: Signal<Connection>;
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
   readonly error: Signal<string>;
-  readonly busy: Signal<boolean>;
+  readonly writing: Signal<Promise<boolean> | undefined>;
+  readonly busy: () => boolean;
   readonly accept: (snapshot: OwnerSnapshot) => void;
-  writing?: Promise<boolean>;
   socket?: WebSocket;
   retry?: ReturnType<typeof setTimeout>;
   deadline?: ReturnType<typeof setTimeout>;
@@ -185,14 +185,16 @@ async function performWrite(
     return false;
   } finally {
     clearTimeout(deadline);
-    runtime.busy.set(false);
   }
 }
 
 function write(runtime: Runtime, request: Parameters<typeof performWrite>[1]) {
   if (refuseWrite(runtime)) return Promise.resolve(false);
-  runtime.busy.set(true);
-  return (runtime.writing = performWrite(runtime, request));
+  const writing = Promise.resolve()
+    .then(() => performWrite(runtime, request))
+    .finally(() => runtime.writing.set(undefined));
+  runtime.writing.set(writing);
+  return writing;
 }
 
 export function ownerSession(
@@ -204,6 +206,7 @@ export function ownerSession(
     origin,
     auth: { role: 'owner', key: key ?? '' },
   });
+  const writing = signal<Promise<boolean> | undefined>(undefined);
   const runtime: Runtime = {
     client,
     url: socketUrl(origin),
@@ -211,7 +214,8 @@ export function ownerSession(
     connection: signal('connecting'),
     snapshot: signal(undefined),
     error: signal(''),
-    busy: signal(false),
+    writing,
+    busy: () => !!writing(),
     accept,
     attempt: 0,
   };
@@ -222,7 +226,7 @@ export function ownerSession(
     connection: runtime.connection,
     snapshot: runtime.snapshot,
     busy: runtime.busy,
-    writing: () => runtime.writing,
+    writing: runtime.writing,
     error: runtime.error,
     saveDraft: (input: Input<'saveDraft'>) =>
       write(runtime, (options) => client.saveDraft(input, options)),

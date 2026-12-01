@@ -2,104 +2,70 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import type { FieldType, FormSpec, Plugin } from '@/plugin-api';
 import type { SavedReview } from '@/session';
+import { LIMITS } from '@/shared/limits';
 import { fields } from '@/client/forms/fields';
 import {
   describeFields,
-  formModel,
+  resolveFields,
   validateFields,
 } from '@/client/forms/model';
-import { reviewIngress } from '@/client/reviews';
+import { pluginApi } from '@/client/page/changes';
+import { pluginRegistry, reviewIngress } from '@/client/reviews';
 
-class Control {
-  value = '';
-  selectedIndex = -1;
-  valueAsNumber = Number.NaN;
-  validity = { badInput: false };
-  children: Control[] = [];
-  textContent = '';
-  append(...items: Control[]) {
-    this.children.push(...items);
-  }
-}
-
-const document = { createElement: () => new Control() } as unknown as Document;
-
-test('field types read, validate, and describe empty, valid, and invalid values', () => {
+test('field validation checks required answers and bound options', () => {
   const label = { label: 'Name' };
-  const text = fields.text.render(
-    document,
-    undefined,
-    label,
-  ) as HTMLInputElement;
-  assert.equal(fields.text.read(text, label), '');
-  text.value = 'A name';
-  assert.equal(fields.text.describe(text.value, label), 'A name');
-  assert.equal(fields.text.validate(12, label), false);
+  for (const value of ['', 'A name', 'x'.repeat(LIMITS.text + 1), 12]) {
+    assert.equal(
+      fields.text.validate(value, label) === undefined,
+      pluginApi.validateText(value),
+    );
+    assert.equal(
+      pluginApi.changes.text.validate(value, { api: pluginApi }) === undefined,
+      pluginApi.validateText(value),
+    );
+  }
 
-  const bounds = { label: 'Count', options: { min: 1, max: 5, step: 2 } };
-  const number = fields.number.render(document, null, bounds);
-  assert.equal(fields.number.read(number, bounds), null);
-  const numberControl = number as unknown as Control;
-  numberControl.value = '3';
-  numberControl.valueAsNumber = 3;
-  assert.equal(fields.number.read(number, bounds), 3);
-  assert.equal(fields.number.describe(null, bounds), '');
-  assert.equal(fields.number.validate(2, bounds), false);
-  assert.equal(fields.number.validate(6, bounds), false);
-  assert.equal(fields.number.validate(3, bounds), true);
-  numberControl.validity.badInput = true;
-  assert.throws(() => fields.number.read(number, bounds), /Enter a number/);
+  const number = fields.number({ min: 1, max: 5, step: 2 });
+  const count = { label: 'Count' };
+  assert.equal(number.validate(null, count), undefined);
+  assert.equal(number.validate(3, count), undefined);
+  assert.equal(number.describe(null, count), '');
+  for (const invalid of [0, 2, 6, '3'])
+    assert.equal(typeof number.validate(invalid, count), 'string');
+  assert.equal(fields.number().validate(-1.5, count), undefined);
 
-  const options = {
-    label: 'Channel',
-    options: {
-      choices: [
-        { value: 'web', label: 'Website' },
-        { value: '', label: 'No channel' },
-      ],
-    },
-  };
-  const choice = fields.choice.render(
-    document,
-    undefined,
-    options,
-  ) as HTMLSelectElement;
-  assert.equal(fields.choice.read(choice, options), null);
-  assert.equal(fields.choice.validate('email', options), false);
-  choice.selectedIndex = 1;
-  choice.value = 'web';
-  assert.equal(fields.choice.read(choice, options), 'web');
-  assert.equal(fields.choice.describe('web', options), 'Website');
-  choice.selectedIndex = 2;
-  choice.value = '';
-  assert.equal(fields.choice.read(choice, options), '');
-  const savedChoice = fields.choice.render(
-    document,
-    '',
-    options,
-  ) as HTMLSelectElement;
-  assert.equal(savedChoice.selectedIndex, 2);
-  const requiredChoice = {
-    channel: { ...options, type: fields.choice, required: true },
-  };
+  const choice = fields.choice({
+    choices: [
+      { value: 'web', label: 'Website' },
+      { value: '', label: 'No channel' },
+    ],
+  });
+  const entries = resolveFields({
+    channel: { label: 'Channel', type: choice, required: true },
+  });
   assert.throws(
-    () => validateFields(requiredChoice, { channel: null }),
+    () => validateFields(entries, { channel: null }),
     /Channel is required/,
   );
-  assert.deepEqual(
-    describeFields(validateFields(requiredChoice, { channel: '' })),
-    [{ label: 'Channel', value: 'No channel' }],
+  assert.throws(
+    () => validateFields(entries, { channel: 'email' }),
+    /valid value for Channel/,
   );
+  assert.deepEqual(describeFields(validateFields(entries, { channel: '' })), [
+    { label: 'Channel', value: 'No channel' },
+  ]);
 });
 
-const toggle: FieldType<boolean> = {
+const toggle: FieldType<boolean, HTMLInputElement> = {
   render(document, value) {
     const control = document.createElement('input');
-    control.value = String(value ?? false);
-    return control;
+    control.type = 'checkbox';
+    control.checked = value ?? false;
+    return { control, read: () => control.checked };
   },
-  read: (control) => (control as HTMLInputElement).value === 'true',
-  validate: (value): value is boolean => typeof value === 'boolean',
+  validate(value) {
+    if (typeof value !== 'boolean') return 'Choose whether to notify.';
+  },
   describe: (value) => (value ? 'Yes' : 'No'),
 };
 
@@ -108,61 +74,62 @@ const spec = {
   notify: { label: 'Notify', type: toggle, initial: false },
 } satisfies FormSpec;
 
-test('the form model shares defaults, saved values, controls, and validation with custom layouts', () => {
-  const comment = document.createElement('textarea');
-  const blank = formModel(document, spec, undefined, () => comment);
-  assert.deepEqual(blank.values(), { name: '', notify: false });
-  assert.throws(() => validateFields(spec, blank.values()), /Name is required/);
+test('resolved fields preserve order and refuse invalid declarations and data', () => {
   assert.throws(
-    () => validateFields(spec, { name: 'Name', notify: 1 }),
-    /valid value for Notify/,
+    () => resolveFields({ constructor: spec.name }),
+    /Invalid field name/,
+  );
+  assert.throws(() => resolveFields({ '': spec.name }), /Invalid field name/);
+  const entries = resolveFields(spec);
+  assert.throws(
+    () => validateFields(entries, { name: 'Name', notify: 1 }),
+    /Choose whether to notify/,
   );
   assert.throws(
-    () => validateFields(spec, { name: 'Name' }),
+    () => validateFields(entries, { name: 'Name' }),
     /Invalid form values/,
   );
-
-  const model = formModel(
-    document,
-    spec,
-    { name: 'Saved', notify: true },
-    () => comment,
+  assert.deepEqual(
+    describeFields(validateFields(entries, { notify: true, name: 'New' })),
+    [
+      { label: 'Name', value: 'New' },
+      { label: 'Notify', value: 'Yes' },
+    ],
   );
-  const label = model.field('name') as unknown as Control;
-  assert.equal(model.field('name'), label as unknown as HTMLElement);
-  assert.equal(label.children[0].textContent, 'Name');
-  assert.equal(label.children[1].value, 'Saved');
-  assert.equal(model.comment(), comment);
-  label.children[1].value = 'New';
-  assert.deepEqual(model.values(), { name: 'New', notify: true });
-  assert.deepEqual(describeFields(validateFields(spec, model.values())), [
-    { label: 'Name', value: 'New' },
-    { label: 'Notify', value: 'Yes' },
-  ]);
 });
 
 test('browser ingress validates fields, tools, and changes and reuses saved validation by draft version', () => {
   let checked = 0;
+  let declarations = 0;
   const plugin = {
     id: 'test-tool',
     label: 'Test tool',
-    fields: spec,
+    fields() {
+      declarations++;
+      return spec;
+    },
     validate: ({ data }) =>
       (data as { name: string }).name === 'blocked'
         ? 'Blocked by the tool.'
         : undefined,
     changes: {
       custom: {
-        validate(value): value is string {
+        validate(value, context) {
           checked++;
-          return typeof value === 'string';
+          assert.deepEqual(Object.keys(context), ['api']);
+          if (!context.api.validateText(value))
+            return 'Custom change needs text.';
         },
         describe: ({ value }) => ({ label: 'Custom', value }),
         prepare: () => undefined,
       },
     },
   } satisfies Plugin;
-  const ingress = reviewIngress(new Map([[plugin.id, plugin]]));
+  assert.throws(
+    () => pluginRegistry([{ ...plugin, id: 'form' }]),
+    /reserved for marked forms/,
+  );
+  const ingress = reviewIngress(pluginRegistry([plugin]));
   const review: SavedReview = {
     id: 'draft',
     tool: plugin.id,
@@ -171,7 +138,14 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
     targets: [{ id: 'headline' }],
     context: { page: '/index.html', revision: 'first' },
     changes: [
-      { id: 'custom', order: 1, type: 'custom', target: 0, value: 'valid' },
+      {
+        id: 'custom',
+        order: 1,
+        type: 'custom',
+        target: 0,
+        value: 'valid',
+        oldValue: 'original',
+      },
     ],
     summary: { title: plugin.label, items: [] },
   };
@@ -212,6 +186,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
   snapshot(1, review);
   const cached = ingress.changes(review);
   assert.equal(cached[0]?.values.value, 'valid');
+  assert.equal(cached[0]?.values.oldValue, 'original');
   assert.equal(ingress.changes(review), cached);
   const duplicate = structuredClone(review);
   snapshot(2, duplicate);
@@ -228,7 +203,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
   assert.equal(ingress.editable(invalid), false);
   assert.throws(
     () => ingress.summarize(plugin, invalid, review.targets),
-    /Invalid change/,
+    /Custom change needs text/,
   );
   assert.equal(checked, 3);
 
@@ -248,4 +223,19 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
   snapshot(5, required);
   assert.equal(ingress.editable(required), false);
   assert.equal(checked, 3);
+  assert.equal(declarations, 1);
+
+  const form = {
+    ...review,
+    id: 'marked',
+    tool: 'form',
+    targets: [],
+    changes: [],
+    data: { interests: ['a', 'b'], updates: true, contact: null },
+  };
+  snapshot(6, form);
+  assert.equal(ingress.editable(form), true);
+  const malformedForm = { ...form, draftVersion: 2, data: { count: 1 } };
+  snapshot(7, malformedForm);
+  assert.equal(ingress.editable(malformedForm), false);
 });

@@ -1,7 +1,12 @@
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RPC_PATH, type Input, type OpenOnlyResult } from '../../src/protocol';
+import {
+  LIVE_PATH,
+  RPC_PATH,
+  type Input,
+  type OpenOnlyResult,
+} from '../../src/protocol';
 import { fixture, ownerClient } from '../fixtures';
 import { expect, test } from './fixtures';
 
@@ -38,7 +43,7 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   await audience.fill('New customers');
   await priority.selectOption({ label: 'No priority' });
   await comment.fill('Check this with marketing.');
-  await save.click();
+  await comment.press('Enter');
   const brief = drafts(page).filter({ hasText: 'Review brief' });
   await expect(brief).toContainText('Priority: No priority');
   await page.getByRole('button', { name: /Draft .*Review brief/ }).click();
@@ -76,6 +81,13 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
 
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  const instructionStarted = Promise.withResolvers<void>();
+  const releaseInstruction = Promise.withResolvers<void>();
+  await page.route(`**${RPC_PATH}/setInstruction`, async (route) => {
+    instructionStarted.resolve();
+    await releaseInstruction.promise;
+    await route.continue();
+  });
   await page.route(`**${RPC_PATH}/saveDraft`, async (route) => {
     const input = route.request().postDataJSON() as Input<'saveDraft'>;
     if (
@@ -105,10 +117,23 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
       const goal = extra.querySelector<HTMLInputElement>('input[name=goal]')!;
       goal.value = 'Follow-up answer';
       goal.dispatchEvent(new Event('input', { bubbles: true }));
+
+      const replacement = extra.cloneNode(true) as HTMLFormElement;
+      extra.replaceWith(replacement);
+      const answer =
+        replacement.querySelector<HTMLInputElement>('input[name=goal]')!;
+      answer.value = 'Replacement answer';
+      answer.dispatchEvent(new Event('input', { bubbles: true }));
+      replacement.setAttribute('data-humagent-form', 'replacement');
+      replacement.setAttribute('aria-label', 'Replacement questionnaire');
+      answer.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await expect(
       drafts(page).filter({ hasText: 'Follow-up questionnaire' }),
     ).toHaveCount(0);
+    await page
+      .getByRole('textbox', { name: 'Instruction' })
+      .fill('Use the latest answers.');
     await sendButton(page).click();
     await expect(sendButton(page)).toBeDisabled();
     await brief.getByRole('checkbox').uncheck();
@@ -118,22 +143,31 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
       data: { goal: 'Draft launch goal!', team: '2' },
     });
     expect(pending).toHaveLength(2);
+    release.resolve();
+    await instructionStarted.promise;
+    await goal.fill('Answer during instruction write');
   } finally {
     release.resolve();
+    releaseInstruction.resolve();
   }
 
   const received = await receive();
   if (!('receipt' in received)) throw new Error('Missing receipt');
+  expect(received.feedback[0].instruction).toBe('Use the latest answers.');
   expect(received.feedback[0].reviews).toMatchObject([
     {
       id: first?.id,
       tool: 'form',
       targets: [],
-      data: { goal: 'Latest launch goal', team: '8', channel: 'web' },
+      data: {
+        goal: 'Answer during instruction write',
+        team: '8',
+        channel: 'web',
+      },
       summary: {
         title: 'Launch questionnaire',
         items: [
-          { label: 'Launch goal', value: 'Latest launch goal' },
+          { label: 'Launch goal', value: 'Answer during instruction write' },
           { label: 'Team size', value: '8' },
           { label: 'Launch channel', value: 'Website' },
         ],
@@ -145,6 +179,11 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
       tool: 'form',
       data: { goal: 'Follow-up answer' },
       summary: { title: 'Follow-up questionnaire' },
+    },
+    {
+      tool: 'form',
+      data: { goal: 'Replacement answer' },
+      summary: { title: 'Replacement questionnaire' },
     },
   ]);
   await expect(drafts(page)).toHaveCount(1);
@@ -207,6 +246,7 @@ test('invalid and refused marked answers block Send until an explicit retry succ
     team: '',
   });
 
+  await form.evaluate((el) => el.replaceWith(el.cloneNode(true)));
   await form.getByRole('button', { name: 'Save answers' }).click();
   await expect(status).toBeHidden();
   await expect(drafts(page)).toContainText(['Team size: 3']);
@@ -226,21 +266,55 @@ test('invalid and refused marked answers block Send until an explicit retry succ
   await expect(error).toHaveText('Resolve the form error before sending.');
   expect(sends).toBe(0);
 
-  await form.evaluate((el) => el.setAttribute('data-humagent-form', 'launch'));
-  await goal.fill('Answer after reset');
+  await form.evaluate((el) => {
+    const extra = el.cloneNode(true) as HTMLFormElement;
+    extra.setAttribute('aria-label', 'Second questionnaire');
+    extra.querySelector('[data-humagent-form-status]')?.remove();
+    el.after(extra);
+  });
+  const second = page.getByRole('form', { name: 'Second questionnaire' });
+  await second
+    .getByRole('textbox', { name: 'Launch goal' })
+    .fill('Second answer');
+  await expect(second.getByRole('status')).toHaveText('The form needs a key.');
+
+  await goal.evaluate((input: HTMLInputElement) => {
+    const form = input.form!;
+    form.setAttribute('data-humagent-form', 'temporary');
+    input.value = 'Temporary answer';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    form.setAttribute('data-humagent-form', 'launch');
+    input.value = 'Answer after reset';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   await expect(status).toBeHidden();
   await expect(drafts(page)).toContainText(['Answer after reset']);
+  await expect(drafts(page)).toHaveCount(1);
+  await sendButton(page).click();
+  await expect(error).toHaveText('Resolve the form error before sending.');
+  expect(sends).toBe(0);
+
+  await second.evaluate((el) =>
+    el.setAttribute('data-humagent-form', 'second'),
+  );
+  await second.getByRole('button', { name: 'Save answers' }).click();
+  await expect(second.getByRole('status')).toBeHidden();
+  await expect(drafts(page)).toContainText([
+    'Answer after reset',
+    'Second answer',
+  ]);
   const receive = await humagent.wait(opened.source.value);
   await sendButton(page).click();
   const received = await receive();
   if (!('receipt' in received)) throw new Error('Missing receipt');
   expect(received.feedback[0].reviews).toMatchObject([
     { tool: 'form', data: { goal: 'Answer after reset', team: '' } },
+    { tool: 'form', data: { goal: 'Second answer', team: '' } },
   ]);
   expect(sends).toBe(1);
 });
 
-test('a normal copy of the demo loads the tool-less form and reads public named controls', async ({
+test('a normal copy of the demo restores named answers across source revisions', async ({
   page,
   humagent,
 }) => {
@@ -271,6 +345,14 @@ test('a normal copy of the demo loads the tool-less form and reads public named 
         <label>Regions <select multiple name="regions">
           <option value="eu" selected>Europe</option>
           <option value="ap" selected>Asia Pacific</option>
+          <option value="memo">Other</option>
+        </select></label>
+        <label>Region note <input name="regions" value="memo"></label>
+        <label>Primary markets <select multiple name="markets">
+          <option value="a" selected>Market A</option><option value="b" selected>Market B</option>
+        </select></label>
+        <label>Secondary markets <select multiple name="markets">
+          <option value="c" selected>Market C</option>
         </select></label>
         <textarea name="details">First</textarea>
         <input name="details" value="Second">
@@ -327,7 +409,8 @@ test('a normal copy of the demo loads the tool-less form and reads public named 
       delivery: 'p',
       format: ['a'],
       notify: true,
-      regions: ['eu', 'ap'],
+      regions: ['eu', 'ap', 'memo'],
+      markets: ['a', 'b', 'c'],
       details: ['First', 'Second'],
       matches: 'Changed match',
       elements: 'Elements answer',
@@ -337,13 +420,108 @@ test('a normal copy of the demo loads the tool-less form and reads public named 
       expect.arrayContaining([
         { label: 'Launch channel', value: 'Email newsletter' },
         { label: 'Formats', value: 'Audio' },
-        { label: 'Regions', value: 'Europe, Asia Pacific' },
+        { label: 'regions', value: 'Europe, Asia Pacific, memo' },
       ]),
     );
-    await page.reload();
+    fs.writeFileSync(
+      source,
+      html
+        .replace(
+          '<input name="goal" required',
+          '<input name="goal" value="New HTML default" required',
+        )
+        .replace('value="p" checked', 'value="p"')
+        .replace('value="d"', 'value="d" checked')
+        .replace('value="a" checked', 'value="a"')
+        .replace('name="notify" checked', 'name="notify"')
+        .replace('value="ap" selected', 'value="ap"')
+        .replace('name="regions" value="memo"', 'name="regions" value=""')
+        .replace(
+          '<option value="a" selected>Market A</option><option value="b" selected>Market B</option>',
+          '<option value="b">Market B</option><option value="a">Market A</option>',
+        )
+        .replace(
+          '<textarea name="details">First</textarea>',
+          '<textarea name="details">Edited default</textarea>',
+        )
+        .replace(
+          '<input name="elements" value="Elements answer">',
+          '<label>Reviewer <input name="reviewer"></label>',
+        ),
+    );
+    const connected = Promise.withResolvers<void>();
+    await page.routeWebSocket(`**${LIVE_PATH}`, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage(async (message) => {
+        await connected.promise;
+        socket.send(message);
+      });
+    });
+    const changedForm = formOnPage(page);
+    const reviewer = changedForm.getByRole('textbox', { name: 'Reviewer' });
+    try {
+      await page.reload();
+      await expect(page.getByText('Connecting…')).toBeVisible();
+      await expect(goal).toHaveValue('New HTML default');
+      await reviewer.fill('Answer before connecting');
+      await expect(changedForm.getByRole('status')).toHaveText(
+        'Reconnect before trying again.',
+      );
+    } finally {
+      connected.resolve();
+    }
     await humagent.ready();
+    await expect(reviewer).toHaveValue('Answer before connecting');
     await expect(goal).toHaveValue('Copy session answer');
     await expect(matches).toHaveValue('Changed match');
+    await expect(
+      changedForm.getByRole('radio', { name: 'Pickup' }),
+    ).toBeChecked();
+    await expect(
+      changedForm.getByRole('checkbox', { name: 'Audio' }),
+    ).toBeChecked();
+    await expect(
+      changedForm.getByRole('checkbox', { name: 'Notify me' }),
+    ).toBeChecked();
+    await expect(
+      changedForm.getByRole('listbox', { name: 'Regions' }),
+    ).toHaveValues(['eu', 'ap']);
+    await expect(
+      changedForm.getByRole('textbox', { name: 'Region note' }),
+    ).toHaveValue('memo');
+    await expect(
+      changedForm.getByRole('listbox', { name: 'Primary markets' }),
+    ).toHaveValues(['b', 'a']);
+    await expect(
+      changedForm.getByRole('listbox', { name: 'Secondary markets' }),
+    ).toHaveValues(['c']);
+    await expect(changedForm.locator('textarea[name=details]')).toHaveValue(
+      'First',
+    );
+    await expect(changedForm.locator('input[name=details]')).toHaveValue(
+      'Second',
+    );
+    await reviewer.fill('New reviewer');
+    await expect(drafts(page)).toContainText(['Reviewer: New reviewer']);
+    const [updated, ...others] = (await client.view({})).session.pending;
+    expect(others).toEqual([]);
+    expect(updated.id).toBe(pending[0].id);
+    expect(updated.context.page).toBe(pending[0].context.page);
+    expect(updated.context.revision).not.toBe(pending[0].context.revision);
+    expect(updated.data).toEqual({
+      goal: 'Copy session answer',
+      channel: 'email',
+      team: '',
+      delivery: 'p',
+      format: ['a'],
+      notify: true,
+      regions: ['eu', 'ap', 'memo'],
+      markets: ['b', 'a', 'c'],
+      details: ['First', 'Second'],
+      matches: 'Changed match',
+      reviewer: 'New reviewer',
+      external: 'Outside',
+    });
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

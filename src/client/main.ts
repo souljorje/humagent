@@ -1,12 +1,11 @@
 import comment from '../../plugins/comment';
-import form from '../../plugins/form';
 import textEdit from '../../plugins/text-edit';
 import type { OwnerBootstrap } from '@/protocol/contracts';
 import { readBootstrap } from './page/bootstrap';
 import { start } from './start';
 
 async function boot(bootstrap: OwnerBootstrap) {
-  const plugins = [comment, textEdit, form];
+  const plugins = [comment, textEdit];
   if (bootstrap.demo) {
     const { default: brief } = await import('../../examples/plugins/brief');
     start(bootstrap, [...plugins, brief]);

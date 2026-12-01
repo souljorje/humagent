@@ -188,7 +188,7 @@ function collectChanges(
       element,
       textNode: content?.text?.node,
       textNodeIndex: content?.text?.index,
-      preview: (node) => previewContent(review.tool, sheet, node),
+      preview: (node) => previewContent(sheet, node),
     });
     return prepared
       ? [{ prepared, element: match.element, order: change.order }]
