@@ -29,7 +29,7 @@ export function isTarget(
     value.isConnected &&
     value !== document.documentElement &&
     value !== document.body &&
-    !value.closest(UI_HOST + ',head,script,style')
+    !Element.prototype.closest.call(value, UI_HOST + ',head,script,style')
   );
 }
 
@@ -242,7 +242,7 @@ function editableText(node: Node | null | undefined): node is Text {
   return (
     node instanceof Text &&
     isTarget(node.parentElement) &&
-    !node.parentElement.closest(EDITOR_BLOCK) &&
+    !Element.prototype.closest.call(node.parentElement, EDITOR_BLOCK) &&
     node.data.trim().length > 0 &&
     node.length <= LIMITS.text
   );
@@ -288,22 +288,29 @@ function selectsTarget(range: Range, element: Element) {
   );
 }
 
+/**
+ * Capture the clicked element, or its text node for a text target.
+ * `ranged` also captures the text that the page selection covers.
+ */
 export function pickTarget(
   event: MouseEvent,
-  plugin: Plugin,
+  kind: Plugin['target'],
+  ranged: boolean,
   editors: ReadonlyMap<Node, Text>,
   withSource: <T>(read: () => T) => T,
 ) {
   if (event.button !== 0 || !isTarget(event.target)) return;
   const element = event.target;
   const node =
-    plugin.target === 'text'
+    kind === 'text'
       ? (caretText(event, element) ?? onlyEditableChild(element))
       : undefined;
-  if (plugin.target === 'text' && !node) return;
+  if (kind === 'text' && !node) return;
   const selection = document.getSelection();
   const range =
-    !node && selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+    ranged && !node && selection?.rangeCount
+      ? selection.getRangeAt(0)
+      : undefined;
   const bounds =
     range && selectsTarget(range, element) ? snapshotRange(range) : undefined;
   const target = withSource(() => {

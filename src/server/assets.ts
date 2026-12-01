@@ -30,6 +30,7 @@ interface Entry {
 }
 type Manifest = Record<string, Entry>;
 export interface DocumentAssets {
+  capture: string;
   script: string;
   styles: readonly string[];
 }
@@ -79,6 +80,7 @@ export function loadAssets() {
   return {
     assets,
     page: {
+      capture: entryScript(manifest, 'client/page/capture.ts'),
       script: entryScript(manifest, 'client/main.ts'),
       styles: [...new Set(sheetsOf(manifest, 'client/main.ts', new Set()))].map(
         assetUrl,

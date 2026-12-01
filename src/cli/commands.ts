@@ -171,7 +171,7 @@ async function server({ flags, directory }: Options) {
   const runtime = await createServer({ directory, port });
   for (const signal of ['SIGTERM', 'SIGINT'] as const)
     process.on(signal, () => {
-      void runtime.close().then(() => process.exit(0));
+      runtime.close().then(() => process.exit(0));
     });
   await output({
     status: 'listening',

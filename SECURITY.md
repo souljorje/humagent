@@ -34,7 +34,7 @@ Keep session URLs private. Their fragments carry the session key. The workspace 
 
 That credential permits input, saved state, feedback access, and session ending. The workspace checks every review from the page against the rules of its kind. The server checks only the review envelope and the limits. A client with the session key can therefore save any JSON as review data. Only the separate control token permits opening sources, waits, and receipt completion. Credentials stay outside page frames.
 
-Each session uses a separate file under `sessions/` in the data directory. That file stores pending reviews, the instruction, and feedback. Humagent does not encrypt them. Marked forms save their values as the human types. Keep secrets out of marked forms.
+Each session uses a separate file under `sessions/` in the data directory. That file stores pending reviews, the instruction, and feedback. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
 
 Where supported, the data directory uses `0700`. Control and atomic session files use `0600`.
 

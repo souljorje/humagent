@@ -17,8 +17,8 @@
           <li>
             <h2>Edit text or comment</h2>
             <p>
-              Double-click the headline to edit it. To leave a comment, activate
-              Comment and click an element.
+              Double-click the headline to edit it. To leave a comment, choose
+              Select, click an element, and activate Comment.
             </p>
           </li>
           <li>
@@ -63,8 +63,12 @@
           <dd>Save a draft</dd>
           <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt>
           <dd>Add a new line</dd>
+          <dt><kbd>Alt</kbd> <kbd>S</kbd></dt>
+          <dd>Switch between Browse and Select</dd>
+          <dt><kbd>Shift</kbd> click</dt>
+          <dd>Add or remove an element in Select mode</dd>
           <dt><kbd>Esc</kbd></dt>
-          <dd>Cancel</dd>
+          <dd>Cancel, or clear the selection</dd>
           <dt><kbd>⌘</kbd> or <kbd>Ctrl</kbd> <kbd>Enter</kbd></dt>
           <dd>Send from the instruction field</dd>
         </dl>
@@ -99,7 +103,7 @@
       </section>
 
       <section class="answers" aria-labelledby="answers-title">
-        <h2 id="answers-title">Answer a marked form</h2>
+        <h2 id="answers-title">Answer a page form</h2>
         <p class="note">Answers save to Drafts as you edit.</p>
         <form
           aria-label="Launch questionnaire"
@@ -117,6 +121,19 @@
           </label>
           <button type="submit">Save answers</button>
         </form>
+      </section>
+
+      <section class="page-code" aria-labelledby="page-code-title">
+        <h2 id="page-code-title">Use the page in Browse mode</h2>
+        <p class="note">
+          In Browse mode, links and buttons work as usual. Page code can also
+          save a draft.
+        </p>
+        <div class="page-actions">
+          <a href="#answers-title">Go to the page form</a>
+          <button type="button" data-submit>Submit from page code</button>
+          <output data-submit-result></output>
+        </div>
       </section>
 
       <section class="receive" aria-labelledby="receive-title">

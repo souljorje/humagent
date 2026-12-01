@@ -1,6 +1,7 @@
 import brief from '../../examples/plugins/brief';
 import copyNotes from '../../examples/plugins/copy-notes';
 import title from '../../examples/plugins/title';
+import comment from '../../plugins/comment';
 import { readBootstrap } from '../../src/client/page/bootstrap';
 import { start } from '../../src/client/start';
 import type { Plugin } from '../../src/plugin-api';
@@ -22,6 +23,7 @@ export { findTarget, resolveTargetText } from '../../src/client/page/targets';
 
 const copyNotesFixture: Plugin = {
   ...copyNotes,
+  target: 'elements',
   fields(context) {
     const { limit } = copyNotes.fields(context);
     return {
@@ -59,11 +61,14 @@ const copyNotesFixture: Plugin = {
     const submit = document.createElement('button');
     submit.textContent = 'Submit fixed limit';
     submit.onclick = () =>
-      void context.submit({ data: { limit: 48, purpose: 'Direct submit' } });
-    layout.append(disable, replace, submit);
+      context.submit({ data: { limit: 48, purpose: 'Direct submit' } });
+    const selected = document.createElement('output');
+    selected.textContent = `Targets: ${context.elements().length}`;
+    layout.append(disable, replace, submit, selected);
     return layout;
   },
 };
 
 const bootstrap = readBootstrap<OwnerBootstrap>();
-if (bootstrap?.page) start(bootstrap, [brief, copyNotesFixture, title]);
+if (bootstrap?.page)
+  start(bootstrap, [comment, brief, copyNotesFixture, title]);

@@ -1,5 +1,5 @@
 import type { Plugin } from '@/plugin-api';
-import type { PageResolution, SavedReview, Target } from '@/session';
+import type { Context, PageResolution, SavedReview, Target } from '@/session';
 import { createElement } from '@/shared/dom';
 import type { MarkerPosition } from '@/shared/marker';
 
@@ -66,6 +66,14 @@ interface PreviewOwner {
   readonly element: Element;
 }
 
+/** The captured targets and the source context used to resolve them. */
+export interface SelectionContext {
+  readonly context: Context;
+  readonly selections: readonly Selection[];
+  readonly capturedAt: number;
+  readonly invalidated?: boolean;
+}
+
 interface PageState {
   readonly ingress: ReviewIngress;
   readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
@@ -78,6 +86,9 @@ interface PageState {
   elements: ReadonlySet<Element>;
   locators: readonly ReturnType<typeof watchLocator>[];
   located: Map<string, LocatedReview>;
+  /** The owner's selection, and its element of each target, found again by the target rule. */
+  selection?: SelectionContext;
+  selected: readonly (Element | undefined)[];
   undos: readonly (() => void)[];
   dirty: boolean;
   /** The source lookup may match by position. */
@@ -338,8 +349,17 @@ function showHighlights(
   CSS.highlights.set(HIGHLIGHT, highlight);
 }
 
+function selectionOnPage(
+  selection: SelectionContext | undefined,
+  page: string,
+): selection is SelectionContext {
+  return (
+    !!selection && !selection.invalidated && selection.context.page === page
+  );
+}
+
 function drawSource(state: PageState) {
-  const { page } = state;
+  const { page, selection } = state;
   const read = (element: Element) => readText(state.editors, element);
   const located: PageState['located'] = new Map();
   const elements = new Set<Element>();
@@ -378,6 +398,19 @@ function drawSource(state: PageState) {
   }
   for (const [id, match] of located)
     match.covered = coveredTargets(id, match, owners);
+  state.selected = selectionOnPage(selection, page)
+    ? selection.selections.map((picked) => {
+        locators.push(watchLocator(picked.target));
+        const element = selectedElement(
+          state,
+          picked,
+          selection.context.revision,
+          read,
+        );
+        if (element) elements.add(element);
+        return element;
+      })
+    : [];
   state.located = located;
   state.elements = elements;
   state.locators = locators;
@@ -433,12 +466,21 @@ function refresh(
   return true;
 }
 
+/** Keep the selection that the next source pass finds again. */
+function select(state: PageState, selection: SelectionContext | undefined) {
+  if (state.selection === selection) return;
+  state.selection = selection;
+  state.dirty = true;
+}
+
 function inspectPage(
   state: PageState,
   pending: readonly SavedReview[],
   sent: readonly SavedReview[],
+  selection: SelectionContext | undefined,
   measure: boolean,
 ) {
+  select(state, selection);
   if (!refresh(state, pending, sent) && !measure) return;
   const points = new Map<string, MarkerPosition>();
   for (const review of [...pending, ...sent]) {
@@ -447,7 +489,19 @@ function inspectPage(
     const point = visiblePoint(located, markerOffset(review));
     if (point) points.set(review.id, point);
   }
-  return { points, ...resolutionReport(state) };
+  return { points, selected: state.selected, ...resolutionReport(state) };
+}
+
+/** Find the element of each selected target again. */
+function selectedElements(
+  state: PageState,
+  selection: SelectionContext | undefined,
+) {
+  select(state, selection);
+  if (refresh(state, state.pending, state.sent)) state.update();
+  return selectionOnPage(selection, state.route.address())
+    ? state.selected
+    : [];
 }
 
 function resolutionReport(state: PageState): ResolutionReport {
@@ -504,46 +558,59 @@ function lookupDraft(
   return { entry, status: unresolved.length ? 'missing' : status };
 }
 
-function savedSelection(
+/** Select every target of a draft, or nothing unless the page shows them all. */
+function savedSelections(
   state: PageState,
   draft: SavedReview,
-): Selection | undefined {
-  const [target] = draft.targets;
+  text: boolean,
+): Selection[] | undefined {
   const located = state.located.get(draft.id);
-  if (!located) return;
-  const match = located.targets[0];
-  if (!target || !match || targetState(state, located, 0) !== 'found') return;
-  const content = draftContent(match, located.textTargets.has(0));
-  if (!content) return;
-  const { element } = match;
-  const { left, top, width, height } = element.getBoundingClientRect();
-  return {
-    element,
-    target,
-    textNode: content.text?.node,
-    anchor: { x: left + width / 2, y: top + height },
-  };
+  if (!located || !draft.targets.length) return;
+  const selections: Selection[] = [];
+  for (const [index, target] of draft.targets.entries()) {
+    const match = located.targets[index];
+    if (!match || targetState(state, located, index) !== 'found') return;
+    const content = draftContent(match, text || located.textTargets.has(index));
+    if (!content) return;
+    const { element } = match;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    selections.push({
+      element,
+      target,
+      textNode: text ? content.text?.node : undefined,
+      anchor: { x: left + width / 2, y: top + height },
+    });
+  }
+  return selections;
 }
 
-function resolveSelection(
+function selectedElement(
   state: PageState,
   selection: Selection,
   revision: string,
+  read: (element: Element) => string,
 ) {
-  return withSource(
-    state,
-    () => {
-      const match = locate(state, selection.target, revision, (element) =>
-        readText(state.editors, element),
-      );
-      if (
-        match?.element === selection.element &&
-        !!match.content &&
-        (!selection.textNode || match.content.text?.node === selection.textNode)
-      )
-        return match;
-    },
-    true,
+  const match = locate(state, selection.target, revision, read);
+  if (!match?.content) return;
+  // An inline editor replaced a text node of the clicked element, so both must stay.
+  if (
+    !selection.textNode ||
+    (match.element === selection.element &&
+      match.content.text?.node === selection.textNode)
+  )
+    return match.element;
+}
+
+/** Check that the source still resolves each selected target. */
+function resolveSelections(state: PageState, selection: SelectionContext) {
+  if (!selectionOnPage(selection, state.route.address())) return false;
+  if (!selection.selections.length) return true;
+  select(state, selection);
+  withSource(state, () => {}, true);
+  return (
+    selectionOnPage(selection, state.route.address()) &&
+    state.selected.length === selection.selections.length &&
+    state.selected.every((element) => element !== undefined)
   );
 }
 
@@ -563,26 +630,68 @@ function mountInline(state: PageState, node: Text, editor: HTMLElement) {
   };
 }
 
-function listenForTools(
+/**
+ * What Humagent does with a page pointer event.
+ * - `open`: open the tool's editor with the clicked element.
+ * - `select`: change the selection. `add` adds or removes the element.
+ * - `stop`: keep the event from the page and do nothing else.
+ */
+export type PageClick =
+  | {
+      readonly action: 'open';
+      readonly plugin: Plugin;
+      readonly block: boolean;
+    }
+  | { readonly action: 'select'; readonly add: boolean }
+  | { readonly action: 'stop' };
+
+function stopPageEvent(event: MouseEvent) {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
+function onPageClick(
   state: PageState,
-  pluginFor: (event: MouseEvent) => Plugin | undefined,
-  open: (plugin: Plugin, selection: Selection) => void,
+  event: MouseEvent,
+  clickFor: (event: MouseEvent, targetable: boolean) => PageClick | undefined,
+  pick: (click: PageClick, selection: Selection, context: Context) => void,
   refuse: () => void,
 ) {
-  for (const type of ['click', 'dblclick'] as const)
-    window.addEventListener(
-      type,
-      (event) => {
-        const plugin = pluginFor(event);
-        if (!plugin || !isTarget(event.target)) return;
-        const selection = pickTarget(event, plugin, state.editors, (read) =>
-          withSource(state, read, true),
-        );
-        if (selection === 'unavailable') refuse();
-        else if (selection) open(plugin, selection);
-      },
-      true,
-    );
+  const click = clickFor(event, isTarget(event.target));
+  if (!click) return;
+  if (click.action === 'stop') return stopPageEvent(event);
+  const open = click.action === 'open';
+  const context = state.route.context();
+  // Shift with a click extends the page selection, which is not a text target.
+  const selection = pickTarget(
+    event,
+    open ? click.plugin.target : 'element',
+    open || !click.add,
+    state.editors,
+    (read) => withSource(state, read, true),
+  );
+  if (selection === 'unavailable') refuse();
+  else if (selection) pick(click, selection, context);
+  else if (open && click.block) stopPageEvent(event);
+}
+
+function listenForPageEvents(
+  state: PageState,
+  clickFor: Parameters<typeof onPageClick>[2],
+  pick: Parameters<typeof onPageClick>[3],
+  refuse: () => void,
+  keyCommand: (event: KeyboardEvent) => void,
+) {
+  window.__humagentCapture!((event) => {
+    if (event instanceof PopStateEvent) return state.route.sync();
+    if (event instanceof KeyboardEvent) return keyCommand(event);
+    if (
+      event.target instanceof Element &&
+      Element.prototype.closest.call(event.target, '[data-humagent-ui]')
+    )
+      return;
+    onPageClick(state, event, clickFor, pick, refuse);
+  });
 }
 
 /** Run `run` once in the next turn of `queue`, however often the result is called before. */
@@ -628,6 +737,7 @@ export function createPage(
     elements: new Set(),
     locators: [],
     located: new Map(),
+    selected: [],
     undos: [],
     dirty: true,
     positional: route.file,
@@ -645,32 +755,38 @@ export function createPage(
   window.addEventListener('resize', schedule);
   if (document.body) new ResizeObserver(schedule).observe(document.body);
   return {
+    route,
     inspect: (
       pending: readonly SavedReview[],
       sent: readonly SavedReview[],
+      selection: SelectionContext | undefined,
       measure: boolean,
-    ) => inspectPage(state, pending, sent, measure),
+    ) => inspectPage(state, pending, sent, selection, measure),
+    elements: (selection: SelectionContext | undefined) =>
+      selectedElements(state, selection),
     lookup(drafts: readonly SavedReview[], sent: readonly SavedReview[]) {
       if (refresh(state, drafts, sent)) schedule();
       return resolutionReport(state);
     },
-    resolveSelection: (selection: Selection, revision: string) =>
-      resolveSelection(state, selection, revision),
-    selection(
+    resolveSelections: (selection: SelectionContext) =>
+      resolveSelections(state, selection),
+    selections(
       draft: SavedReview,
       pending: readonly SavedReview[],
       sent: readonly SavedReview[],
+      text: boolean,
     ) {
       if (refresh(state, pending, sent)) schedule();
-      return savedSelection(state, draft);
+      return savedSelections(state, draft, text);
     },
     inline: (node: Text, editor: HTMLElement) =>
       mountInline(state, node, editor),
     listen: (
-      pluginFor: Parameters<typeof listenForTools>[1],
-      open: Parameters<typeof listenForTools>[2],
-      refuse: Parameters<typeof listenForTools>[3],
-    ) => listenForTools(state, pluginFor, open, refuse),
+      clickFor: Parameters<typeof listenForPageEvents>[1],
+      pick: Parameters<typeof listenForPageEvents>[2],
+      refuse: Parameters<typeof listenForPageEvents>[3],
+      keyCommand: Parameters<typeof listenForPageEvents>[4],
+    ) => listenForPageEvents(state, clickFor, pick, refuse, keyCommand),
   };
 }
 

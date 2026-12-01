@@ -82,7 +82,7 @@ async function* readFrames(body: ReadableStream<Uint8Array>) {
       for (const line of lines) if (line.trim()) yield decodeFrame(line);
     }
   } finally {
-    if (!ended) void reader.cancel().catch(() => {});
+    if (!ended) reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
@@ -98,7 +98,7 @@ export async function* readWait(
     ?.trim()
     .toLowerCase();
   if (!response.body || contentType !== WAIT_CONTENT_TYPE) {
-    void response.body?.cancel().catch(() => {});
+    response.body?.cancel().catch(() => {});
     throw invalid('Expected a wait stream');
   }
   let session: string | undefined;

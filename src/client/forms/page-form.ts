@@ -1,4 +1,6 @@
 import { FORM_TOOL, type KeyedSaves, submitKeyed } from '@/client/core/keyed';
+import { containsMatch, watchPage } from '@/client/page/mutations';
+import type { PageRoute } from '@/client/page/route';
 import type { SavedReview } from '@/session';
 import type { Json, ObjectValue } from '@/shared/json';
 
@@ -8,9 +10,7 @@ import {
   type FormControl,
   isAnswer,
   readForm,
-} from './marked-controls';
-import { containsMatch, watchPage } from './mutations';
-import type { PageRoute } from './route';
+} from './page-controls';
 
 const KEY = 'data-humagent-form';
 const COMMENT = 'data-humagent-form-comment';
@@ -86,9 +86,7 @@ function isObject(value: Json | undefined): value is ObjectValue {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function isMarkedFormAnswers(
-  data: Json | undefined,
-): data is ObjectValue {
+export function isPageFormAnswers(data: Json | undefined): data is ObjectValue {
   return (
     isObject(data) &&
     Object.values(data).every(
@@ -109,7 +107,7 @@ function readSnapshot(drafts: readonly SavedReview[], page: string) {
       key === undefined ||
       tool !== FORM_TOOL ||
       context.page !== page ||
-      !isMarkedFormAnswers(data)
+      !isPageFormAnswers(data)
     )
       continue;
     const metadata = isObject(local) ? local.formPartitions : undefined;
@@ -126,7 +124,7 @@ function isReset(record: FormRecord | undefined, form?: HTMLFormElement) {
   return !!reset && !reset.defaultPrevented && (!form || reset.target === form);
 }
 
-/** The key of a marked form, its record, and its saved answers. */
+/** The key of a page form, its record, and its saved answers. */
 function lookupForm(binding: Binding, form: HTMLFormElement) {
   const key = formKey(form)!;
   const record = binding.records.get(key);
@@ -166,7 +164,7 @@ function restoreInitial(binding: Binding) {
   showFailures(binding);
 }
 
-/** The marked forms that the page added, or that got a new key. */
+/** The page forms that the page added, or that got a new key. */
 function newForms(records: readonly MutationRecord[]) {
   const created = new Set<HTMLFormElement>();
   for (const { type, target, attributeName, oldValue, addedNodes } of records) {
@@ -294,7 +292,7 @@ function onFormEvent(binding: Binding, event: Event) {
       context,
     };
   });
-  void job.then(() => showFailures(binding));
+  job.then(() => showFailures(binding));
 }
 
 function affectsForms({
@@ -327,7 +325,7 @@ function addAnswers(fields: Map<HTMLFormElement, Set<string>>, node: Node) {
   }
 }
 
-/** The names of the controls that the page added to marked forms, or made answers. */
+/** The names of the controls that the page added to page forms, or made answers. */
 function addedFields(records: readonly MutationRecord[]) {
   const fields = new Map<HTMLFormElement, Set<string>>();
   for (const { type, target, addedNodes, attributeName } of records) {
@@ -339,7 +337,7 @@ function addedFields(records: readonly MutationRecord[]) {
   return fields;
 }
 
-export function bindMarkedForms(saves: KeyedSaves, route: PageRoute) {
+export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
   const binding: Binding = {
     saves,
     route,

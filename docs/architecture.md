@@ -38,7 +38,7 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `src/client/page/` | Captures and resolves targets. Applies and undoes previews in the reviewed page. |
 | `src/client/ui/` | Renders the controls, editors, markers, and draft composer. |
 | `src/client/ui/kit/` | Provides shared buttons, tooltip anchors, feedback inputs, and field styles for the UI and plugin panels. |
-| `src/client/forms/` | Defines and validates fields for plugin panels. |
+| `src/client/forms/` | Defines fields for plugin panels. Binds page forms and reads their native controls. |
 | `src/client/reviews.ts` | Validates new and saved reviews for the browser. Builds review summaries. |
 | `src/plugin-api.ts`, `plugins/` | Define the plugin contract and the built-in Comment and Text Edit tools. |
 | `src/shared/` | Holds common limits, data helpers, signals, and styles. |

@@ -91,6 +91,7 @@ h2 {
 .existing,
 .controls,
 .answers,
+.page-code,
 .receive {
   padding-top: var(--ha-section-gap);
 }
@@ -114,6 +115,23 @@ h2 {
 }
 .answers output {
   color: var(--ha-red-400);
+}
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ha-spacing-4);
+  margin-top: var(--ha-spacing-4);
+}
+.page-actions a {
+  color: var(--ha-blue-400);
+}
+.page-actions button {
+  padding: var(--ha-spacing-2);
+  font: inherit;
+}
+.page-actions output {
+  color: var(--ha-fg-muted);
 }
 .steps {
   display: grid;

@@ -32,7 +32,7 @@ function titleView({ api, elements, draft, setSave }: ViewContext) {
 }
 
 const change: ChangeType<string> = {
-  validate: (value, { api }) => api.changes.text.validate(value),
+  validate: (value, context) => context?.api.changes.text.validate(value),
   describe: ({ value, oldValue }) => ({
     label: 'Title',
     value,

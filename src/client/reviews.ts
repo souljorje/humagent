@@ -19,8 +19,8 @@ import {
   resolveFields,
   validateFields,
 } from './forms/model';
+import { isPageFormAnswers } from './forms/page-form';
 import { changeInput, pluginApi } from './page/changes';
-import { isMarkedFormAnswers } from './page/marked';
 
 export interface ValidatedChange {
   readonly type: ChangeType;
@@ -79,7 +79,7 @@ function savedShape(
       editable:
         !review.targets.length &&
         !review.changes.length &&
-        isMarkedFormAnswers(review.data),
+        isPageFormAnswers(review.data),
       changes: [],
     };
 
@@ -102,7 +102,7 @@ export function pluginRegistry(plugins: readonly Plugin[]) {
   const registry = new Map<string, Plugin>();
   for (const plugin of plugins) {
     if (plugin.id === FORM_TOOL)
-      throw new Error('The tool ID "form" is reserved for marked forms.');
+      throw new Error('The tool ID "form" is reserved for page forms.');
     registry.set(plugin.id, plugin);
   }
   return registry;

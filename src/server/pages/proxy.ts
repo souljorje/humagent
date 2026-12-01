@@ -270,7 +270,7 @@ async function proxyApplication(
         !NO_FULL_BODY.has(status) &&
         mediaType(response) === 'text/html',
     };
-    void sendResponse(res, response, reply, assets).catch((error: unknown) => {
+    sendResponse(res, response, reply, assets).catch((error: unknown) => {
       response.destroy();
       sendFailure(
         res,
@@ -354,7 +354,7 @@ function upgradeApplication(
       : {}),
   };
   const address = addressOf(application);
-  void address.then((hostname) => {
+  address.then((hostname) => {
     if (!socket.destroyed)
       openUpgrade(application, address, hostname, route, headers, socket, head);
   });

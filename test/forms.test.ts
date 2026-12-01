@@ -118,6 +118,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
       custom: {
         validate(value, context) {
           checked++;
+          assert.ok(context);
           assert.deepEqual(Object.keys(context), ['api']);
           if (context.api.changes.text.validate(value) !== undefined)
             return 'Custom change needs text.';
@@ -129,7 +130,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
   } satisfies Plugin;
   assert.throws(
     () => pluginRegistry([{ ...plugin, id: 'form' }]),
-    /reserved for marked forms/,
+    /reserved for page forms/,
   );
   const ingress = reviewIngress(pluginRegistry([plugin]));
   const review: SavedReview = {
@@ -229,7 +230,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
 
   const form = {
     ...review,
-    id: 'marked',
+    id: 'page-form',
     tool: 'form',
     targets: [],
     changes: [],
@@ -248,7 +249,7 @@ test('only the latest queued answers for a replaced form reach the agent', async
   const release = Promise.withResolvers<void>();
   const captured = Promise.withResolvers<void>();
   const written: string[] = [];
-  void queue.submit('answers', async () => async () => {
+  queue.submit('answers', async () => async () => {
     started.resolve();
     await release.promise;
     written.push('In flight');
@@ -256,11 +257,11 @@ test('only the latest queued answers for a replaced form reach the agent', async
   });
   await started.promise;
 
-  void queue.submit('answers', async () => async () => {
+  queue.submit('answers', async () => async () => {
     written.push('Old form');
     return true;
   });
-  void queue.submit('answers', async () => {
+  queue.submit('answers', async () => {
     captured.resolve();
     return async () => {
       written.push('Replacement');
@@ -282,7 +283,7 @@ test('Send waits for pending saves and ignores a refusal for an absent key', asy
   const queue = submissions();
   const held = Promise.withResolvers<void>();
   const keys = new Set(['answers']);
-  void queue.submit('answers', async () => async () => {
+  queue.submit('answers', async () => async () => {
     await held.promise;
     throw new Error('Refused');
   });

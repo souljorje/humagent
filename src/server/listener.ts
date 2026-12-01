@@ -61,9 +61,9 @@ export async function listen(app: Hono<Env>, port = 0, fallback?: Fallback) {
         ),
     },
   );
-  const server = http.createServer(
-    (req, res) => void respond(handle, fallback, origin, req, res),
-  );
+  const server = http.createServer((req, res) => {
+    respond(handle, fallback, origin, req, res);
+  });
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   server.once('error', reject);
   server.listen(port, '127.0.0.1', resolve);

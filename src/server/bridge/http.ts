@@ -27,7 +27,7 @@ async function bodyText(stream: Request['body'], maxKiB: number) {
       if (done) break;
       const length = offset + chunk.byteLength;
       if (length > limit) {
-        void reader.cancel().catch(() => {});
+        reader.cancel().catch(() => {});
         throw new Failure(413, 'TOO_LARGE', `Body exceeds ${maxKiB} KiB`);
       }
       if (length > bytes.length)

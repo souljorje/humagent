@@ -637,6 +637,8 @@ test('the built demo previews text, preserves checked drafts across source chang
   await page.reload();
   await humagent.ready();
   await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
+    'Browse',
+    'Select',
     'Comment',
     'Text edit',
     'Review brief',

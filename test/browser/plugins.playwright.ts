@@ -60,6 +60,9 @@ test('plain-object plugins use host Save and custom changes', async ({
   await humagent.ready();
   const toolbar = page.getByRole('toolbar');
   await expect(toolbar.getByRole('button')).toHaveText([
+    'Browse',
+    'Select',
+    'Comment',
     'Review brief',
     'Copy notes',
     'Change title',
@@ -69,6 +72,7 @@ test('plain-object plugins use host Save and custom changes', async ({
   await controls.click();
   const copyPanel = page.getByRole('dialog', { name: 'Copy notes' });
   await expect(copyPanel).toContainText(note);
+  await expect(copyPanel).toContainText('Targets: 1');
   const notes = copyPanel.getByRole('textbox', { name: 'Review comment' });
   const limit = copyPanel.getByRole('spinbutton', { name: 'Word limit' });
   const instruction = page.getByRole('textbox', { name: 'Instruction' });
@@ -163,7 +167,7 @@ test('plain-object plugins use host Save and custom changes', async ({
 
   await toolbar.getByRole('button', { name: 'Change title' }).click();
   const headline = page.locator('#headline');
-  await headline.click();
+  await headline.click({ modifiers: ['Shift'] });
   const panel = page.getByRole('dialog', { name: 'Change title' });
   const titleInput = panel.getByRole('textbox', { name: 'Title' });
   await expect(
@@ -214,6 +218,21 @@ test('plain-object plugins use host Save and custom changes', async ({
     .getByRole('button', { name: 'Remove' })
     .click();
   await expect(headline).not.toHaveAttribute('title');
+
+  // A view receives every selected element.
+  await toolbar.getByRole('button', { name: 'Select' }).click();
+  await headline.click();
+  await controls.click({ modifiers: ['Shift'] });
+  await expect(
+    toolbar.getByRole('button', { name: 'Change title' }),
+  ).toBeDisabled();
+  await expect(
+    toolbar.getByRole('button', { name: 'Comment', exact: true }),
+  ).toBeEnabled();
+  await toolbar.getByRole('button', { name: 'Copy notes' }).click();
+  await expect(copyPanel).toContainText('Targets: 2');
+  await copyPanel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(copyPanel).toBeHidden();
 });
 
 test('built-in DOM changes apply data, preserve source writes, and resolve anchors', async ({

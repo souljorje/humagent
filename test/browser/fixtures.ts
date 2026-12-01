@@ -31,7 +31,7 @@ function launch(home: string, args: string[]) {
     child.once('close', resolve);
   });
   // The fixture can close a running command before the test reads its result.
-  void exit.catch(() => {});
+  exit.catch(() => {});
   return {
     child,
     exit,
@@ -48,7 +48,7 @@ function harness(page: Page, home: string) {
   const run = (...args: string[]) => {
     const command = launch(home, args);
     commands.add(command);
-    void command.exit.then(
+    command.exit.then(
       () => commands.delete(command),
       () => commands.delete(command),
     );

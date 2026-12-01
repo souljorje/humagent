@@ -35,6 +35,7 @@ export function submissions() {
         } catch (cause) {
           failures.set(key, errorMessage(cause));
         } finally {
+          if (current()) latest.delete(key);
           pending.set(pending() - 1);
         }
       });

@@ -44,6 +44,14 @@ test('a running app keeps its previews, route, transports, and latest answers th
     );
     const documentResponse = page.waitForResponse(proxy + entry);
     const fragment = page.waitForResponse(proxy + '/fragment');
+    const transientRoute = '#/different';
+    await page.addInitScript((transientRoute) => {
+      Object.defineProperty(window, 'navigation', { value: undefined });
+      // A page listener can stop popstate after Humagent's capture listener.
+      window.addEventListener('popstate', (event) => {
+        if (location.hash === transientRoute) event.stopImmediatePropagation();
+      });
+    }, transientRoute);
     await page.goto(opened.url);
     await humagent.ready();
     expect(page.url()).toBe(proxy + entry);
@@ -70,16 +78,50 @@ test('a running app keeps its previews, route, transports, and latest answers th
     const form = page.getByRole('form', { name: 'Release notes' });
     const note = form.getByRole('textbox', { name: 'Release note' });
     const section = page.locator('main section');
-    await updates.click();
-    await expect(updates).toHaveText('Resume updates');
+    const commentTool = page.getByRole('button', {
+      name: 'Comment',
+      exact: true,
+    });
+    const select = page.getByRole('button', { name: 'Select', exact: true });
+    const browse = page.getByRole('button', { name: 'Browse', exact: true });
+    const boxes = page.locator('.selection-box:visible');
+    const saveAnswers = form.getByRole('button', { name: 'Save answers' });
 
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    const toolbar = page.getByRole('toolbar', { name: 'Humagent tools' });
+    const rows = await toolbar
+      .getByRole('button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => button.getBoundingClientRect().top),
+      );
+    expect(new Set(rows).size).toBe(1);
+    await expect(updates).toHaveText('Pause updates');
+    await select.click();
     await headline.click({ position: { x: 150, y: 12 } });
+    await saveAnswers.click({ modifiers: ['Shift'] });
+    await expect(boxes).toHaveCount(2);
+    const selectedAt = await section.getAttribute('data-tick');
+    await expect(section).not.toHaveAttribute('data-tick', selectedAt!);
+    await expect(boxes).toHaveCount(2);
+    await commentTool.click();
     const field = page
       .getByRole('dialog')
       .getByRole('textbox', { name: 'Comment' });
     await field.fill(comment);
+    const openedAt = await section.getAttribute('data-tick');
+    await expect(section).not.toHaveAttribute('data-tick', openedAt!);
+    await expect(boxes).toHaveCount(2);
     await field.press('Enter');
+    await expect(draft(comment)).toBeVisible();
+    const selectedDrafts = (await client.view({})).session.pending;
+    expect(selectedDrafts).toHaveLength(1);
+    expect(selectedDrafts[0].targets.map(({ text }) => text)).toEqual([
+      original,
+      'Save answers',
+    ]);
+
+    await browse.click();
+    await updates.click();
+    await expect(updates).toHaveText('Resume updates');
     await headline.dblclick({ position: { x: 20, y: 12 } });
     const inline = page.getByRole('textbox', { name: 'Edit text' });
     await inline.fill(preview);
@@ -194,20 +236,67 @@ test('a running app keeps its previews, route, transports, and latest answers th
     ]);
     const revision = previousDrafts[0].context.revision;
 
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    // Matching content on a new hash route cannot inherit the selection.
+    await select.click();
     await headline.click({ position: { x: 85, y: 12 } });
+    await expect(boxes).toHaveCount(1);
+    await page.evaluate(() => history.pushState(null, '', '#/selection'));
+    await expect(headline).toHaveText(original);
+    await expect(boxes).toHaveCount(0);
+    await commentTool.click();
+    await expect(commentTool).toHaveAttribute('aria-pressed', 'true');
+    await expect(field).toHaveCount(0);
+    await page.goBack();
+    await expect(markers).toHaveCount(2);
+    await expect(boxes).toHaveCount(0);
+    await browse.click();
+
+    // Both hashchange events arrive after the app returns to the original page.
+    const hashRoundTrip = (target?: string) =>
+      page.evaluate(
+        ({ transientRoute, target }) =>
+          new Promise<void>((resolve) => {
+            function returned(event: HashChangeEvent) {
+              if (new URL(event.oldURL).hash !== transientRoute) return;
+              window.removeEventListener('hashchange', returned);
+              resolve();
+            }
+            window.addEventListener('hashchange', returned);
+            location.hash = transientRoute;
+            location.hash = '';
+            if (target) document.querySelector<HTMLElement>(target)!.click();
+          }),
+        { transientRoute, target },
+      );
+
+    await commentTool.click();
+    await page.getByRole('heading', { name: 'Local app review' }).click();
     await field.fill('An editor opened on the earlier route.');
-    // A hash route is a different page.
-    await page.evaluate(() => history.pushState(null, '', '#/different'));
-    await expect(markers).toHaveCount(0);
-    await field.press('Enter');
+    await expect(boxes).toHaveCount(1);
+    await hashRoundTrip();
+    await expect(markers).toHaveCount(2);
+    await expect(field).toHaveValue('An editor opened on the earlier route.');
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Save' })
+      .click();
     await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
       'Target unavailable. Cancel this edit and inspect the page.',
     );
+    await expect(boxes).toHaveCount(0);
     expect((await client.view({})).session.pending).toHaveLength(2);
     await field.press('Escape');
-    await page.goBack();
-    await expect(markers).toHaveCount(2);
+
+    await select.click();
+    await hashRoundTrip('[data-headline]');
+    await expect(boxes).toHaveCount(1);
+    await commentTool.click();
+    await expect(field).toBeVisible();
+    await field.press('Escape');
+    await browse.click();
+    await page.evaluate(() =>
+      history.replaceState(null, '', location.pathname + location.search),
+    );
 
     const details = '/details?tab=live#review';
     // The fragment is not part of the page.
@@ -227,7 +316,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await page.getByRole('button', { name: 'Ping' }).click();
     await expect(page.locator('#socket')).toHaveText('Echo: ping');
 
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await commentTool.click();
     await page.locator('#details-heading').click();
     await field.fill('Note from the details route.');
     await field.press('Enter');
@@ -299,7 +388,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(note).toHaveValue('Latest answer');
     await expect(failure).toHaveCount(1);
     await expect(failure).toBeVisible();
-    await form.getByRole('button', { name: 'Save answers' }).click();
+    await saveAnswers.click();
     await expect(failure).toBeHidden();
     await expect(draft('Latest answer')).toBeVisible();
 

@@ -28,6 +28,8 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   const { client } = ownerClient(opened);
   const toolbar = page.getByRole('toolbar');
   await expect(toolbar.getByRole('button')).toHaveText([
+    'Browse',
+    'Select',
     'Comment',
     'Text edit',
     'Review brief',
@@ -226,7 +228,7 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   ).toBeVisible();
 });
 
-test('invalid and refused marked answers block Send until an explicit retry succeeds', async ({
+test('invalid and refused page form answers block Send until an explicit retry succeeds', async ({
   page,
   humagent,
 }) => {
@@ -419,6 +421,8 @@ test('a normal copy of the demo restores named answers across source revisions',
     await page.goto(opened.url);
     await humagent.ready();
     await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
+      'Browse',
+      'Select',
       'Comment',
       'Text edit',
     ]);
@@ -526,7 +530,9 @@ test('a normal copy of the demo restores named answers across source revisions',
     const reviewer = changedForm.getByRole('textbox', { name: 'Reviewer' });
     try {
       await page.reload();
-      await expect(page.getByText('Connecting…')).toBeVisible();
+      await expect(
+        page.getByText('Connecting…', { exact: true }),
+      ).toBeVisible();
       await expect(goal).toHaveValue('New HTML default');
       await reviewer.fill('Answer before connecting');
       await expect(changedForm.getByRole('status')).toHaveText(
@@ -650,7 +656,7 @@ test('a native reset before the first snapshot keeps the reset answers', async (
   });
   try {
     await page.reload();
-    await expect(page.getByText('Connecting…')).toBeVisible();
+    await expect(page.getByText('Connecting…', { exact: true })).toBeVisible();
     await form.evaluate((el: HTMLFormElement) => {
       el.querySelector<HTMLInputElement>('input[name=goal]')!.value =
         'Set by app';

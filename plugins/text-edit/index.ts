@@ -60,7 +60,7 @@ function editText(context: ViewContext) {
   };
   const submit = () => {
     const next = input();
-    if (next) void context.submit(next);
+    if (next) context.submit(next);
   };
   editor.addEventListener('input', (event) => {
     event.stopPropagation();

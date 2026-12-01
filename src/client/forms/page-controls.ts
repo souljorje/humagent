@@ -1,6 +1,5 @@
+import { clipText, SUMMARY_LIMITS } from '@/client/core/keyed';
 import type { Json, ObjectValue } from '@/shared/json';
-
-const FORM_LIMITS = { label: 500, labelFields: 100 };
 
 export interface Answers {
   readonly values: ObjectValue;
@@ -52,10 +51,6 @@ function controls(form: HTMLFormElement) {
   ) as HTMLFormControlsCollection;
   return Array.from(elements).filter(isAnswer);
 }
-const clip = (value: string) =>
-  value.length > FORM_LIMITS.label
-    ? `${value.slice(0, FORM_LIMITS.label - 1)}…`
-    : value;
 const text = (node: Node | null | undefined) =>
   (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
 /** Visible label text, without the text of controls inside the label. */
@@ -165,7 +160,7 @@ function readField(field: FieldGroup & { readonly name: string }) {
     name,
     value,
     partitions,
-    label: { label: clip(label), value: clip(shown) },
+    label: { label: clipText(label), value: clipText(shown) },
   };
 }
 
@@ -183,8 +178,8 @@ export function readForm(form: HTMLFormElement, key: string) {
     error:
       invalid &&
       `${ownLabel(invalid) || invalid.name}: ${invalid.validationMessage}`,
-    title: clip(accessibleName(form) || key),
-    items: fields.slice(0, FORM_LIMITS.labelFields).map(({ label }) => label),
+    title: clipText(accessibleName(form) || key),
+    items: fields.slice(0, SUMMARY_LIMITS.items).map(({ label }) => label),
   };
 }
 

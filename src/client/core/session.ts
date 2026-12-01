@@ -15,15 +15,20 @@ export type Connection =
 
 const RETRY_DELAYS = [1000, 2000, 5000, 10000];
 const WRITE_TIMEOUT_MS = 10000;
+const UPDATED = 'Humagent was updated. Reload the page.';
+const GONE = 'This session no longer exists.';
 
 interface Runtime {
   readonly client: Client;
   readonly url: URL;
   readonly protocols: string[];
+  /** The server version that served this page. */
+  readonly serverVersion: string;
   readonly connection: Signal<Connection>;
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
   readonly error: Signal<string>;
-  readonly writing: Signal<Promise<string | undefined> | undefined>;
+  readonly writing: Signal<Promise<OwnerSnapshot | string> | undefined>;
+  readonly finishOpening: () => void;
   readonly busy: () => boolean;
   readonly accept: (snapshot: OwnerSnapshot) => void;
   socket?: WebSocket;
@@ -57,7 +62,7 @@ function liveMessage(value: unknown): LiveMessage | undefined {
   }
 }
 
-function terminal(error: unknown) {
+function terminal(error: unknown): error is RpcError {
   return (
     error instanceof RpcError &&
     [401, 403, 404, 410].includes(error.status ?? 0)
@@ -79,6 +84,7 @@ function stop(runtime: Runtime, message: string) {
   clearTimeout(runtime.retry);
   retireSocket(runtime, runtime.socket);
   runtime.error.set(message);
+  runtime.finishOpening();
 }
 
 function receive(runtime: Runtime, next: OwnerSnapshot) {
@@ -101,18 +107,20 @@ async function checkAccess(runtime: Runtime) {
     );
     if (view.session.ended) receive(runtime, view);
   } catch (cause) {
-    if (terminal(cause)) stop(runtime, errorMessage(cause));
+    if (terminal(cause))
+      stop(runtime, cause.status === 404 ? GONE : errorMessage(cause));
   }
 }
 
 function reconnect(runtime: Runtime) {
   if (runtime.connection() === 'stopped') return;
   runtime.connection.set('reconnecting');
+  runtime.finishOpening();
   const delay =
     RETRY_DELAYS[runtime.attempt++] ??
     10000 + Math.floor(Math.random() * 20001);
   runtime.retry = setTimeout(() => open(runtime), delay);
-  void checkAccess(runtime);
+  checkAccess(runtime);
 }
 
 function expectLiveMessage(runtime: Runtime, socket: WebSocket) {
@@ -136,10 +144,13 @@ function onMessage(
       expectLiveMessage(runtime, socket);
     return;
   }
+  if (message.serverVersion !== runtime.serverVersion)
+    return stop(runtime, UPDATED);
   receive(runtime, { version: message.version, session: message.session });
   if (runtime.connection() === 'stopped') return;
   runtime.attempt = 0;
   runtime.connection.set('connected');
+  runtime.finishOpening();
   expectLiveMessage(runtime, socket);
 }
 
@@ -148,6 +159,15 @@ function onClose(runtime: Runtime, socket: WebSocket, { code }: CloseEvent) {
   if (code === 1008)
     stop(runtime, 'Session access refused. Open the private link again.');
   else reconnect(runtime);
+}
+
+/** Replace a pending retry with a connection attempt now. A failure continues the back-off. */
+function retryNow(runtime: Runtime) {
+  if (runtime.connection() !== 'reconnecting') return;
+  clearTimeout(runtime.retry);
+  runtime.retry = undefined;
+  retireSocket(runtime, runtime.socket);
+  open(runtime);
 }
 
 function open(runtime: Runtime) {
@@ -162,23 +182,30 @@ function open(runtime: Runtime) {
   }
 }
 
-/** Resolve to the failure message, or to nothing on success. */
-async function performWrite(
+/** Resolve to the reply or the failure message. */
+async function performWrite<T extends OwnerSnapshot>(
   runtime: Runtime,
-  request: (options: { signal: AbortSignal }) => Promise<OwnerSnapshot>,
+  request: (options: { signal: AbortSignal }) => Promise<T>,
 ) {
   runtime.error.set('');
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
   try {
-    receive(runtime, await request({ signal: controller.signal }));
+    const reply = await request({ signal: controller.signal });
+    receive(runtime, reply);
+    return reply;
   } catch (cause) {
+    const detail = errorMessage(cause);
     const message = controller.signal.aborted
       ? 'The request timed out.'
-      : errorMessage(cause) || 'The request failed.';
+      : cause instanceof RpcError &&
+          cause.status === 404 &&
+          detail === 'NOT_FOUND: Session not found'
+        ? GONE
+        : detail || 'The request failed.';
     if (cause instanceof RpcError && cause.code === 'ENDED') {
       runtime.error.set(message);
-      void checkAccess(runtime);
+      checkAccess(runtime);
     } else if (terminal(cause) && runtime.connection() !== 'stopped')
       stop(runtime, message);
     return message;
@@ -187,11 +214,11 @@ async function performWrite(
   }
 }
 
-/** Resolve to the failure message, or to nothing on success. */
-function write(
+/** Resolve to the reply or the failure message. */
+function write<T extends OwnerSnapshot>(
   runtime: Runtime,
-  request: Parameters<typeof performWrite>[1],
-): Promise<string | undefined> {
+  request: Parameters<typeof performWrite<T>>[1],
+): Promise<T | string> {
   const reason = writeBlock(runtime);
   if (reason) return Promise.resolve(reason);
   const writing = Promise.resolve()
@@ -206,29 +233,36 @@ async function writeOrReport(
   runtime: Runtime,
   request: Parameters<typeof performWrite>[1],
 ) {
-  const message = await write(runtime, request);
-  if (message) runtime.error.set(message);
-  return !message;
+  const result = await write(runtime, request);
+  if (typeof result !== 'string') return true;
+  if (runtime.connection() !== 'stopped') runtime.error.set(result);
+  return false;
 }
 
 export function ownerSession(
   origin: string,
   key: string | null,
+  serverVersion: string,
   accept: Runtime['accept'],
 ) {
   const client = createClient({
     origin,
     auth: { role: 'owner', key: key ?? '' },
   });
-  const writing = signal<Promise<string | undefined> | undefined>(undefined);
+  const writing = signal<Promise<OwnerSnapshot | string> | undefined>(
+    undefined,
+  );
+  const opening = Promise.withResolvers<void>();
   const runtime: Runtime = {
     client,
     url: socketUrl(origin),
     protocols: [LIVE_PROTOCOL, LIVE_KEY_PREFIX + key],
+    serverVersion,
     connection: signal('connecting'),
     snapshot: signal(undefined),
     error: signal(''),
     writing,
+    finishOpening: opening.resolve,
     busy: () => !!writing(),
     accept,
     attempt: 0,
@@ -238,13 +272,20 @@ export function ownerSession(
 
   return {
     connection: runtime.connection,
+    opened: opening.promise,
     snapshot: runtime.snapshot,
     busy: runtime.busy,
     writing: runtime.writing,
     error: runtime.error,
-    /** Resolve to the failure message, or to nothing on success. */
-    saveDraft: (input: Input<'saveDraft'>) =>
-      write(runtime, (options) => client.saveDraft(input, options)),
+    retry: () => retryNow(runtime),
+    /** Resolve to the ID of the new review, or reject with the failure message. */
+    async saveDraft(input: Input<'saveDraft'>) {
+      const reply = await write(runtime, (options) =>
+        client.saveDraft(input, options),
+      );
+      if (typeof reply === 'string') throw new Error(reply);
+      return reply.reviewId;
+    },
     editDraft: (input: Input<'editDraft'>) =>
       writeOrReport(runtime, (options) => client.editDraft(input, options)),
     removeDraft: (id: string) =>
@@ -255,6 +296,10 @@ export function ownerSession(
       ),
     send: (input: Input<'send'>) =>
       writeOrReport(runtime, (options) => client.send(input, options)),
+    endSession: () =>
+      writeOrReport(runtime, (options) =>
+        client.endSession({ discard: true }, options),
+      ),
   };
 }
 

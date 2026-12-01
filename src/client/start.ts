@@ -1,17 +1,22 @@
 import type { DraftInput, Plugin } from '@/plugin-api';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
-import type { Context, SavedReview } from '@/session';
+import type { SavedReview } from '@/session';
 import { signal } from '@/shared/signal';
 
 import { keyedSaves } from './core/keyed';
+import { definePageApi } from './core/page-api';
 import { type OwnerSession, ownerSession } from './core/session';
 import { type Submissions, submissions } from './core/submissions';
+import { bindPageForms } from './forms/page-form';
 import { changeInput } from './page/changes';
-import { bindMarkedForms } from './page/marked';
-import { createPage, mountOverlay, type Page } from './page/page';
+import {
+  createPage,
+  mountOverlay,
+  type Page,
+  type SelectionContext,
+} from './page/page';
 import { pluginStyles } from './page/plugin-styles';
-import { type PageRoute, pageRoute } from './page/route';
-import type { Selection } from './page/targets';
+import { pageRoute } from './page/route';
 import { pluginRegistry, type ReviewIngress, reviewIngress } from './reviews';
 import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
@@ -31,7 +36,6 @@ function ownerKey() {
 
 interface Client {
   readonly session: OwnerSession;
-  readonly route: PageRoute;
   readonly formKeys: () => ReadonlySet<string>;
   readonly page: Page;
   readonly ingress: ReviewIngress;
@@ -39,23 +43,22 @@ interface Client {
 }
 
 function saveDraft(
-  { session, route, page, ingress }: Client,
+  { session, page, ingress }: Client,
   plugin: Plugin,
   input: DraftInput,
-  selection: Selection,
-  context: Context,
+  selection: SelectionContext | undefined,
   draft?: SavedReview,
 ) {
-  if (
-    route.address() !== context.page ||
-    !page.resolveSelection(selection, context.revision)
-  )
+  if (!selection || !page.resolveSelections(selection))
     throw new Error(
       'Target unavailable. Cancel this edit and inspect the page.',
     );
+  const { context, selections } = selection;
   const changes = input.changes ?? draft?.changes.map(changeInput) ?? [];
   const data = input.data === undefined ? draft?.data : input.data;
-  const targets = selection.captured ? [selection.target] : [];
+  const targets = selections.flatMap((selection) =>
+    selection.captured ? [selection.target] : [],
+  );
   const summary = ingress.summarize(
     plugin,
     { ...input, changes, data },
@@ -71,7 +74,7 @@ function saveDraft(
         ...(input.changes ? { changes: input.changes } : {}),
       },
     });
-  if (!selection.captured) return Promise.resolve(false);
+  if (targets.length !== selections.length) return Promise.resolve(false);
   return session
     .saveDraft({
       review: {
@@ -82,10 +85,7 @@ function saveDraft(
         context,
       },
     })
-    .then((failure) => {
-      if (failure) throw new Error(failure);
-      return true;
-    });
+    .then(() => true);
 }
 
 function afterSaves<T>(
@@ -127,20 +127,27 @@ function sendSelected(
   return session.send({ revision: resolution.revision, resolution, checked });
 }
 
-export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
+/** Start the client. `connectPageApi` connects `window.humagent` to it. */
+export function start(
+  bootstrap: OwnerBootstrap,
+  tools: readonly Plugin[],
+  connectPageApi = definePageApi(),
+) {
   const plugins = pluginRegistry(tools);
   const ingress = reviewIngress(plugins);
   const queue = submissions();
   const session: OwnerSession = ownerSession(
     bootstrap.origin,
     ownerKey(),
+    bootstrap.serverVersion,
     (snapshot) => {
       ingress.accept(snapshot);
       forms.accept(snapshot.session.pending);
     },
   );
   const route = pageRoute(bootstrap);
-  const forms = bindMarkedForms(keyedSaves(session, queue), route);
+  const saves = keyedSaves(session, queue);
+  const forms = bindPageForms(saves, route);
   const styles = new CSSStyleSheet();
   styles.replaceSync(variables + css);
   const sheets = pluginStyles(plugins.values());
@@ -148,7 +155,6 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   const page = createPage(route, ingress, sheets, () => overlay.renderPage());
   const client: Client = {
     session,
-    route,
     formKeys: forms.keys,
     page,
     ingress,
@@ -163,9 +169,9 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     ingress,
     sheets,
     {
-      save: (plugin, selection, input, context, draft) =>
-        saveDraft(client, plugin, input, selection, context, draft),
-      setInstruction: (instruction) => void session.setInstruction(instruction),
+      save: (plugin, selection, input, draft) =>
+        saveDraft(client, plugin, input, selection, draft),
+      setInstruction: (instruction) => session.setInstruction(instruction),
       pending: () => client.submissions.pending() > 0,
       sending,
       async send(choiceFor, instruction) {
@@ -177,15 +183,19 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
           sending.set(false);
         }
       },
-      remove: (id) => void session.removeDraft(id),
+      remove: (id) => session.removeDraft(id),
+      end: () => session.endSession(),
+      retry: session.retry,
     },
   );
   page.listen(
-    overlay.pluginFor,
-    (plugin, selection) => {
+    overlay.clickFor,
+    (click, selection, context) => {
       if (session.error() === TEXT_UNAVAILABLE) session.error.set('');
-      overlay.open(plugin, selection, route.context());
+      overlay.pick(click, selection, context);
     },
     () => session.error.set(TEXT_UNAVAILABLE),
+    overlay.keyCommand,
   );
+  connectPageApi({ session, submissions: queue, context: route.context });
 }

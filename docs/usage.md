@@ -35,7 +35,7 @@ Select the bar button again, or press Escape, to close the bar and use the appli
 
 Collect comments, edits, or form decisions. Include an instruction when useful. Choose **Send** to deliver them as one feedback.
 
-A marked form keeps one pending review that follows its fields. The bar button counts it. Delete that review in the bar to reset the form.
+A page form keeps one pending review that follows its fields. The bar button counts it. Delete that review in the bar to reset the form.
 
 The open bar shows your pending reviews and the agent status. Errors appear above the bar, also while it is closed. Hover a review to highlight its target. Text changes appear as an inline diff. Decisions display their values.
 

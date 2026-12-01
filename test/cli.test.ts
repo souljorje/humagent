@@ -98,7 +98,7 @@ test('the built CLI keeps feedback, drafts, and receipts through restart', async
     const first = await owner.saveDraft({ review: sampleReview(source) });
 
     const pending = run('wait', source, '--no-open');
-    void pending.catch(() => {});
+    pending.catch(() => {});
     await until(async () => {
       const status = await agent.status({ session: opened.session });
       return 'agent' in status && status.agent === 'connected';
@@ -300,7 +300,7 @@ test('the demo uses its editable files and waits can be interrupted by stop', as
       review: sampleReview(opened.source.value),
     });
     const pending = run('wait', opened.source.value, '--no-open');
-    void pending.catch(() => {});
+    pending.catch(() => {});
     const agent = agentClient(record());
     await until(async () => {
       const status = await agent.status({ session: opened.session });
@@ -323,7 +323,7 @@ test('the demo uses its editable files and waits can be interrupted by stop', as
 
     // The owner ends the session. Drafts need the discard confirmation.
     const waiting = run('wait', opened.source.value, '--no-open');
-    void waiting.catch(() => {});
+    waiting.catch(() => {});
     const restartedAgent = agentClient(record());
     await until(async () => {
       const status = await restartedAgent.status({ session: opened.session });

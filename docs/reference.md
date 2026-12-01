@@ -102,11 +102,11 @@ Humagent injects its SDK into supported local HTML and HTTP localhost apps. Gene
 
 Each plugin owns the attribute `data-humagent-<kind>`. Attributes that start with that name belong to the plugin.
 
-A marked form owns one pending review. Each change saves it. Choices save at once. Typed text saves 300 milliseconds after typing stops. The submit button adds the form unchanged. Marked forms do not send feedback.
+A page form owns one pending review. Each change saves it. Choices save at once. Typed text saves 300 milliseconds after typing stops. The submit button adds the form unchanged. Page forms do not send feedback.
 
 Send delivers the values that the form shows. A reload refills the form from its pending review. Deleting that review in the bar resets the form to its HTML defaults. After a source revision change, the next form change replaces the stale review.
 
-The `data-humagent-form` value is the review key. Give each marked form a stable and unique value. The form review has no target and no marker.
+The `data-humagent-form` value is the review key. Give each page form a stable and unique value. The form review has no target and no marker.
 
 The bar shows readable text. The title comes from `aria-label` or `aria-labelledby`, otherwise from `data-humagent-form`. Each field shows its label or fieldset legend and the visible text of its answer. The agent receives only field names and values.
 
@@ -125,11 +125,10 @@ The SDK excludes disabled controls and file, password, hidden, submit, reset, an
 The only public method is `window.humagent.submit()`:
 
 ```js
-const result = await window.humagent.submit({
+const reviewId = await window.humagent.submit({
   data: { strategy: 'pilot-first' },
   comment: 'Revise the plan. Do not execute it.',
 });
-// { reviewId: '...', status: 'pending' }
 ```
 
 `data` must be a JSON object. `comment` is optional. Each call adds a new pending `form` review.

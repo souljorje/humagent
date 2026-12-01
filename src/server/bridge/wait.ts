@@ -190,7 +190,9 @@ export async function waitResponse(
     AbortSignal.any([request.signal, control.signal]),
   );
   const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    start: (controller) => void stream(wait, control.signal, controller),
+    start: (controller) => {
+      stream(wait, control.signal, controller);
+    },
     cancel: () => control.abort(),
   });
   return new Response(body, { headers: noStore(WAIT_CONTENT_TYPE) });

@@ -52,7 +52,7 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
   },
   stop(_, runtime) {
     // Let the stop reply leave before closing the listener.
-    setTimeout(() => void closeRuntime(runtime), 25);
+    setTimeout(() => closeRuntime(runtime), 25);
     return { stopped: true };
   },
   saveDraft(input, runtime, access) {

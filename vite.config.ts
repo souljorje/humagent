@@ -14,7 +14,13 @@ export default defineConfig({
       build: {
         outDir: '../dist/client',
         manifest: true,
-        rolldownOptions: { input: ['/client/main.ts', '/client/join.ts'] },
+        rolldownOptions: {
+          input: [
+            '/client/main.ts',
+            '/client/join.ts',
+            '/client/page/capture.ts',
+          ],
+        },
       },
     },
     ssr: {

@@ -159,7 +159,7 @@ function publish(runtime: Runtime, session: Session, removed: boolean) {
   if (!page) return;
   const view = ownerSnapshot(session);
   if (!removed) {
-    void page.then((server) => server.publish(view)).catch(() => {});
+    page.then((server) => server.publish(view)).catch(() => {});
     return;
   }
   runtime.pages.delete(session.id);
@@ -168,7 +168,7 @@ function publish(runtime: Runtime, session: Session, removed: boolean) {
     return server.close();
   });
   runtime.retired.add(retired);
-  void retired.finally(() => runtime.retired.delete(retired)).catch(() => {});
+  retired.finally(() => runtime.retired.delete(retired)).catch(() => {});
 }
 
 function endedSnapshot(session: Session): Session {

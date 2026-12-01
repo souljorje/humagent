@@ -77,6 +77,7 @@ export interface FormContext {
 }
 
 export interface ViewContext extends ApiContext {
+  /** Return the resolved elements in selection order. Return an empty list if a target is missing. */
   readonly elements: () => readonly Element[];
   readonly draft: Draft | undefined;
   readonly textNode?: Text;
@@ -120,17 +121,13 @@ export interface PreparedChange {
 }
 
 export interface ChangeType<Value extends Json = Json> {
-  /** Return a message to refuse a value. */
-  validate(value: Json, context: ApiContext): string | void;
+  /**
+   * Return a message to refuse a value.
+   * Humagent passes the context. A ready-made change type does not need it.
+   */
+  validate(value: Json, context?: ApiContext): string | void;
   describe(change: ChangeValues<Value>): Summary['items'][number];
   prepare(change: ChangeContext<Value>): PreparedChange | undefined;
-}
-
-/** A ready-made change type needs no context to validate a value. */
-export interface ReadyChangeType<
-  Value extends Json = Json,
-> extends ChangeType<Value> {
-  validate(value: Json): string | void;
 }
 
 export interface Plugin {
@@ -139,7 +136,13 @@ export interface Plugin {
   /** SVG markup supplied by the plugin for its toolbar button. */
   readonly icon?: string;
   readonly trigger?: 'dblclick';
-  readonly target?: 'element' | 'text';
+  /**
+   * What the tool works on.
+   * - `element` (the default): one element. Available with zero or one selected element.
+   * - `elements`: one or more elements. Available with any selection.
+   * - `text`: one text position. Available with no selected elements.
+   */
+  readonly target?: 'element' | 'elements' | 'text';
   readonly guidance?: string;
   readonly styles?: string;
   fields?(context: ApiContext): FormSpec;
@@ -170,14 +173,14 @@ export interface PluginApi {
     }): FieldType<string | null, HTMLSelectElement>;
   };
   readonly changes: {
-    readonly text: ReadyChangeType<string>;
-    readonly style: ReadyChangeType<{ readonly [property: string]: string }>;
-    readonly attribute: ReadyChangeType<{
+    readonly text: ChangeType<string>;
+    readonly style: ChangeType<{ readonly [property: string]: string }>;
+    readonly attribute: ChangeType<{
       readonly name: string;
       readonly value: string | null;
     }>;
-    readonly html: ReadyChangeType<string>;
-    readonly remove: ReadyChangeType<boolean>;
+    readonly html: ChangeType<string>;
+    readonly remove: ChangeType<boolean>;
   };
   readonly keys: {
     readonly children: 'children';

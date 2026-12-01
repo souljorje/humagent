@@ -16,14 +16,18 @@ Change the glossary first when a name changes.
 | session | One source with its saved reviews, instruction, and feedback. |
 | feedback | The instruction and reviews that one Send delivers to the agent. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |
+| page form | A form in the app's page that the app author marks with `data-humagent-form`. The owner's answers become one draft for each form key, with the tool ID `form`. |
 | summary | The title and optional details a plugin shows for a draft. |
 | comment | The human's text on one review. A review from the Comment tool has only this text. |
 | tool | A control the owner activates to make a review. A plugin supplies the tool. |
 | target | The page element that a review refers to. |
+| general comment | A comment on the whole page. It has no target. |
 | draft | A saved review that the owner can send. |
 | instruction | The human's text for the whole feedback. |
 | receipt | The agent's hold on delivered feedback. The agent completes the receipt after it applies the feedback. |
-| annotating | The mode in which the owner selects a target for a review. An active tool enables this mode. |
+| Browse mode | The default mode. Page links, buttons, and other controls act normally. An armed tool takes the next click. |
+| Select mode | The mode in which a click on the page selects an element. Page clicks, presses, and releases do not reach the page. |
+| selection | The ordered list of targets the owner selected. Each target can resolve to an element after the page changes. |
 | marker | The numbered pin of a saved review on the page. |
 | preview | A text edit that the page shows in place before the agent applies it. |
 | revision | The version of the page's HTML. A review belongs to one revision. A stale review belongs to an older one. |

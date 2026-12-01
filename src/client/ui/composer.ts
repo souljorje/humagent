@@ -33,6 +33,10 @@ export interface ComposerActions {
   readonly pending: () => boolean;
   readonly sending: () => boolean;
   readonly remove: (id: string) => void;
+  /** End the session and discard its drafts. */
+  readonly end: () => void;
+  /** Open a new live connection now. */
+  readonly retry: () => void;
 }
 
 export interface DraftAvailability {
@@ -46,7 +50,14 @@ interface Composer {
   readonly session: OwnerState;
   readonly element: HTMLElement;
   readonly connection: HTMLElement;
+  readonly banner: HTMLElement;
   readonly list: HTMLOListElement;
+  readonly tools: HTMLElement;
+  readonly general: HTMLButtonElement;
+  readonly end: HTMLButtonElement;
+  readonly confirm: HTMLElement;
+  readonly question: HTMLParagraphElement;
+  readonly cancelEnd: HTMLButtonElement;
   readonly empty: HTMLParagraphElement;
   readonly instruction: HTMLTextAreaElement;
   readonly error: HTMLParagraphElement;
@@ -59,6 +70,8 @@ interface Composer {
   readonly sending: () => boolean;
   sessionId?: string;
   dirty: boolean;
+  /** The composer asks before End. */
+  confirming: boolean;
   writable?: boolean;
 }
 
@@ -186,6 +199,35 @@ function showDrafts(
   if (pruneChoices) saveChoices(view);
 }
 
+export function endQuestion(drafts: number) {
+  if (!drafts) return 'End the session?';
+  return `End the session and discard ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}?`;
+}
+
+function updateEnd(view: Composer) {
+  const { session, end, tools, confirm, question } = view;
+  const snapshot = session.snapshot()?.session;
+  const closed = session.connection() === 'stopped' || !!snapshot?.ended;
+  if (closed) view.confirming = false;
+  end.disabled = closed;
+  tools.hidden = view.confirming;
+  confirm.hidden = !view.confirming;
+  setText(question, endQuestion(snapshot?.pending.length ?? 0));
+}
+
+function askEnd(view: Composer, confirming: boolean) {
+  view.confirming = confirming;
+  updateEnd(view);
+  if (confirming) view.cancelEnd.focus({ preventScroll: true });
+  else view.end.focus({ preventScroll: true });
+}
+
+function confirmEnd(view: Composer, end: ComposerActions['end']) {
+  view.confirming = false;
+  updateEnd(view);
+  end();
+}
+
 function syncActions(view: Composer) {
   const { session, save, send, instruction, dirty, rows } = view;
   const writable = !writeBlock(session);
@@ -247,10 +289,12 @@ function instructionKey(
   sendFeedback(view, send);
 }
 
+/** `comment` opens a general comment. Without it, the composer has no button for one. */
 export function createComposer(
   session: OwnerState,
   on: ControlEvents,
   actions: ComposerActions,
+  comment?: () => void,
 ): Composer {
   const element = createElement('section', {
     className: 'composer glass-surface',
@@ -263,6 +307,12 @@ export function createComposer(
   });
   const heading = createElement('div', { className: 'composer-heading' });
   heading.append(title, connection);
+  const banner = createElement('div', { className: 'banner', hidden: true });
+  const retry = button('Retry');
+  banner.append(
+    createElement('span', { textContent: 'Connection lost. Reconnecting…' }),
+    tooltipAnchor(retry),
+  );
   const list = createElement('ol', { className: 'drafts' });
   const empty = createElement('p', {
     className: 'empty',
@@ -271,6 +321,23 @@ export function createComposer(
   const label = createElement('label', { textContent: 'Instruction' });
   const instruction = feedbackInput(LIMITS.instruction);
   label.append(instruction);
+  const general = button('Comment on page');
+  general.hidden = !comment;
+  const end = button('End session');
+  const tools = createElement('div', { className: 'actions' });
+  tools.append(tooltipAnchor(general), tooltipAnchor(end));
+  const question = createElement('p');
+  const cancelEnd = button('Cancel');
+  const confirmed = button('End session', undefined, 'primary');
+  const confirmActions = createElement('div', { className: 'actions' });
+  confirmActions.append(tooltipAnchor(cancelEnd), tooltipAnchor(confirmed));
+  const confirm = createElement('div', {
+    className: 'confirm',
+    role: 'group',
+    ariaLabel: 'End session',
+    hidden: true,
+  });
+  confirm.append(question, confirmActions);
   const error = createElement('p', {
     role: 'alert',
     className: 'error',
@@ -280,14 +347,31 @@ export function createComposer(
   const send = button('Send', 'send', 'primary');
   const buttons = createElement('div', { className: 'actions' });
   buttons.append(tooltipAnchor(save), tooltipAnchor(send));
-  element.append(heading, list, empty, label, error, buttons);
+  element.append(
+    heading,
+    banner,
+    list,
+    empty,
+    tools,
+    confirm,
+    label,
+    error,
+    buttons,
+  );
 
   const view: Composer = {
     session,
     on,
     element,
     connection,
+    banner,
     list,
+    tools,
+    general,
+    end,
+    confirm,
+    question,
+    cancelEnd,
     empty,
     instruction,
     error,
@@ -298,7 +382,13 @@ export function createComposer(
     pending: actions.pending,
     sending: actions.sending,
     dirty: false,
+    confirming: false,
   };
+  if (comment) on('click', general, comment);
+  on('click', retry, () => actions.retry());
+  on('click', end, () => askEnd(view, true));
+  on('click', cancelEnd, () => askEnd(view, false));
+  on('click', confirmed, () => confirmEnd(view, actions.end));
   on('click', save, () => actions.setInstruction(instruction.value));
   on('click', send, () => sendFeedback(view, actions.send));
   on('input', instruction, () => instructionInput(view));
@@ -321,10 +411,14 @@ export function updateComposer(
     {
       connecting: 'Connecting…',
       connected: 'Connected',
-      reconnecting: 'Reconnecting…',
+      // The banner names the lost connection.
+      reconnecting: 'Connecting…',
       stopped: 'Disconnected',
     }[state],
   );
+  view.banner.hidden = state !== 'reconnecting';
+  view.general.disabled = !!writeBlock(session) || panelOpen;
+  updateEnd(view);
   const snapshot = session.snapshot()?.session;
   const drafts = snapshot?.pending ?? [];
   showDrafts(view, drafts, availability, snapshot?.id);

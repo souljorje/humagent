@@ -33,7 +33,7 @@ export function inject(
     .map((href) => `<link rel="stylesheet" href="${href}">`)
     .join('');
   const owner: OwnerBootstrap = { ...bootstrap, serverVersion: version };
-  return `${prefix}${bootstrapScript(owner)}${links}<script type="module" src="${assets.script}"></script>${html.slice(prefix.length)}`;
+  return `${prefix}<script src="${assets.capture}"></script>${bootstrapScript(owner)}${links}<script type="module" src="${assets.script}"></script>${html.slice(prefix.length)}`;
 }
 
 export function sourcePolicy(origin: string, network: boolean) {
