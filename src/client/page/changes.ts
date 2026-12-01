@@ -1,5 +1,6 @@
-import type { ChangeInput, ChangeValues, Json, PluginApi } from '@/plugin-api';
 import { isText } from '@/client/text';
+import type { ChangeInput, ChangeValues, Json, PluginApi } from '@/plugin-api';
+
 import { fields } from '../forms/fields';
 
 const noop = () => {};

@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { writeJson } from '@/server/storage';
 import {
   apply,
   createSession,
@@ -9,7 +11,7 @@ import {
   type Write,
 } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
-import { writeJson } from '@/server/storage';
+
 import { FORMAT, readSession } from './record';
 
 type Source = Session['source'];

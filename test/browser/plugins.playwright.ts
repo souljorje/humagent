@@ -1,9 +1,11 @@
-import { expect, test } from './fixtures';
-import { build } from 'vite';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+
+import { build } from 'vite';
+
 import type { ChangeContext, ChangeType } from '../../src/plugin-api';
 import type { OpenOnlyResult } from '../../src/protocol';
+import { expect, test } from './fixtures';
 
 const clientPattern = '**/__humagent/assets/main-*.js';
 const fixtureUrl = 'http://humagent.test/fixture.js';

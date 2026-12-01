@@ -4,6 +4,7 @@ import type { Target, TargetInput } from '@/session';
 import { clickPoint } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
+
 import {
   anchorFromRange,
   captureAnchor,

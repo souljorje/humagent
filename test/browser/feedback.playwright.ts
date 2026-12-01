@@ -1,11 +1,13 @@
-import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import type { Page } from '@playwright/test';
+
 import {
+  type Input,
   OPEN_PATH,
   RPC_PATH,
-  type Input,
   type WaitResult,
 } from '../../src/protocol';
 import type { Session } from '../../src/session';

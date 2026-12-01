@@ -1,7 +1,7 @@
 /** Bind all RPC operations to a server address and credential. */
 import { OWNER_KEY_HEADER, RPC_PATH, type WaitEvent } from './contracts';
 import { readWait, replyError, WAIT_CONTENT_TYPE } from './http';
-import { operations, type Input, type Name, type Output } from './operations';
+import { type Input, type Name, operations, type Output } from './operations';
 
 interface CallOptions {
   readonly signal?: AbortSignal;

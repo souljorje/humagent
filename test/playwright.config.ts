@@ -1,6 +1,7 @@
-import { defineConfig } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+
+import { defineConfig } from '@playwright/test';
 
 // Concurrent runs must not clean up each other's traces. Workers inherit the run ID.
 const run = (process.env.HUMAGENT_PLAYWRIGHT_RUN ??= randomUUID());

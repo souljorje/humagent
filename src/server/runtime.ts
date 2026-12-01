@@ -1,23 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
+
 import {
-  OPEN_PATH,
   type AgentView,
-  type OpenOnlyResult,
+  OPEN_PATH,
   type OpenedSession,
+  type OpenOnlyResult,
   type OwnerSnapshot,
   type WaitResult,
 } from '@/protocol';
 import { agentView, ownerView, type Session, type Write } from '@/session';
 import { ensure } from '@/shared/validate';
+
 import type { Assets } from './assets';
 import { registerRpc } from './bridge/rpc';
 import { closeListener } from './listener';
 import { bindFileSource } from './pages/files';
-import { startPageServer, type PageServer } from './pages/page-server';
+import { type PageServer, startPageServer } from './pages/page-server';
 import type { PageSource } from './pages/sources';
 import type { Claim } from './record';
-import { getSession, write, type Store } from './sessions/store';
+import { getSession, type Store, write } from './sessions/store';
 
 export type Waiter = PromiseWithResolvers<WaitResult> & {
   readonly signal: AbortSignal;

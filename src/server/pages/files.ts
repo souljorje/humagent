@@ -1,16 +1,18 @@
 /** Read-only serving of an HTML source and the assets beside it. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+import { demoSource, type DocumentAssets, noStore } from '@/server/assets';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
-import { demoSource, noStore, type DocumentAssets } from '@/server/assets';
+
 import { digest, DOCUMENT_LIMIT, inject, sourcePolicy } from './documents';
 import {
   isHtml,
+  type PageSource,
   sourceFileError,
   sourceRoot,
   within,
-  type PageSource,
 } from './sources';
 
 const MIME: Record<string, string> = {

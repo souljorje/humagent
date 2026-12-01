@@ -1,10 +1,10 @@
 import brief from '../../examples/plugins/brief';
 import copyNotes from '../../examples/plugins/copy-notes';
 import title from '../../examples/plugins/title';
-import type { Plugin } from '../../src/plugin-api';
-import type { OwnerBootstrap } from '../../src/protocol';
 import { readBootstrap } from '../../src/client/page/bootstrap';
 import { start } from '../../src/client/start';
+import type { Plugin } from '../../src/plugin-api';
+import type { OwnerBootstrap } from '../../src/protocol';
 
 export {
   anchorFromRange,

@@ -1,4 +1,5 @@
 import { version } from '@/server/version';
+
 import { commands } from './commands';
 
 export function help() {

@@ -6,15 +6,16 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
 import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
+  type LiveMessage,
   OPEN_PATH,
   OWNER_KEY_HEADER,
   RPC_PATH,
   RpcError,
-  type LiveMessage,
 } from '../dist/node/protocol.js';
 import {
   agentClient,

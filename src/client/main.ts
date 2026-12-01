@@ -1,6 +1,7 @@
+import type { OwnerBootstrap } from '@/protocol/contracts';
+
 import comment from '../../plugins/comment';
 import textEdit from '../../plugins/text-edit';
-import type { OwnerBootstrap } from '@/protocol/contracts';
 import { readBootstrap } from './page/bootstrap';
 import { start } from './start';
 

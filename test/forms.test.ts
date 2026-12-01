@@ -1,8 +1,6 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import type { FieldType, FormSpec, Plugin } from '@/plugin-api';
-import type { SavedReview } from '@/session';
-import { LIMITS } from '@/shared/limits';
+
 import { fields } from '@/client/forms/fields';
 import {
   describeFields,
@@ -11,6 +9,9 @@ import {
 } from '@/client/forms/model';
 import { pluginApi } from '@/client/page/changes';
 import { pluginRegistry, reviewIngress } from '@/client/reviews';
+import type { FieldType, FormSpec, Plugin } from '@/plugin-api';
+import type { SavedReview } from '@/session';
+import { LIMITS } from '@/shared/limits';
 
 test('field validation checks required answers and bound options', () => {
   const label = { label: 'Name' };

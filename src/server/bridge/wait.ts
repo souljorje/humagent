@@ -1,12 +1,14 @@
 import path from 'node:path';
+
 import {
   encodeWaitFrame,
-  WAIT_CONTENT_TYPE,
   type Input,
+  WAIT_CONTENT_TYPE,
   type WaitEvent,
   type WaitResult,
 } from '@/protocol';
-import { ensure, Failure } from '@/shared/validate';
+import { noStore } from '@/server/assets';
+import { isUrl, sourceOf } from '@/server/pages/sources';
 import {
   agentStatus,
   change,
@@ -16,9 +18,9 @@ import {
   reserve,
   type Runtime,
 } from '@/server/runtime';
-import { isUrl, sourceOf } from '@/server/pages/sources';
 import { openSession } from '@/server/sessions/store';
-import { noStore } from '@/server/assets';
+import { ensure, Failure } from '@/shared/validate';
+
 import { failure } from './http';
 
 interface Wait {

@@ -1,6 +1,7 @@
 /** Discover the control origin and bind its typed agent client. */
 import { createClient } from '@/protocol';
 import { object } from '@/shared/validate';
+
 import { readRecord } from './record';
 
 export async function connect(directory: string) {

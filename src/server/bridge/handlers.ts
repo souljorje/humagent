@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
+
 import type { Input, Name, Output } from '@/protocol';
-import { ensure } from '@/shared/validate';
 import {
   agentStatus,
   change,
@@ -11,6 +11,8 @@ import {
   type Runtime,
 } from '@/server/runtime';
 import { getSession } from '@/server/sessions/store';
+import { ensure } from '@/shared/validate';
+
 import type { Access } from './access';
 
 type UnaryName = Exclude<Name, 'wait'>;

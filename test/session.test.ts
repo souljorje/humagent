@@ -1,14 +1,15 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
+
 import {
   agentView,
   apply,
   createSession,
   deliveryView,
   expireIdle,
+  type Feedback,
   migrateSession,
   ownerView,
-  type Feedback,
   type PageResolution,
   type ReviewInput,
   type Role,
@@ -16,6 +17,7 @@ import {
   type Write,
 } from '@/session/index';
 import { LIMITS } from '@/shared/limits';
+
 import { legacyFile } from './fixtures.ts';
 
 const source = {

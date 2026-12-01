@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+import type { RequestPath } from '@/server/bridge/access';
 import type { Session } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
-import type { RequestPath } from '@/server/bridge/access';
 
 export interface PageSource {
   readonly entryPath: string;

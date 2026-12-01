@@ -1,8 +1,9 @@
 import type { SavedReview } from '@/session';
 import { autosize, createElement, setText } from '@/shared/dom';
 import { LIMITS } from '@/shared/limits';
-import { writeBlock, type OwnerState } from '../core/session';
-import { button, tooltipAnchor, type ControlEvents } from './controls';
+
+import { type OwnerState, writeBlock } from '../core/session';
+import { button, type ControlEvents, tooltipAnchor } from './controls';
 import { summaryText } from './summary';
 
 interface DraftRow {

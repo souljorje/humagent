@@ -1,7 +1,9 @@
-import { test as base, expect, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+
+import { expect, type Page, test as base } from '@playwright/test';
+
 import type { OpenOnlyResult, WaitResult } from '../../src/protocol';
 import { fixture } from '../fixtures';
 

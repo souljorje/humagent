@@ -1,8 +1,9 @@
 import {
+  type JoinBootstrap,
   OPEN_PATH,
   OWNER_KEY_STORAGE,
-  type JoinBootstrap,
 } from '@/protocol/contracts';
+
 import { readBootstrap } from './page/bootstrap';
 
 function join() {

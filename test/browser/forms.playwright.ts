@@ -1,11 +1,13 @@
-import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import type { Page } from '@playwright/test';
+
 import {
-  LIVE_PATH,
-  RPC_PATH,
   type Input,
+  LIVE_PATH,
   type OpenOnlyResult,
+  RPC_PATH,
 } from '../../src/protocol';
 import { fixture, ownerClient } from '../fixtures';
 import { expect, test } from './fixtures';

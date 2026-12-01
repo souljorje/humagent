@@ -1,10 +1,11 @@
 import type { WebSocketRoute } from '@playwright/test';
+
 import {
   LIVE_HEARTBEAT_MS,
   LIVE_PATH,
-  RPC_PATH,
   type LiveMessage,
   type OpenOnlyResult,
+  RPC_PATH,
 } from '../../src/protocol';
 import { expect, test } from './fixtures';
 

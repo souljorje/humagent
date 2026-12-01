@@ -1,13 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+
 import { toJSONSchema } from 'zod/mini';
+
 import {
-  operations,
   type Client,
   type Input,
   type Name,
   type OpenedSession,
   type Operation,
+  operations,
   type WaitResult,
 } from '@/protocol';
 import { demoSource, EXAMPLES, MANIFEST } from '@/server/assets';

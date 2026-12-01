@@ -1,6 +1,8 @@
 /** Addresses and messages shared by the server, CLI, and in-page client. */
 import type * as z from 'zod/mini';
+
 import type { agentView, ownerView } from '@/session';
+
 import type {
   errorBody,
   opened,

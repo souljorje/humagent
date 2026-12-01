@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+
 import {
   createClient,
-  type OpenOnlyResult,
   type OpenedSession,
+  type OpenOnlyResult,
   type WaitEvent,
 } from '../dist/node/protocol.js';
 

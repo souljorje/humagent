@@ -1,6 +1,6 @@
+import { isText } from '@/client/text';
 import type { PluginApi } from '@/plugin-api';
 import { LIMITS } from '@/shared/limits';
-import { isText } from '@/client/text';
 
 export const fields: PluginApi['fields'] = {
   text: {

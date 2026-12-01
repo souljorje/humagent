@@ -1,9 +1,12 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+
 import { getRequestListener, RequestError } from '@hono/node-server';
 import type { Hono } from 'hono';
+
 import { Failure } from '@/shared/validate';
-import { requestPath, type RequestPath } from './bridge/access';
+
+import { type RequestPath, requestPath } from './bridge/access';
 import { fail } from './bridge/http';
 
 export interface Env {

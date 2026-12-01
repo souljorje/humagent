@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+
 import { toJSONSchema } from 'zod/mini';
+
 import type { TargetInput } from '@/session';
+
 import {
   createClient,
   encodeWaitFrame,
+  type Input,
   isOperation,
-  operations,
   OPEN_PATH,
+  type OpenedSession,
+  operations,
+  type Output,
   OWNER_KEY_HEADER,
   RPC_PATH,
   RPC_ROUTE,
   RpcError,
   WAIT_CONTENT_TYPE,
-  type Input,
-  type OpenedSession,
-  type Output,
   type WaitFrame,
 } from '../dist/node/protocol.js';
 
