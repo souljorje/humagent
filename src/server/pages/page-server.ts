@@ -1,4 +1,9 @@
-import { type IncomingMessage, STATUS_CODES } from 'node:http';
+import {
+  type IncomingMessage,
+  type Server,
+  type ServerEventMap,
+  STATUS_CODES,
+} from 'node:http';
 import type { Duplex } from 'node:stream';
 
 import { createNodeWebSocket } from '@hono/node-ws';
@@ -72,12 +77,29 @@ function unwatch(watches: Map<WSContext, Watch>, socket: WSContext) {
   watches.delete(socket);
 }
 
-type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+type Upgrade = (...args: ServerEventMap['upgrade']) => void;
+
+/** Detach the adapter's listener so only owner upgrades reach it. */
+function takeOwnerUpgrade(
+  server: Server,
+  inject: (server: Server) => void,
+): Upgrade {
+  const existing = new Set(server.listeners('upgrade'));
+  inject(server);
+  const added = server
+    .listeners('upgrade')
+    .filter((listener) => !existing.has(listener));
+  const [owner] = added;
+  if (!owner || added.length !== 1)
+    throw new Error('Expected one new owner WebSocket upgrade listener');
+  server.off('upgrade', owner);
+  return owner;
+}
 
 function routeUpgrade(
   req: IncomingMessage,
   socket: Duplex,
-  head: Buffer,
+  head: Buffer<ArrayBuffer>,
   origin: string,
   owner: Upgrade,
   upgrade: PageSource['upgrade'],
@@ -200,10 +222,13 @@ export async function startPageServer(
   origin = listener.origin;
   const { server } = listener;
   const appSockets = new Set<Duplex>();
-  // The adapter would reject app upgrades if both handlers received them.
-  injectWebSocket(server);
-  const owner = server.listeners('upgrade')[0] as Upgrade;
-  server.off('upgrade', owner);
+  let owner: Upgrade;
+  try {
+    owner = takeOwnerUpgrade(server, injectWebSocket);
+  } catch (error) {
+    await closeListener(server);
+    throw error;
+  }
   server.on('upgrade', (req, socket, head) => {
     if (closing) socket.destroy();
     else routeUpgrade(req, socket, head, origin, owner, upgrade, appSockets);
