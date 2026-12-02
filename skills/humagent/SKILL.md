@@ -6,7 +6,7 @@ argument-hint: '[file or localhost URL]'
 
 # Humagent
 
-Use the installed `humagent` command with Node.js 24+ or Bun 1.4.4+.
+Use the installed `humagent` command with Node.js 26+ or Bun 1.4.4+.
 Use `npx humagent@latest` when no global command exists. Apply this prefix to each command below.
 Use `--json` for command results.
 

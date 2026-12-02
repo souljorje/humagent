@@ -81,14 +81,14 @@ test('demo opens an editable copy, and help, version, bad input, and old Node st
       [
         '--input-type=module',
         '--eval',
-        `Object.defineProperty(process.versions, 'node', { value: '23.0.0' });
+        `Object.defineProperty(process.versions, 'node', { value: '25.0.0' });
          process.argv = [process.execPath, ${JSON.stringify(cli)}, 'status', '--home', ${JSON.stringify(home)}, '--json'];
          await import(${JSON.stringify(pathToFileURL(cli).href)});`,
       ],
       { encoding: 'utf8', timeout: 10000 },
     );
     assert.equal(old.status, 1);
-    assert.match(JSON.parse(old.stdout).error, /Use Node\.js 24 or later/);
+    assert.match(JSON.parse(old.stdout).error, /Use Node\.js 26 or later/);
     assert.equal(fs.existsSync(path.join(home, 'server.json')), false);
 
     const opened = (await run('demo', '--no-open')).value;

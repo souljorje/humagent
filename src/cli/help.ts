@@ -39,5 +39,5 @@ ${entries.join('\n\n')}
 Options
 ${globals.map(({ label, description }) => '  ' + label.padEnd(width) + description).join('\n')}
 
-Run with Node.js 24+ or Bun 1.4.4+.`;
+Run with Node.js 26+ or Bun 1.4.4+.`;
 }

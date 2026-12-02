@@ -57,8 +57,8 @@ async function run(options: Options) {
   }
   if (runtimeName === 'node')
     ensure(
-      Number(process.versions.node.split('.')[0]) >= 24,
-      'Use Node.js 24 or later, or run this command with Bun 1.4.4 or later.',
+      Number(process.versions.node.split('.')[0]) >= 26,
+      'Use Node.js 26 or later, or run this command with Bun 1.4.4 or later.',
     );
 
   const { command, argument } = resolveCommand(first, options);

@@ -29,7 +29,7 @@ See the [source map](docs/architecture.md#source-map).
 - Use TypeScript everywhere. Vite builds all JavaScript and declarations. `tsrs` checks types.
 - Keep Vite out of `src/server/` and `src/cli/`.
 - Follow the [style and import rules](docs/development.md#styles).
-- Support Node.js 24+ and Bun 1.4.4+ in published code. npm users must not need Bun.
+- Support Node.js 26+ and Bun 1.4.4+ in published code. npm users must not need Bun.
 - Keep temporary output in `.local/`, except `.turbo/`.
 
 ## Checks
