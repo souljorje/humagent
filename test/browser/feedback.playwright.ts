@@ -760,10 +760,10 @@ test('the built demo previews text, sends found drafts, and keeps not-found draf
   await expect(draftRow(page, 'A stale edit')).toHaveCount(0);
   await editCancel.click();
 
-  const editComment = 'Lead with the benefit.';
   await headline.dblclick({ position: { x: 24, y: 12 } });
+  // A text edit has no comment field.
   const editNote = editPanel.getByRole('textbox', { name: 'Review comment' });
-  await editNote.fill(editComment);
+  await expect(editNote).toBeHidden();
   await expect(editSave).toBeDisabled();
   await inline(page).fill(first);
   const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
@@ -785,10 +785,11 @@ test('the built demo previews text, sends found drafts, and keeps not-found draf
       point: { x: expect.any(Number), y: expect.any(Number) },
     },
   ]);
-  const firstRow = draftRow(page, editComment);
+  // Keep the row by its review ID, because its text follows the edit.
+  const firstId = await draftRow(page, first).getAttribute('data-review-id');
+  const firstRow = composer(page).locator(`li[data-review-id="${firstId}"]`);
   await expect(firstRow.locator('.text-diff del')).not.toHaveCount(0);
   await expect(firstRow.locator('.text-diff ins')).not.toHaveCount(0);
-  await expect(firstRow).toContainText(editComment);
   await expect(firstRow.getByText('Not found on this page')).toBeHidden();
   await expect(markers(page)).toHaveCount(2);
   await expect(markers(page).last()).toHaveAttribute(
@@ -865,26 +866,18 @@ test('the built demo previews text, sends found drafts, and keeps not-found draf
   const rowEdit = firstRow.getByRole('button', { name: /Edit review/ });
   const noteEdit = commentRow.getByRole('button', { name: /Edit review/ });
   await rowEdit.focus();
-  await expect(markerFor(page, editComment)).toHaveAttribute(
-    'data-highlighted',
-    '',
-  );
+  await expect(markerFor(page, first)).toHaveAttribute('data-highlighted', '');
   await noteEdit.focus();
   await expect(markerFor(page, 'Explain this word.')).toHaveAttribute(
     'data-highlighted',
     '',
   );
-  await expect(markerFor(page, editComment)).not.toHaveAttribute(
-    'data-highlighted',
-  );
+  await expect(markerFor(page, first)).not.toHaveAttribute('data-highlighted');
   await rowEdit.hover();
-  await expect(markerFor(page, editComment)).toHaveAttribute(
-    'data-highlighted',
-    '',
-  );
+  await expect(markerFor(page, first)).toHaveAttribute('data-highlighted', '');
   await expect(page.locator('.selection-box')).toHaveCount(1);
   await rowEdit.click();
-  await expect(editNote).toHaveValue(editComment);
+  await expect(editNote).toBeHidden();
   await expect(editSave).toBeDisabled();
   await inline(page).fill(before);
   await expect(editSave).toBeEnabled();
@@ -892,7 +885,6 @@ test('the built demo previews text, sends found drafts, and keeps not-found draf
   await expect(headline).toHaveText(before);
   await expect(firstRow.locator('.text-diff del')).toHaveCount(0);
   await rowEdit.click();
-  await expect(editNote).toHaveValue(editComment);
   await inline(page).fill(first);
   await editSave.click();
   await expect(headline).toHaveText(first);
@@ -987,7 +979,6 @@ test('the built demo previews text, sends found drafts, and keeps not-found draf
         },
       ],
       summary: {
-        comment: editComment,
         items: [{ label: 'Text', oldValue: before, value: first }],
       },
     },

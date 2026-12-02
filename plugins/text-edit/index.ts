@@ -153,6 +153,8 @@ export default {
   icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7l-3-3L5 16l-1 4ZM14 7l3 3"/></svg>',
   trigger: 'dblclick',
   target: 'text',
+  // A text edit stands alone: its change says what to do (the owner, 2026-12-03).
+  comment: false,
   guidance:
     'Find the source text using oldValue and the anchor quote, prefix, and suffix. Replace it with the proposed value.',
   view: editText,

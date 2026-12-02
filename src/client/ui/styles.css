@@ -291,6 +291,10 @@
 .composer:has(~ .panel:not([hidden])) .details-content {
   max-height: min(48dvh, 480px);
 }
+/* A panel without a comment field, such as a text edit, fits its controls. */
+.panel:has(> .feedback-input[hidden]):not(:has(> .plugin-host:not([hidden]))) {
+  width: auto;
+}
 .panel[hidden] {
   opacity: 0;
   transform: translateY(5px);
