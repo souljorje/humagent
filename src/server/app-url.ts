@@ -43,6 +43,3 @@ export function appTarget(value: string) {
     source: url.origin + '/',
   };
 }
-
-/** The session identity of a URL source is its origin. */
-export const appOrigin = (value: string) => appUrl(value).origin + '/';

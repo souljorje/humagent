@@ -54,7 +54,7 @@
     "build": "vite build && vite build src/examples",
     "clean:build": "rm -rf dist",
     "hooks:install": "lefthook install pre-commit",
-    "lint": "oxlint src plugins examples test vite.config.ts",
+    "lint": "oxlint src plugins test vite.config.ts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "typecheck": "tsrs && tsrs -p tsconfig.client.json && tsrs -p tsconfig.test.json && tsrs -p tsconfig.session.json",
