@@ -39,9 +39,6 @@
     "./protocol": {
       "types": "./dist/node/protocol.d.ts",
       "import": "./dist/node/protocol.js"
-    },
-    "./plugin": {
-      "types": "./dist/node/plugin.d.ts"
     }
   },
   "publishConfig": {

@@ -10,7 +10,8 @@
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "humagent/plugin": ["./src/plugin-api.ts"]
     },
     "lib": ["ESNext"]
   },
