@@ -18,7 +18,7 @@ export function clipText(value: string) {
     : value;
 }
 
-export interface KeyedAnswers {
+interface KeyedAnswers {
   readonly values: ObjectValue;
   /** The number of saved values of each multiple select, by field name. */
   readonly partitions?: Record<string, number[]>;

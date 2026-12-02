@@ -174,7 +174,7 @@ A feedback can contain only an instruction. An empty feedback is invalid. The se
 | Comment and instruction | 4,000 characters each |
 | Each edit string | 50,000 characters |
 
-The server rejects `__proto__`, `constructor`, and `prototype` keys at every depth. All limits are in `LIMITS` in `src/shared/feedback.ts`.
+The server rejects `__proto__`, `constructor`, and `prototype` keys at every depth. All limits are in `LIMITS` in `src/shared/limits.ts`.
 
 ## Targets and revisions
 

@@ -27,18 +27,3 @@ export function object(
     `${name} must be an object`,
   );
 }
-/** Return `value` when it is text within the length limit. */
-export function text(
-  value: unknown,
-  name: string,
-  limit: number,
-  allowEmpty = false,
-): string {
-  ensure(
-    typeof value === 'string' &&
-      (allowEmpty || value.trim().length > 0) &&
-      value.length <= limit,
-    `${name} must be ${allowEmpty ? 0 : 1}–${limit} characters`,
-  );
-  return value;
-}

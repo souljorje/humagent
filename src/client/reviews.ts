@@ -23,7 +23,7 @@ import {
 import { isPageFormAnswers } from './forms/page-form';
 import { changeInput, pluginApi } from './page/changes';
 
-export interface ValidatedChange {
+interface ValidatedChange {
   readonly type: ChangeType;
   readonly values: ChangeValues;
 }

@@ -25,7 +25,7 @@ export function captureAnchor(text: string, start: number, end: number) {
   };
 }
 
-export function anchorOffsets(text: string, { quote, prefix, suffix }: Anchor) {
+function anchorOffsets(text: string, { quote, prefix, suffix }: Anchor) {
   if (!quote) return;
   const matches = (at: number) =>
     (!prefix || text.slice(at - prefix.length, at) === prefix) &&
@@ -184,7 +184,7 @@ function retainedOffset(
   if (retained !== undefined) return offset + retained - start;
 }
 
-export function restoreRange(element: Element, bounds: RangeSnapshot) {
+function restoreRange(element: Element, bounds: RangeSnapshot) {
   const { start, end } = bounds;
   if (start.node === end.node) {
     const from = retainedOffset(start, start.offset, end.offset);

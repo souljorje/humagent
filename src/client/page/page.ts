@@ -35,7 +35,7 @@ const CANDIDATES =
 // Later dirty passes in one frame wait for the frame callback.
 const MICROTASK_PASSES = 4;
 
-export interface LocatedTarget {
+interface LocatedTarget {
   readonly element: Element;
   readonly content: ReturnType<typeof resolveTargetText>;
 }

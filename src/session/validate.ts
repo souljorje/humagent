@@ -1,5 +1,3 @@
-import type { ObjectValue } from '@/shared/json';
-
 export class Failure extends Error {
   constructor(
     readonly code: string,
@@ -16,20 +14,6 @@ export function ensure(
   code = 'INVALID_INPUT',
 ): asserts value {
   if (!value) throw new Failure(code, message);
-}
-
-export function object(
-  value: unknown,
-  name: string,
-): asserts value is ObjectValue {
-  ensure(
-    value !== null && typeof value === 'object' && !Array.isArray(value),
-    `${name} must be an object`,
-  );
-}
-
-export function isAnchorOffset(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 export function text(

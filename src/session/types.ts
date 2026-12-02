@@ -95,12 +95,12 @@ export interface Feedback {
   readonly deliveries: number;
 }
 
-export interface Receipt {
+interface Receipt {
   readonly id: string;
   readonly feedbackIds: readonly string[];
 }
 
-export interface Source {
+interface Source {
   readonly kind: 'file' | 'url';
   readonly value: string;
   readonly network: boolean;

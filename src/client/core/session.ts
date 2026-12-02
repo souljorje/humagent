@@ -338,10 +338,3 @@ export function writeBlock(session: OwnerState, allowBusy = false) {
   if (session.busy() && !allowBusy) return 'Another write is in progress.';
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }
-
-export function refuseWrite(session: OwnerState) {
-  const reason = writeBlock(session);
-  if (!reason) return false;
-  session.error.set(reason);
-  return true;
-}

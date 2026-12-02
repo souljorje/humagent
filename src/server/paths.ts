@@ -15,7 +15,7 @@ export function requestPath(req: IncomingMessage, origin: string): RequestPath {
   return parsePath(req.url ?? '');
 }
 
-export function parsePath(route: string): RequestPath {
+function parsePath(route: string): RequestPath {
   const raw = route.split('?')[0]!;
   ensure(
     raw.startsWith('/') && !raw.startsWith('//') && !route.includes('#'),

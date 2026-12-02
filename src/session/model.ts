@@ -37,7 +37,7 @@ const permissions: Record<Write['type'], Role | 'both'> = {
   clean: 'agent',
 };
 
-export const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
+const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
 
 export function createSession({
   id,

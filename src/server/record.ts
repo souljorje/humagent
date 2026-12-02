@@ -20,7 +20,7 @@ const serverRecord = z.object({
 });
 const record = z.union([serverRecord, claimRecord]);
 
-export type ServerRecord = z.infer<typeof serverRecord>;
+type ServerRecord = z.infer<typeof serverRecord>;
 type DirectoryRecord =
   ServerRecord | (z.infer<typeof claimRecord> & { origin?: never });
 const recordFile = (directory: string) => path.join(directory, 'server.json');
