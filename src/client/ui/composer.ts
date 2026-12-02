@@ -16,7 +16,6 @@ import { renderSummary } from './summary';
 
 export interface ComposerActions {
   readonly feedback: SendFlowView;
-  readonly comment?: () => void;
   readonly retry: () => void;
   readonly delete: (id: string) => void;
   readonly open: (id: string, source: HTMLElement) => void;
@@ -61,7 +60,6 @@ interface Composer {
   readonly retry: HTMLButtonElement;
   readonly pending: HTMLElement;
   readonly list: HTMLOListElement;
-  readonly general: HTMLButtonElement;
   readonly instruction: HTMLTextAreaElement;
   readonly send: HTMLButtonElement;
   readonly saved: HTMLElement;
@@ -302,9 +300,7 @@ export function createComposer(
     className: 'pending',
     ariaLabel: 'Pending drafts',
   });
-  const general = button('Comment on page');
-  general.hidden = !actions.comment;
-  pendingHeading.append(pending, tooltipAnchor(general));
+  pendingHeading.append(pending);
   content.append(connection, confirm, hint, pendingHeading, list);
   details.append(content);
 
@@ -362,7 +358,6 @@ export function createComposer(
     retry,
     pending,
     list,
-    general,
     instruction,
     send,
     saved,
@@ -371,7 +366,6 @@ export function createComposer(
     confirming: false,
     composing: false,
   };
-  if (actions.comment) on('click', general, actions.comment);
   on('click', retry, actions.retry);
   on('click', toggle, actions.toggle);
   on('click', end, () => askEnd(view, true));
@@ -460,7 +454,6 @@ export function updateComposer(
       ? `End the session and discard ${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}?`
       : 'End the session?',
   );
-  view.general.disabled = !writable;
   showRows(view, drafts, availability, writable);
   highlightRow(view);
   const value = feedback.instruction();

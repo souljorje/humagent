@@ -21,7 +21,6 @@ Change the glossary first when a name changes.
 | comment | The human's text on one review. A review from the Comment tool has only this text. |
 | tool | A control the owner activates to make a review. A plugin supplies the tool. |
 | target | The page element that a review refers to. |
-| general comment | A comment on the whole page. It has no target. |
 | draft | A saved review that the owner can send. |
 | instruction | The human's text for the whole feedback. |
 | receipt | The agent's hold on delivered feedback. The agent completes the receipt after it applies the feedback. |

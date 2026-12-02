@@ -32,13 +32,13 @@ const MARGIN = 12;
 const TARGET_UNAVAILABLE =
   'Target unavailable. Cancel this edit and inspect the page.';
 const GAP = 10;
-/** The built-in tool of a general comment. */
-const GENERAL_TOOL = 'comment';
+/** The tool that a click opens by default. */
+const COMMENT_TOOL = 'comment';
 const EDITABLE = 'input,textarea,select';
 
 /** Browse passes page clicks through. Select takes each primary click to select. */
 
-/** An open tool editor. Its targets are the selection. A general comment has none. */
+/** An open tool editor. Its targets are the selection. */
 interface Editor {
   readonly plugin: Plugin;
   readonly draft?: SavedReview;
@@ -448,7 +448,7 @@ function defaultPill(
   return (
     !!current &&
     'plugin' in current &&
-    current.plugin.id === GENERAL_TOOL &&
+    current.plugin.id === COMMENT_TOOL &&
     !current.draft &&
     !!view.selection()?.selections.length &&
     !view.selection()?.invalidated
@@ -615,7 +615,7 @@ function pick(
     return;
   }
   const plugin =
-    click.action === 'open' ? click.plugin : view.plugins.get(GENERAL_TOOL);
+    click.action === 'open' ? click.plugin : view.plugins.get(COMMENT_TOOL);
   if (!plugin || !fits(plugin, 1, !!picked.textNode)) return;
   if (current && (protectInput(view) || !closePanel(view, false))) return;
   openEditor(
@@ -640,14 +640,6 @@ function useTool(view: Overlay, plugin: Plugin) {
   if (!closePanel(view, false)) return;
   view.restoreFocus = source;
   openEditor(view, { plugin, error: signal('') }, selection);
-}
-
-function openGeneral(view: Overlay) {
-  const plugin = view.plugins.get(GENERAL_TOOL);
-  if (!plugin || writeBlock(view.session) || protectInput(view)) return;
-  if (view.open() && !closePanel(view, false)) return;
-  view.restoreFocus = view.composer.general;
-  openEditor(view, { plugin, error: signal('') });
 }
 
 function openReview(view: Overlay, id: string, source: HTMLElement) {
@@ -1119,7 +1111,6 @@ export function createOverlay(
     },
     highlight: (id) => view.row.set(id),
     toolLabel: (id) => toolLabel(view, id),
-    comment: plugins.has(GENERAL_TOOL) ? () => openGeneral(view) : undefined,
     toggle: () => setExpanded(view, !view.expanded()),
   });
   const dock = composer.element;

@@ -1,7 +1,6 @@
 import { createElement } from '@/client/dom';
+import { textDiff } from '@/client/text-diff';
 import type { Json, Summary } from '@/plugin-api';
-
-import { textDiff } from './text-diff';
 
 const display = (value: Json) =>
   typeof value === 'string' ? value : JSON.stringify(value);

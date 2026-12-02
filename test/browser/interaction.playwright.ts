@@ -466,17 +466,9 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await field.press('Escape');
   await client.removeDraft({ id: reviewId });
 
-  // A general comment has no target and no marker.
-  const markerCount = await markers.count();
-  await composer.getByRole('button', { name: 'Comment on page' }).click();
-  await expect(field).toBeFocused();
-  await saveComment(panel, 'A note on the whole page.');
-  await expect(drafts).toHaveCount(5);
-  await expect(markers).toHaveCount(markerCount);
-
   const receive = await humagent.wait(source);
   await expect(waiting).toBeVisible();
-  await composer.getByRole('button', { name: 'Comment on page' }).click();
+  await editedMarker.click();
   await field.fill('This review is still open.');
   await instruction.press('Control+Enter');
   await expect(composer.getByRole('alert')).toHaveText(
@@ -498,7 +490,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await panel.getByRole('button', { name: 'Close' }).click();
   if (!('receipt' in delivery)) throw new Error('Missing receipt');
   const reviews = delivery.feedback.flatMap((feedback) => feedback.reviews);
-  expect(reviews).toHaveLength(5);
+  expect(reviews).toHaveLength(4);
   for (const review of reviews)
     expect(review.context.viewport?.pixelRatio).toBe(2);
   const byComment = (text: string) =>
@@ -514,10 +506,6 @@ test('the demo browses, selects several elements, submits from page code, sends,
     'Plan',
     'Release notes in one click.',
   ]);
-  expect(byComment('A note on the whole page.')).toMatchObject({
-    tool: 'comment',
-    targets: [],
-  });
   expect(reviews.find(({ id }) => id === submitted)).toMatchObject({
     tool: 'form',
     targets: [],

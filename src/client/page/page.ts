@@ -1,4 +1,5 @@
 import { createElement } from '@/client/dom';
+import { textDiff } from '@/client/text-diff';
 import type { Plugin } from '@/plugin-api';
 import type { Context, PageResolution, SavedReview, Target } from '@/session';
 import type { MarkerPosition } from '@/shared/marker';
@@ -337,15 +338,44 @@ function highlightRange(
   return bounds && restoreAnchor(element, bounds);
 }
 
-/** The text ranges of one draft's anchored targets. */
-function draftRanges(state: PageState, review: SavedReview) {
+/** The ranges of the words that a text edit adds, as its pending row marks them. */
+function editedRanges(node: Text, before: string) {
+  const ranges: Range[] = [];
+  let offset = 0;
+  for (const { kind, text } of textDiff(before, node.data)) {
+    if (kind === 'remove') continue;
+    const end = Math.min(node.length, offset + text.length);
+    // The words without the spaces around them.
+    const start = offset + text.length - text.trimStart().length;
+    const stop = end - (text.length - text.trimEnd().length);
+    if (kind === 'add' && stop > start) {
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, stop);
+      ranges.push(range);
+    }
+    offset = end;
+  }
+  return ranges;
+}
+
+/**
+ * The text ranges of one draft's anchored targets.
+ * `edited` narrows a text edit to the words it adds.
+ */
+function draftRanges(state: PageState, review: SavedReview, edited = false) {
   const match = state.located.get(review.id);
   if (!match) return [];
   return review.targets.flatMap((target, index) => {
     const located = target.anchor ? match.targets[index] : undefined;
-    const range =
-      located && highlightRange(located, match.textTargets.has(index));
-    return range ? [range] : [];
+    const textEdit = match.textTargets.has(index);
+    const range = located && highlightRange(located, textEdit);
+    if (!range) return [];
+    const node = range.startContainer;
+    const before = target.anchor?.quote;
+    return edited && textEdit && node instanceof Text && before !== undefined
+      ? editedRanges(node, before)
+      : [range];
   });
 }
 
@@ -364,7 +394,7 @@ function showActiveHighlight(state: PageState) {
   const review =
     highlighted &&
     [...state.pending, ...state.sent].find(({ id }) => id === highlighted);
-  const ranges = review ? draftRanges(state, review) : [];
+  const ranges = review ? draftRanges(state, review, true) : [];
   if (ranges.length)
     CSS.highlights.set(ACTIVE_HIGHLIGHT, new Highlight(...ranges));
   else CSS.highlights.delete(ACTIVE_HIGHLIGHT);

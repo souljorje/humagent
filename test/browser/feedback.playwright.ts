@@ -793,16 +793,18 @@ test('the built demo previews text, preserves checked drafts across source chang
       ),
     )
     .toContain(first);
-  // As in 0.4.0, the text shows its highlight only while the owner points at the draft.
+  // The text shows its highlight only while the owner points at the draft,
+  // and only on the edited words: "agent" did not change.
   const activeHighlight = () =>
     page.evaluate(() =>
-      [...(CSS.highlights.get('humagent-draft-active') ?? [])].map(
-        (range) => range.startContainer.textContent,
-      ),
+      [...(CSS.highlights.get('humagent-draft-active') ?? [])].map(String),
     );
   expect(await activeHighlight()).toEqual([]);
   await firstRow.hover();
-  await expect.poll(activeHighlight).toEqual([first]);
+  await expect
+    .poll(async () => (await activeHighlight()).join('|'))
+    .toMatch(/Give/);
+  expect((await activeHighlight()).join('|')).not.toContain('agent');
   await page.mouse.move(0, 0);
   await expect.poll(activeHighlight).toEqual([]);
 
