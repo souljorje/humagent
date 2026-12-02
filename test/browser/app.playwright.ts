@@ -5,7 +5,13 @@ import { fileURLToPath } from 'node:url';
 
 import { LIVE_PATH, type OpenOnlyResult, RPC_PATH } from '../../src/protocol';
 import { ownerClient } from '../fixtures';
-import { expect, openComposer, test, toggle } from './fixtures';
+import {
+  expect,
+  feedbackComposer,
+  openComposer,
+  test,
+  toggle,
+} from './fixtures';
 
 const fixture = fileURLToPath(
   new URL('../../examples/app/server.ts', import.meta.url),
@@ -72,7 +78,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     const updates = page.locator('#updates');
     const headline = page.locator('[data-headline]');
     const markers = page.locator('.marker');
-    const composer = page.getByRole('region', { name: 'Feedback composer' });
+    const composer = feedbackComposer(page);
     const draft = (text: string) =>
       composer
         .getByRole('listitem')

@@ -13,14 +13,20 @@ import {
 import type { Session } from '../../src/session';
 import { LIMITS } from '../../src/shared/limits';
 import { legacyFile, ownerClient } from '../fixtures';
-import { expect, markerFor, openComposer, test, toggle } from './fixtures';
+import {
+  expect,
+  feedbackComposer,
+  markerFor,
+  openComposer,
+  test,
+  toggle,
+} from './fixtures';
 
 const panel = (page: Page) =>
   page.getByRole('dialog', { name: /^(Edit )?Comment$/ });
 const field = (page: Page) =>
   panel(page).getByRole('textbox', { name: 'Comment' });
-const composer = (page: Page) =>
-  page.getByRole('region', { name: 'Feedback composer' });
+const composer = feedbackComposer;
 const markers = (page: Page) => page.locator('[data-humagent-ui] .marker');
 
 async function comment(page: Page, selector: string, value: string) {

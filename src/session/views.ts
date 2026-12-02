@@ -48,11 +48,15 @@ export function ownerView(session: Session) {
   };
 }
 
+/** What the owner sees of the agent: no agent, waiting, holding unfinished feedback, or working on it. */
+export const AGENT_STATES = ['idle', 'connected', 'sent', 'working'] as const;
+export type AgentState = (typeof AGENT_STATES)[number];
+
 export function agentState(
   session: Session,
   waiting: boolean,
   working: boolean,
-) {
+): AgentState {
   if (working) return 'working';
   if (session.feedback.length) return 'sent';
   return waiting ? 'connected' : 'idle';

@@ -74,10 +74,15 @@ export async function stopLegacyServer(
     if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
     throw error;
   }
+  await waitWhile(() => processExists(pid), 'The older server did not stop.');
+}
+
+/** Check every 50 ms while `condition` holds, for at most 5 s. */
+async function waitWhile(condition: () => boolean, message: string) {
   const deadline = performance.now() + 5000;
-  while (processExists(pid)) {
-    ensure(performance.now() < deadline, 'The older server did not stop.');
-    await delay(100);
+  while (condition()) {
+    ensure(performance.now() < deadline, message);
+    await delay(50);
   }
 }
 
@@ -86,11 +91,10 @@ export async function stopLegacyServer(
  * Its reply to `stop` comes before it closes, so a server started at once would find the directory taken.
  */
 export async function waitForRelease(directory: string, pid: number) {
-  const deadline = performance.now() + 5000;
-  while (readRecord(directory)?.pid === pid && processExists(pid)) {
-    ensure(performance.now() < deadline, 'The server did not stop.');
-    await delay(50);
-  }
+  await waitWhile(
+    () => readRecord(directory)?.pid === pid && processExists(pid),
+    'The server did not stop.',
+  );
 }
 
 /** Return a PID only when the record names a process that has exited. */

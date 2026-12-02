@@ -12,9 +12,7 @@
   --ha-gray-450: #8e8e93;
   --ha-gray-500: #888;
   --ha-gray-600: #666;
-  --ha-gray-700: #555;
   --ha-gray-800: #252527;
-  --ha-gray-850: #252525;
   --ha-gray-900: #222;
   --ha-charcoal: #18181b;
   --ha-smoke: #36363a;
@@ -48,7 +46,6 @@
   --ha-fg-muted: var(--ha-gray-400);
   --ha-fg-status: var(--ha-gray-300);
   --ha-fg-bright: var(--ha-white);
-  --ha-fg-on-light: var(--ha-gray-700);
   --ha-bg-page: var(--ha-white);
   --ha-bg-glass: color-mix(in srgb, var(--ha-charcoal) 82%, transparent);
   --ha-bg-tooltip: color-mix(in srgb, var(--ha-charcoal) 90%, transparent);
@@ -57,11 +54,6 @@
   --ha-bg-hover: color-mix(
     in srgb,
     var(--ha-white) calc(20 * 100% / 255),
-    transparent
-  );
-  --ha-bg-hover-strong: color-mix(
-    in srgb,
-    var(--ha-white) calc(26 * 100% / 255),
     transparent
   );
   --ha-bg-hover-subtle: color-mix(
@@ -82,7 +74,6 @@
   --ha-fg-selection: var(--ha-fg-bright);
   --ha-accent: var(--ha-blue-500);
   --ha-focus-ring: var(--ha-gray-200);
-  --ha-focus-ring-strong: var(--ha-gray-100);
   --ha-focus-ring-field: color-mix(in srgb, var(--ha-white) 40%, transparent);
   --ha-scrollbar-thumb: var(--ha-gray-500);
   --ha-border-emphasis: var(--ha-gray-500);
@@ -97,7 +88,6 @@
   --ha-button-height: calc(var(--ha-unit) * 10);
   --ha-control-compact-size: calc(var(--ha-unit) * 8);
   --ha-tooltip-width: calc(var(--ha-unit) * 70);
-  --ha-control-disabled-opacity: var(--ha-opacity-42);
   --ha-panel-padding: var(--ha-spacing-2);
   --ha-radius-compact: calc(var(--ha-unit) * 2);
   --ha-radius-card: calc(var(--ha-unit) * 3);

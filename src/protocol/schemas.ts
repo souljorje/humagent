@@ -1,6 +1,11 @@
 import * as z from 'zod/mini';
 
-import type { Review, ReviewInput, Target } from '@/session';
+import {
+  AGENT_STATES,
+  type Review,
+  type ReviewInput,
+  type Target,
+} from '@/session';
 
 export const jsonValue = z.json();
 
@@ -139,7 +144,7 @@ const agentViewFields = z.partial(
         }),
       ),
     ),
-    agent: z.enum(['idle', 'sent', 'connected', 'working']),
+    agent: z.enum(AGENT_STATES),
   }),
 );
 

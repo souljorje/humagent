@@ -29,6 +29,9 @@ const LOOKUP_INDEX_LIMIT = 16;
 const HIGHLIGHT = 'humagent-draft';
 /** The text of the draft that the owner points at, styled as 0.4.0 highlights its targets. */
 const ACTIVE_HIGHLIGHT = 'humagent-draft-active';
+/** Save refuses a selection whose targets no longer resolve. */
+export const TARGET_UNAVAILABLE =
+  'Target unavailable. Cancel this edit and inspect the page.';
 const CANDIDATES =
   'h1,h2,h3,h4,p,li,td,th,img,a,button,input,select,textarea,label,[data-humagent-id],[role]';
 // Later dirty passes in one frame wait for the frame callback.
@@ -125,6 +128,14 @@ function pointInRect(
   const x = left + Math.max(0, Math.min(width, point?.x ?? width / 2));
   const y = top + Math.max(0, Math.min(height, point?.y ?? height / 2));
   return { x, y };
+}
+
+/** Arrow keys visit the elements that the owner can see and point at. */
+function isKeyboardTarget(element: Element) {
+  if (!element.matches(CANDIDATES) || !isTarget(element) || !isVisible(element))
+    return false;
+  const { width, height } = element.getBoundingClientRect();
+  return width > 0 && height > 0;
 }
 
 function isVisible(element: Element) {
@@ -850,17 +861,11 @@ export function createPage(
       const element = document.elementFromPoint(pointer.x, pointer.y);
       if (isTarget(element)) return element;
     },
-    candidates() {
-      return [...document.querySelectorAll(CANDIDATES)]
-        .filter((element) => {
-          // Arrow keys skip elements that the owner cannot see or point at.
-          const { width, height } = element.getBoundingClientRect();
-          return (
-            isTarget(element) && isVisible(element) && width > 0 && height > 0
-          );
-        })
-        .slice(0, 2000);
-    },
+    candidates: () =>
+      [...document.querySelectorAll(CANDIDATES)]
+        .filter(isKeyboardTarget)
+        .slice(0, 2000),
+    isKeyboardTarget,
     keyboardPick(element: Element) {
       return withSource(
         state,

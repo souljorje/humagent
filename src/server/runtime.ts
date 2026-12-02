@@ -2,11 +2,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 
 import {
-  type AgentView,
   type LiveSnapshot,
   OPEN_PATH,
   type OpenedSession,
-  type OpenOnlyResult,
   type OwnerSnapshot,
   type WaitResult,
 } from '@/protocol';
@@ -67,21 +65,23 @@ export function ownerSnapshot(session: Session): OwnerSnapshot {
   return { version: session.version, session: ownerView(session) };
 }
 
+/** Whether an agent waits on the session, and whether it works on its feedback. */
+function presence(runtime: Runtime, id: string) {
+  return { waiting: runtime.waiting.has(id), working: runtime.working.has(id) };
+}
+
 function liveSnapshot(runtime: Runtime, session: Session): LiveSnapshot {
-  const waiting = runtime.waiting.has(session.id);
+  const { waiting, working } = presence(runtime, session.id);
   return {
     ...ownerSnapshot(session),
-    agent: agentState(session, waiting, runtime.working.has(session.id)),
+    agent: agentState(session, waiting, working),
     canSend: canSend(session, waiting),
   };
 }
 
 export function agentStatus(runtime: Runtime, session: Session) {
-  return agentView(
-    session,
-    runtime.waiting.has(session.id),
-    runtime.working.has(session.id),
-  ) as AgentView & { agent: NonNullable<OpenOnlyResult['agent']> };
+  const { waiting, working } = presence(runtime, session.id);
+  return agentView(session, waiting, working);
 }
 
 /** Save the port of a session origin, and forget the ports of removed sessions. */

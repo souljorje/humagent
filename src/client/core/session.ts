@@ -1,6 +1,7 @@
 import { type Signal, signal } from '@/client/signal';
 import { type Client, createClient, type Input, RpcError } from '@/protocol';
 import {
+  AGENT_STATES,
   LIVE_HEARTBEAT_MS,
   LIVE_KEY_PREFIX,
   LIVE_PATH,
@@ -157,7 +158,7 @@ function onMessage(
     return stop(runtime, UPDATED);
   const { agent, canSend, version, session } = message;
   if (
-    !['idle', 'connected', 'sent', 'working'].includes(agent) ||
+    !(AGENT_STATES as readonly string[]).includes(agent) ||
     typeof canSend !== 'boolean' ||
     typeof session.hasUnfinishedFeedback !== 'boolean'
   )

@@ -25,6 +25,8 @@ interface SendFlow {
   readonly formKeys: () => ReadonlySet<string>;
   readonly page: Page;
   readonly editorDirty: () => boolean;
+  /** The drafts that the latest page inspection did not find. */
+  readonly missing: () => ReadonlySet<string>;
   readonly choices: Map<string, boolean>;
   readonly choiceVersion: ReturnType<typeof signal<number>>;
   readonly edit: ReturnType<typeof signal<InstructionEdit | undefined>>;
@@ -68,7 +70,7 @@ function updateChoices(
   }
 }
 
-function checked(flow: SendFlow, id: string, missing: ReadonlySet<string>) {
+function checked(flow: SendFlow, id: string, missing = flow.missing()) {
   flow.choiceVersion();
   return flow.choices.get(id) ?? !missing.has(id);
 }
@@ -118,7 +120,7 @@ function scheduleSave(flow: SendFlow) {
   );
 }
 
-function blocked(flow: SendFlow, missing: ReadonlySet<string>) {
+function blocked(flow: SendFlow) {
   const { session } = flow;
   if (flow.state() === 'Sending…') return 'Send is in progress.';
   const reason = writeBlock(session, !!flow.queue.pending() || !!flow.saving);
@@ -128,9 +130,7 @@ function blocked(flow: SendFlow, missing: ReadonlySet<string>) {
   if (
     !flow.queue.pending() &&
     !instruction(flow).trim() &&
-    !session
-      .snapshot()
-      ?.session.pending.some(({ id }) => checked(flow, id, missing))
+    !session.snapshot()?.session.pending.some(({ id }) => checked(flow, id))
   )
     return 'Select drafts or add an instruction to send.';
 }
@@ -167,9 +167,9 @@ function sendReady(flow: SendFlow, saving?: SendFlow['saving']) {
   });
 }
 
-async function deliver(flow: SendFlow, missing: ReadonlySet<string>) {
+async function deliver(flow: SendFlow) {
   const { state } = flow;
-  if (blocked(flow, missing)) return;
+  if (blocked(flow)) return;
   clearTimeout(flow.timer);
   clearTimeout(flow.sentTimer);
   state.set('Sending…');
@@ -189,6 +189,7 @@ export function sendFlow(
   formKeys: () => ReadonlySet<string>,
   page: Page,
   editorDirty: () => boolean,
+  missing: () => ReadonlySet<string>,
 ) {
   const flow: SendFlow = {
     session,
@@ -196,6 +197,7 @@ export function sendFlow(
     formKeys,
     page,
     editorDirty,
+    missing,
     choices: new Map(),
     choiceVersion: signal(0),
     edit: signal(undefined),
@@ -222,8 +224,7 @@ export function sendFlow(
       flow.status.set('');
       scheduleSave(flow);
     },
-    checked: (id: string, missing: ReadonlySet<string>) =>
-      checked(flow, id, missing),
+    checked: (id: string) => checked(flow, id),
     choose(id: string, choice: boolean) {
       const snapshot = session.snapshot()?.session;
       if (!snapshot) return;
@@ -231,8 +232,8 @@ export function sendFlow(
       updateChoices(flow, snapshot.id, snapshot.pending);
       flow.choiceVersion.set(flow.choiceVersion() + 1);
     },
-    blocked: (missing: ReadonlySet<string>) => blocked(flow, missing),
-    send: (missing: ReadonlySet<string>) => deliver(flow, missing),
+    blocked: () => blocked(flow),
+    send: () => deliver(flow),
     async end() {
       clearTimeout(flow.timer);
       await session.endSession();

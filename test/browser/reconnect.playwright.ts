@@ -236,7 +236,7 @@ test('End keeps the owner connected until feedback completes and stops even if t
   const opened = await humagent.demo();
   await openComposer(page);
   const source = opened.source.value;
-  const composer = page.getByRole('region', { name: 'Feedback composer' });
+  const composer = feedbackComposer(page);
   const instruction = composer.getByRole('textbox', { name: 'Instruction' });
   await instruction.fill('Review the demo.');
   const receive = await humagent.wait(source);

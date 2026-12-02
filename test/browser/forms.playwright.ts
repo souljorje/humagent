@@ -351,9 +351,7 @@ test('invalid and refused page form answers block Send until an explicit retry s
   const goal = form.getByRole('textbox', { name: 'Launch goal' });
   const team = form.getByRole('spinbutton', { name: 'Team size' });
   const status = form.getByRole('status');
-  const error = page
-    .getByRole('region', { name: 'Feedback composer' })
-    .getByRole('alert');
+  const error = feedbackComposer(page).getByRole('alert');
   await goal.fill('Earlier answer');
   await expect(drafts(page)).toContainText(['Earlier answer']);
   let sends = 0;

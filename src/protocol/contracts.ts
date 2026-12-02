@@ -1,7 +1,9 @@
 /** Addresses and messages shared by the server, CLI, and in-page client. */
 import type * as z from 'zod/mini';
 
-import type { agentView, ownerView } from '@/session';
+import type { AgentState, agentView, ownerView } from '@/session';
+
+export { AGENT_STATES } from '@/session';
 
 import type {
   errorBody,
@@ -44,7 +46,7 @@ export interface OwnerSnapshot {
 
 /** Live state that can change without a persisted session write. */
 export interface OwnerActivity {
-  readonly agent: AgentView['agent'];
+  readonly agent: AgentState;
   readonly canSend: boolean;
 }
 

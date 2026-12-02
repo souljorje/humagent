@@ -13,6 +13,7 @@ import {
   mountOverlay,
   type Page,
   type SelectionContext,
+  TARGET_UNAVAILABLE,
 } from './page/page';
 import { pluginStyles } from './page/plugin-styles';
 import { pageRoute } from './page/route';
@@ -46,9 +47,7 @@ function saveDraft(
   draft?: SavedReview,
 ) {
   if (!selection || !page.resolveSelections(selection))
-    throw new Error(
-      'Target unavailable. Cancel this edit and inspect the page.',
-    );
+    throw new Error(TARGET_UNAVAILABLE);
   const { context, selections } = selection;
   const changes = input.changes ?? draft?.changes.map(changeInput) ?? [];
   const data = input.data === undefined ? draft?.data : input.data;
@@ -111,8 +110,13 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     page,
     ingress,
   };
-  const feedback = sendFlow(session, queue, forms.keys, page, () =>
-    overlay.dirty(),
+  const feedback = sendFlow(
+    session,
+    queue,
+    forms.keys,
+    page,
+    () => overlay.dirty(),
+    () => overlay.missing(),
   );
   const overlay = createOverlay(
     shadow,

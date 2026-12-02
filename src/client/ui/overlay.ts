@@ -11,7 +11,12 @@ import type { DraftAvailability, SendFlowView } from '../core/send';
 import { type OwnerState, writeBlock } from '../core/session';
 import { type FieldEntries, type FormModel, formModel } from '../forms/model';
 import { pluginApi } from '../page/changes';
-import type { Page, PageClick, SelectionContext } from '../page/page';
+import {
+  type Page,
+  type PageClick,
+  type SelectionContext,
+  TARGET_UNAVAILABLE,
+} from '../page/page';
 import type { Selection } from '../page/targets';
 import { draftForView, type ReviewIngress } from '../reviews';
 import { createComposer, dismissEnd, updateComposer } from './composer';
@@ -30,12 +35,8 @@ import { summaryText } from './summary';
 import pluginViewCss from './plugin-view.css?inline';
 
 const MARGIN = 12;
-const TARGET_UNAVAILABLE =
-  'Target unavailable. Cancel this edit and inspect the page.';
 const GAP = 10;
 const EDITABLE = 'input,textarea,select';
-
-/** Browse passes page clicks through. Select takes each primary click to select. */
 
 /** An open tool editor. Its targets are the selection. */
 interface Editor {
@@ -52,12 +53,24 @@ interface Editor {
 }
 
 type OpenPanel = Editor | { readonly review: SavedReview };
-interface PageInspection {
-  readonly points: ReadonlyMap<string, MarkerPosition>;
-  /** The element of each selected target, found again by the target rule. */
-  readonly selected: readonly (Element | undefined)[];
+
+/** The open tool editor. A sent review opens read-only, without one. */
+function editorOf(view: { readonly open: () => OpenPanel | undefined }) {
+  const current = view.open();
+  return current && 'plugin' in current ? current : undefined;
 }
+
+/** A save or delete of the editor is in flight. */
+const busy = (editor: Editor) => !!(editor.submitting || editor.deleting);
+/** Marker points, the element of each selected target, and the status of each draft. */
+type PageInspection = NonNullable<ReturnType<Page['inspect']>>;
 const NO_DRAFTS: ReadonlySet<string> = new Set();
+const NO_AVAILABILITY: DraftAvailability = {
+  missing: NO_DRAFTS,
+  hidden: NO_DRAFTS,
+  covered: NO_DRAFTS,
+  otherPage: NO_DRAFTS,
+};
 const NO_FIELDS: FieldEntries = new Map();
 
 interface Actions {
@@ -87,7 +100,6 @@ interface Overlay {
   readonly tools: ReadonlyMap<string, HTMLButtonElement>;
   readonly boxes: HTMLElement;
   readonly inspection: Signal<PageInspection | undefined>;
-  readonly availability: Signal<DraftAvailability>;
   readonly updateTooltip: (control: HTMLElement) => void;
   readonly hint: HTMLElement;
   readonly composer: ReturnType<typeof createComposer>;
@@ -97,6 +109,8 @@ interface Overlay {
   readonly row: Signal<string | undefined>;
   readonly markerFocus: Signal<string | undefined>;
   cursor?: SelectionContext;
+  /** The position of the keyboard cursor among the candidates when the arrow key moved it. */
+  cursorAt?: { readonly index: number; readonly count: number };
   restoreFocus?: HTMLElement;
   outsidePress: boolean;
   warned: boolean;
@@ -206,9 +220,9 @@ function selecting(view: Overlay) {
 }
 
 function protectInput(view: Overlay) {
-  const current = view.open();
-  if (!current || !('plugin' in current)) return false;
-  if (current.submitting || current.deleting) return true;
+  const current = editorOf(view);
+  if (!current) return false;
+  if (busy(current)) return true;
   if (!dirty(view, current) || view.warned) return false;
   view.warned = true;
   (current.inline ?? (view.field.hidden ? view.panel : view.field)).focus({
@@ -299,8 +313,8 @@ function editorSaveState(view: Overlay, current: Editor) {
 }
 
 function saveEditor(view: Overlay, event?: Event) {
-  const current = view.open();
-  if (!current || !('plugin' in current)) return;
+  const current = editorOf(view);
+  if (!current) return;
   const { visible, input } = editorSaveState(view, current);
   if (!visible) return;
   if (
@@ -339,6 +353,7 @@ function stopKey(event: KeyboardEvent) {
 
 function clearCursor(view: Overlay) {
   view.cursor = undefined;
+  view.cursorAt = undefined;
   view.hint.hidden = true;
 }
 
@@ -402,6 +417,7 @@ function keyCommand(view: Overlay, event: KeyboardEvent) {
     const picked = view.page.keyboardPick(candidates[index]!);
     if (!picked) return;
     view.cursor = captureSelection(view.page.route.context(), [picked]);
+    view.cursorAt = { index, count: candidates.length };
     picked.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     updatePage(view, true);
     return stopKey(event);
@@ -415,7 +431,7 @@ function keyCommand(view: Overlay, event: KeyboardEvent) {
   ) {
     const { context, selections } = view.cursor;
     const [element] = view.page.elements(view.cursor);
-    if (!element || !view.page.candidates().includes(element)) {
+    if (!element || !view.page.isKeyboardTarget(element)) {
       clearCursor(view);
       updateBoxes(view);
       return;
@@ -470,8 +486,7 @@ function clickFor(
     view.outsidePress = false;
   if (view.outsidePress) return STOP;
   if (ui) {
-    if (current && 'plugin' in current && current.inline === ui)
-      return select ? KEEP_DEFAULT : undefined;
+    if (editorOf(view)?.inline === ui) return select ? KEEP_DEFAULT : undefined;
     if (
       !current ||
       event.button !== 0 ||
@@ -479,9 +494,8 @@ function clickFor(
       (event.type !== 'pointerdown' && event.type !== 'mousedown')
     )
       return;
-    const guarded =
-      'plugin' in current &&
-      (current.submitting || current.deleting || dirty(view, current));
+    const editor = editorOf(view);
+    const guarded = !!editor && (busy(editor) || dirty(view, editor));
     if (!protectInput(view)) closePanel(view, false);
     if (guarded) {
       view.outsidePress = true;
@@ -572,12 +586,9 @@ function clearSelectionOnRouteChange(
   if (stillCurrent) return;
   clearCursor(view);
   if (!editing) return;
-  const current = view.open();
   // Keep the editor and its input open, but invalidate its targets.
   view.selection.set(
-    current && 'plugin' in current
-      ? { ...selection, invalidated: true }
-      : undefined,
+    editorOf(view) ? { ...selection, invalidated: true } : undefined,
   );
 }
 
@@ -681,14 +692,13 @@ function updateMarkers(
       markers.append(marker);
       const control = marker;
       on('click', control, () => openReview(view, id, control));
-      control.addEventListener('pointerenter', () => view.markerFocus.set(id));
-      control.addEventListener('pointerleave', () => {
-        if (!control.matches(':focus')) view.markerFocus.set(undefined);
-      });
-      control.addEventListener('focus', () => view.markerFocus.set(id));
-      control.addEventListener('blur', () => {
-        if (!control.matches(':hover')) view.markerFocus.set(undefined);
-      });
+      // A marker that is pointed at or focused highlights its draft.
+      const point = () =>
+        view.markerFocus.set(
+          control.matches(':hover, :focus') ? id : undefined,
+        );
+      for (const type of ['pointerenter', 'pointerleave', 'focus', 'blur'])
+        control.addEventListener(type, point);
     }
     const sent = index >= pendingCount;
     marker.dataset.sent = String(sent);
@@ -763,13 +773,10 @@ function updateEditorSave(view: Overlay, current: Editor) {
   const { visible, label, input } = editorSaveState(view, current);
   save.hidden = !visible;
   save.disabled = !input;
-  if (
-    save.ariaLabel === label &&
-    save.dataset.text === String(label !== 'Save' || !!current.draft)
-  )
-    return;
-  save.ariaLabel = label;
+  // A new draft shows the check icon. A saved one, or another label, shows text.
   const text = label !== 'Save' || !!current.draft;
+  if (save.ariaLabel === label && save.dataset.text === String(text)) return;
+  save.ariaLabel = label;
   save.dataset.text = String(text);
   if (text) setText(save, label);
   else save.innerHTML = icon('check');
@@ -920,13 +927,13 @@ function updatePage(view: Overlay, measure: boolean) {
   const { points, selected } = inspection;
   if (view.cursor) {
     const [element] = selected;
-    const candidates = view.page.candidates();
-    const index = element ? candidates.indexOf(element) : -1;
-    if (index < 0) clearCursor(view);
+    const at = view.cursorAt;
+    if (!at || !element || !view.page.isKeyboardTarget(element))
+      clearCursor(view);
     else {
       setText(
         view.hint,
-        `Element ${index + 1} of ${candidates.length}. Arrow keys move. Enter opens a review. Escape exits.`,
+        `Element ${at.index + 1} of ${at.count}. Arrow keys move. Enter opens a review. Escape exits.`,
       );
       view.hint.hidden = false;
     }
@@ -940,8 +947,7 @@ function updatePage(view: Overlay, measure: boolean) {
     closePanel(view);
   updateMarkers(view, [...pending, ...sent], pending.length, points);
   // The bar can resize before the pill measures it.
-  view.availability.set(inspection);
-  view.inspection.set({ points, selected });
+  view.inspection.set(inspection);
 }
 
 function openEditor(
@@ -1020,8 +1026,8 @@ function openEditor(
 }
 
 function updateComment(view: Overlay) {
-  const current = view.open();
-  if (!current || !('plugin' in current)) return;
+  const current = editorOf(view);
+  if (!current) return;
   view.warned = false;
   autosize(view.field);
   updateEditorSave(view, current);
@@ -1029,17 +1035,9 @@ function updateComment(view: Overlay) {
 }
 
 async function deleteReview(view: Overlay, id: string) {
-  const current = view.open();
-  if (
-    current &&
-    'plugin' in current &&
-    (current.submitting || current.deleting)
-  )
-    return;
-  const editor =
-    current && 'plugin' in current && current.draft?.id === id
-      ? current
-      : undefined;
+  const current = editorOf(view);
+  if (current && busy(current)) return;
+  const editor = current?.draft?.id === id ? current : undefined;
   if (editor) editor.deleting = true;
   let saved: boolean;
   try {
@@ -1047,14 +1045,7 @@ async function deleteReview(view: Overlay, id: string) {
   } finally {
     if (editor) editor.deleting = false;
   }
-  if (
-    saved &&
-    view.open() === current &&
-    current &&
-    'plugin' in current &&
-    current.draft?.id === id
-  )
-    closePanel(view);
+  if (saved && editor && view.open() === editor) closePanel(view);
 }
 
 /** A tool without an icon shows the first letter of its label, so it never looks like another tool. */
@@ -1099,12 +1090,7 @@ export function createOverlay(
     editable: (draft) => {
       const plugin = plugins.get(draft.tool);
       return (
-        !!plugin &&
-        canEditReview(view, plugin, draft) &&
-        !writeBlock(session) &&
-        !Object.values(view.availability()).some(
-          (ids) => ids instanceof Set && ids.has(draft.id),
-        )
+        !!plugin && canEditReview(view, plugin, draft) && !writeBlock(session)
       );
     },
     highlight: (id) => view.row.set(id),
@@ -1177,12 +1163,6 @@ export function createOverlay(
     tools,
     boxes,
     inspection: signal(undefined),
-    availability: signal({
-      missing: NO_DRAFTS,
-      hidden: NO_DRAFTS,
-      covered: NO_DRAFTS,
-      otherPage: NO_DRAFTS,
-    }),
     updateTooltip,
     hint,
     composer,
@@ -1213,9 +1193,8 @@ export function createOverlay(
   });
   on('click', close, () => closePanel(view));
   on('click', remove, () => {
-    const current = view.open();
-    if (current && 'plugin' in current && current.draft)
-      deleteReview(view, current.draft.id);
+    const draft = editorOf(view)?.draft;
+    if (draft) deleteReview(view, draft.id);
   });
   on('click', save, () => saveEditor(view));
   on('input', panel, () => updateComment(view));
@@ -1228,7 +1207,7 @@ export function createOverlay(
   effect(() => {
     updateComposer(
       composer,
-      view.availability(),
+      view.inspection() ?? NO_AVAILABILITY,
       view.expanded(),
       updateTooltip,
     );
@@ -1257,15 +1236,13 @@ export function createOverlay(
       if (view.cursor) clearCursor(view);
       updateBoxes(view);
     },
+    /** The drafts that the latest page inspection did not find. */
+    missing: () => view.inspection()?.missing ?? NO_DRAFTS,
     /** Whether the instruction holds text that IME composition has not committed yet. */
     composing: () => view.composer.composing,
     dirty() {
-      const current = view.open();
-      return (
-        !!current &&
-        'plugin' in current &&
-        (dirty(view, current) || !!current.submitting)
-      );
+      const current = editorOf(view);
+      return !!current && (dirty(view, current) || !!current.submitting);
     },
     clickFor: (event: MouseEvent, targetable: boolean, ui: Element | null) =>
       clickFor(view, event, targetable, ui),

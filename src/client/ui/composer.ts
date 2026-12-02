@@ -66,7 +66,6 @@ interface Composer {
   composing: boolean;
   readonly delivered: HTMLElement;
   readonly rows: Map<string, Row>;
-  availability?: DraftAvailability;
   hoveredRow?: string;
   confirming: boolean;
 }
@@ -80,11 +79,6 @@ const AGENT_LABELS = {
   ended: 'Session ended',
   connecting: 'Connecting…',
 };
-function activityLabel(agent: string | undefined) {
-  if (agent === 'connected' || agent === 'sent' || agent === 'working')
-    return agent;
-  return 'idle';
-}
 const SEND_ICONS = {
   Send: 'send',
   'Sending…': 'spinner',
@@ -201,7 +195,8 @@ function showRows(
     row.edit.ariaLabel = `Edit review ${number}`;
     row.remove.ariaLabel = `Delete review ${number}`;
     const active = view.root.activeElement;
-    const canOpen = view.actions.editable(draft);
+    const status = statusFor(availability, id);
+    const canOpen = !status && view.actions.editable(draft);
     row.edit.disabled = !canOpen;
     row.element.toggleAttribute('data-editable', canOpen);
     row.remove.disabled = !writable;
@@ -217,8 +212,7 @@ function showRows(
         view.actions.toolLabel(draft.tool),
       );
     }
-    row.check.checked = view.actions.feedback.checked(id, availability.missing);
-    const status = statusFor(availability, id);
+    row.check.checked = view.actions.feedback.checked(id);
     if (status) row.check.setAttribute('aria-describedby', row.status.id);
     else row.check.removeAttribute('aria-describedby');
     row.status.hidden = !status;
@@ -237,11 +231,6 @@ export function dismissEnd(view: Composer) {
   if (!view.confirming) return false;
   askEnd(view, false);
   return true;
-}
-
-function sendFromComposer(view: Composer) {
-  if (view.availability && !view.send.disabled)
-    view.actions.feedback.send(view.availability.missing);
 }
 
 export function createComposer(
@@ -295,13 +284,11 @@ export function createComposer(
   confirmActions.append(tooltipAnchor(cancel), tooltipAnchor(confirmEnd));
   confirm.append(question, confirmActions);
   const pending = createElement('h3', { className: 'pending-count' });
-  const pendingHeading = createElement('div', { className: 'pending-heading' });
   const list = createElement('ol', {
     className: 'pending',
     ariaLabel: 'Pending drafts',
   });
-  pendingHeading.append(pending);
-  content.append(connection, confirm, hint, pendingHeading, list);
+  content.append(connection, confirm, hint, pending, list);
   details.append(content);
 
   const controls = createElement('div', { className: 'composer-controls' });
@@ -374,7 +361,7 @@ export function createComposer(
     askEnd(view, false);
     actions.feedback.end();
   });
-  on('click', send, () => sendFromComposer(view));
+  on('click', send, () => actions.feedback.send());
   on('input', instruction, (event) => {
     autosize(instruction);
     if (!(event instanceof InputEvent && event.isComposing))
@@ -394,12 +381,11 @@ export function createComposer(
       isComposing(event) ||
       event.key !== 'Enter' ||
       !(event.ctrlKey || event.metaKey) ||
-      view.send.disabled ||
       element.dataset.open !== 'true'
     )
       return;
     event.preventDefault();
-    sendFromComposer(view);
+    actions.feedback.send();
   });
   return view;
 }
@@ -421,8 +407,7 @@ export function updateComposer(
       ? 'connecting'
       : transport !== 'connected'
         ? 'offline'
-        : activityLabel(session.activity()?.agent);
-  view.availability = availability;
+        : (session.activity()?.agent ?? 'idle');
   element.dataset.open = String(open);
   element.dataset.connection = transport;
   if (!open) view.hoveredRow = undefined;
@@ -468,7 +453,7 @@ export function updateComposer(
     send.ariaBusy = String(state === 'Sending…');
   }
   setText(view.delivered, state === 'Send' ? '' : state);
-  const blocked = feedback.blocked(availability.missing);
+  const blocked = feedback.blocked();
   send.disabled = !!blocked;
   const tooltip = blocked ?? 'Send your feedback to your agent';
   if (send.dataset.tooltip !== tooltip) {
