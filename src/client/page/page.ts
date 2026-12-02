@@ -1,7 +1,7 @@
 import { createElement } from '@/client/dom';
 import { textDiff } from '@/client/text-diff';
 import type { Plugin } from '@/plugin-api';
-import type { Context, PageResolution, SavedReview, Target } from '@/session';
+import type { Context, SavedReview, Target } from '@/session';
 import type { MarkerPosition } from '@/shared/marker';
 
 import type { ReviewIngress } from '../reviews';
@@ -23,8 +23,6 @@ import {
 
 import css from './page.css?inline';
 
-// Bound each draft's contribution to Send independently of its target count.
-const LOOKUP_INDEX_LIMIT = 16;
 /** Every resolved text anchor of the drafts, unstyled. Browser tests read it to check anchor resolution. */
 const HIGHLIGHT = 'humagent-draft';
 /** The text of the draft that the owner points at, styled as 0.4.0 highlights its targets. */
@@ -59,7 +57,6 @@ interface ResolutionReport {
   readonly hidden: ReadonlySet<string>;
   readonly covered: ReadonlySet<string>;
   readonly otherPage: ReadonlySet<string>;
-  readonly resolution: PageResolution;
 }
 
 interface LocatedReview {
@@ -578,51 +575,31 @@ function resolutionReport(state: PageState): ResolutionReport {
     covered: new Set<string>(),
   } satisfies Record<DraftStatus, Set<string>>;
   const otherPage = new Set<string>();
-  const entries: [string, PageResolution['reviews'][string]][] = [];
   for (const draft of state.pending) {
     const match = state.located.get(draft.id);
     if (!match) {
       otherPage.add(draft.id);
       continue;
     }
-    const { entry, status } = lookupDraft(state, draft, match);
+    const status = draftStatus(state, match);
     if (status) statuses[status].add(draft.id);
-    entries.push([draft.id, entry]);
   }
-  return {
-    ...statuses,
-    otherPage,
-    resolution: {
-      page: state.page,
-      revision: state.route.revision,
-      reviews: Object.fromEntries(entries),
-    },
-  };
+  return { ...statuses, otherPage };
 }
 
-/** List the targets that the source lookup did not find, and give the status of the draft. */
-function lookupDraft(
+/** A draft is missing if the source lookup did not find one of its targets. */
+function draftStatus(
   state: PageState,
-  draft: SavedReview,
   match: LocatedReview,
-): { entry: PageResolution['reviews'][string]; status?: DraftStatus } {
-  const unresolved: number[] = [];
-  const entry = {
-    draftVersion: draft.draftVersion,
-    revision: draft.context.revision,
-    unresolved,
-  };
+): DraftStatus | undefined {
   let status: DraftStatus | undefined;
   for (const index of match.targets.keys()) {
     const target = targetState(state, match, index);
+    if (target === 'missing' || target === 'missing-text') return 'missing';
     if (target === 'covered') status = 'covered';
     else if (target === 'hidden') status ??= 'hidden';
-    if (target !== 'missing' && target !== 'missing-text') continue;
-    if (unresolved.length === LOOKUP_INDEX_LIMIT)
-      return { entry: { ...entry, partial: true }, status: 'missing' };
-    unresolved.push(index);
   }
-  return { entry, status: unresolved.length ? 'missing' : status };
+  return status;
 }
 
 /** Select every target of a draft, or nothing unless the page shows them all. */

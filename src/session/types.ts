@@ -16,8 +16,6 @@ type TargetLocator = {
   readonly selector?: string;
   readonly text?: string;
   readonly point?: MarkerPosition;
-  /** Only missing targets are marked at Send. */
-  readonly found?: false;
 };
 
 export interface Target extends TargetLocator {
@@ -130,25 +128,6 @@ export interface Session extends SessionDetails {
   readonly changeOrder: number;
 }
 
-export interface PageResolution {
-  readonly page: string;
-  /** The revision of the document the caller searched. */
-  readonly revision: string;
-  readonly reviews: Readonly<
-    Record<
-      string,
-      {
-        /** The draft's recorded revision when the caller resolved its targets. */
-        readonly revision: string;
-        readonly draftVersion: number;
-        /** Unlisted target indexes are unknown when the lookup is partial. */
-        readonly partial?: true;
-        readonly unresolved: readonly number[];
-      }
-    >
-  >;
-}
-
 type Transitions =
   | {
       readonly type: 'saveDraft';
@@ -171,7 +150,6 @@ type Transitions =
       readonly id: string;
       readonly revision: string;
       readonly checked: readonly string[];
-      readonly resolution?: PageResolution;
     }
   | { readonly type: 'take'; readonly receipt: string }
   | { readonly type: 'complete'; readonly receipt: string }

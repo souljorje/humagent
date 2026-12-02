@@ -4,10 +4,8 @@ import { LIMITS } from '@/shared/limits';
 import type {
   Change,
   ChangeInput,
-  PageResolution,
   ReviewData,
   ReviewInput,
-  SavedReview,
   Session,
   Target,
 } from './types';
@@ -22,7 +20,6 @@ export function readJson<T>(value: T): T {
 }
 
 function validateTarget(target: Target) {
-  ensure(target.found === undefined, 'Target resolution belongs to Send');
   for (const field of ['id', 'selector', 'text'] as const)
     if (target[field] !== undefined)
       text(target[field], 'Target ' + field, LIMITS.text, true);
@@ -146,38 +143,4 @@ export function pendingReviews(session: Session) {
     session.feedback.flatMap((feedback) => feedback.reviewIds),
   );
   return session.reviews.filter(({ id }) => !sent.has(id));
-}
-
-export function markMissingTargets(
-  review: SavedReview,
-  revision: string,
-  resolution?: PageResolution,
-) {
-  if (
-    resolution?.revision !== revision ||
-    resolution.page !== review.context.page
-  )
-    return review;
-  if (!Object.hasOwn(resolution.reviews, review.id)) return review;
-  const entry = resolution.reviews[review.id];
-  if (
-    !entry ||
-    entry.draftVersion !== review.draftVersion ||
-    entry.revision !== review.context.revision ||
-    !entry.unresolved.length ||
-    entry.unresolved.some(
-      (index) => index < 0 || index >= review.targets.length,
-    )
-  )
-    return review;
-
-  // Unlisted indexes are found in a complete lookup and unknown in a partial one.
-  // Only explicit misses need a stored flag in either case.
-  const missing = new Set(entry.unresolved);
-  return {
-    ...review,
-    targets: review.targets.map((target, index) =>
-      missing.has(index) ? { ...target, found: false as const } : target,
-    ),
-  };
 }

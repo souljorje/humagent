@@ -118,16 +118,12 @@ function sendReady(flow: SendFlow, saving?: SendFlow['saving']) {
     }
     const view = session.snapshot()?.session;
     if (!view) return false;
-    const { resolution, missing } = page.lookup(view.pending, view.sent);
+    const { missing } = page.lookup(view.pending, view.sent);
     const ids = view.pending.flatMap(({ id }) =>
       sendable(id, missing) ? [id] : [],
     );
     if (!ids.length && !view.instruction.trim()) return false;
-    return session.send({
-      revision: resolution.revision,
-      resolution,
-      checked: ids,
-    });
+    return session.send({ revision: page.route.revision, checked: ids });
   });
 }
 

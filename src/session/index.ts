@@ -12,7 +12,6 @@ export type {
   Context,
   Delivery,
   Feedback,
-  PageResolution,
   Receipt,
   Result,
   Review,

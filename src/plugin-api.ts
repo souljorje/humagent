@@ -16,7 +16,6 @@ export interface Target {
     readonly suffix?: string;
   };
   readonly point?: { readonly x: number; readonly y: number };
-  readonly found?: false;
 }
 
 export interface DraftInput {

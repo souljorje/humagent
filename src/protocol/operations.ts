@@ -43,27 +43,6 @@ function defineOperations<const T extends Record<string, Operation>>(
   return entries;
 }
 
-const pageLookup = z.strictObject({
-  page: nonempty(),
-  revision: nonempty(),
-  reviews: z.record(
-    nonempty(),
-    z.strictObject({
-      draftVersion: z.int().check(z.gt(0)),
-      revision: nonempty(),
-      // Unlisted targets in a partial lookup have unknown results.
-      partial: z.optional(z.literal(true)),
-      unresolved: z.readonly(
-        z
-          .array(z.int())
-          .check(
-            z.refine((indexes) => new Set(indexes).size === indexes.length),
-          ),
-      ),
-    }),
-  ),
-});
-
 export const operations = defineOperations({
   wait: {
     description:
@@ -180,7 +159,6 @@ export const operations = defineOperations({
       checked: z.readonly(
         z.array(nonempty()).check(z.maxLength(LIMITS.pending)),
       ),
-      resolution: z.optional(pageLookup),
     }),
     roles: ['owner'],
     output: output<OwnerSnapshot & { readonly feedback: Feedback }>(),

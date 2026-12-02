@@ -10,7 +10,6 @@ const target = z.strictObject({
   id: z.optional(z.string()),
   selector: z.optional(z.string()),
   text: z.optional(z.string()),
-  found: z.optional(z.literal(false)),
   anchor: z.optional(
     z.strictObject({
       start: z.optional(z.int().check(z.nonnegative())),

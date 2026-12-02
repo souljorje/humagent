@@ -180,7 +180,7 @@ The server rejects `__proto__`, `constructor`, and `prototype` keys at every dep
 
 Targets include the source URL, selector, and up to 4,000 characters of normalized text. They include a stable ID and quote context when available. The marker stays at the click point, and the agent does not receive its coordinates.
 
-Targets describe rendered content, not guaranteed source lines. Missing or ambiguous targets remain unavailable.
+Targets describe rendered content, not guaranteed source lines. Missing or ambiguous targets remain unavailable. Send skips each draft with a target that the page did not find. That draft stays pending.
 
 Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP revision follows the attached document, not nested frames, fragments, or status reads. File changes also trigger revision checks. After a file change, the workspace reloads the page once, unless an editor is open. Stale feedback cannot be silently rebound. See [refresh and recovery](usage.md#refresh-and-recovery).
 

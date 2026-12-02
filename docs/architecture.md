@@ -68,7 +68,7 @@ flowchart LR
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
 - Native forms with `data-humagent-form` belong to the client core. The client saves one draft per form key.
-- Keep captured targets tied to their page and revision. Leave ambiguous matches unresolved. Only a known miss sets `found: false`.
+- Keep captured targets tied to their page and revision. Leave ambiguous matches unresolved.
 - Previews change the browser DOM and can be undone. Never save a running app's DOM as source.
 - The client can reconnect to receive snapshots. A refused write requires a new user action.
 

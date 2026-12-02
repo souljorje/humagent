@@ -1,7 +1,6 @@
 import { LIMITS } from '@/shared/limits';
 
 import {
-  markMissingTargets,
   orderChanges,
   pendingReviews,
   readJson,
@@ -228,11 +227,6 @@ function send(session: Session, write: Operation<'send'>): Session {
     ...(instruction === undefined ? {} : { instruction }),
   };
   return commit(session, write.at, {
-    reviews: session.reviews.map((review) =>
-      checked.has(review.id)
-        ? markMissingTargets(review, write.revision, write.resolution)
-        : review,
-    ),
     instruction: '',
     feedback: [...session.feedback, feedback],
   });
