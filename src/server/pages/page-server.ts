@@ -9,8 +9,8 @@ import {
   LIVE_HEARTBEAT_MS,
   LIVE_PATH,
   type LiveMessage,
+  type LiveSnapshot,
   OPEN_PATH,
-  type OwnerSnapshot,
 } from '@/protocol';
 import { ASSET_PREFIX, type Assets, noStore } from '@/server/assets';
 import { authorizeLive } from '@/server/bridge/access';
@@ -25,7 +25,7 @@ import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
 
-const snapshotMessage = (view: OwnerSnapshot) =>
+const snapshotMessage = (view: LiveSnapshot) =>
   JSON.stringify({
     event: 'snapshot',
     serverVersion: version,
@@ -74,7 +74,7 @@ function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
 export interface PageServer {
   readonly origin: string;
   viewing(): boolean;
-  publish(snapshot: OwnerSnapshot): void;
+  publish(snapshot: LiveSnapshot): void;
   close(): Promise<void>;
 }
 
@@ -82,7 +82,7 @@ export async function startPageServer(
   { entryPath, fallback, upgrade }: PageSource,
   key: string,
   { assets, join }: Assets,
-  snapshot: () => OwnerSnapshot | undefined,
+  snapshot: () => LiveSnapshot | undefined,
   register: (app: Hono<Env>, origin: () => string) => void,
   port = 0,
 ): Promise<PageServer> {

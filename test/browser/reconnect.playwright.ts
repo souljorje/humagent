@@ -6,6 +6,7 @@ import {
   type LiveMessage,
   type OpenOnlyResult,
   RPC_PATH,
+  type WaitResult,
 } from '../../src/protocol';
 import { version } from '../../src/server/version';
 import { ownerClient } from '../fixtures';
@@ -80,12 +81,15 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     event: 'snapshot',
     serverVersion: version,
     version: 0,
+    agent: 'idle',
+    canSend: false,
     session: {
       id: opened.session,
       source: opened.source,
       title: 'Humagent demo',
       createdAt: 0,
       ended: false,
+      hasUnfinishedFeedback: false,
       instruction: '',
       pending: [],
       sent: [],
@@ -178,9 +182,18 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     await expect.poll(() => sockets.length).toBe(index + 2);
   }
 
-  sockets.at(-1)!.send(JSON.stringify(snapshot));
+  // The early submission already returned a newer version than this frame.
+  sockets.at(-1)!.send(
+    JSON.stringify({
+      ...snapshot,
+      session: { ...snapshot.session, ended: true },
+    } satisfies LiveMessage),
+  );
   await humagent.ready();
   await expect(banner).toBeHidden();
+  await expect(
+    page.getByRole('checkbox', { name: /^Page submission/ }),
+  ).toBeVisible();
   await expect(save).toBeEnabled();
   await editor.press('Escape');
   const toolbar = page.getByRole('toolbar');
@@ -215,12 +228,17 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     'Session access refused. Open the private link again.',
   );
 
-  // A snapshot from another server version stops the connection.
+  // Detect the changed version even if the server uses the old frame shape.
   await page.reload();
   await expect.poll(() => sockets.length).toBe(delays.length + 4);
-  sockets
-    .at(-1)!
-    .send(JSON.stringify({ ...snapshot, serverVersion: version + '-next' }));
+  sockets.at(-1)!.send(
+    JSON.stringify({
+      event: snapshot.event,
+      version: snapshot.version,
+      session: { ...snapshot.session, hasUnfinishedFeedback: undefined },
+      serverVersion: version + '-next',
+    }),
+  );
   await expectStopped(page, sockets, 'Humagent was updated. Reload the page.');
 
   // The view probe of a gone session answers 404.
@@ -261,4 +279,115 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   await expect(early).toHaveText('Humagent could not start. Reload the page.');
   expect(sockets).toHaveLength(delays.length + 5);
   expect(draftRequests).toBe(1);
+});
+
+test('End keeps the owner connected until feedback completes and stops even if the final frame is lost', async ({
+  page,
+  humagent,
+}) => {
+  let holdEnd = true;
+  const endFrame = Promise.withResolvers<void>();
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(`**${LIVE_PATH}`, (socket) => {
+    sockets.push(socket);
+    const server = socket.connectToServer();
+    server.onMessage((data) => {
+      const message = JSON.parse(String(data)) as LiveMessage;
+      if (holdEnd && message.event === 'snapshot' && message.session.ended) {
+        endFrame.resolve();
+        return;
+      }
+      socket.send(data);
+    });
+  });
+  const opened = await humagent.demo();
+  const source = opened.source.value;
+  const composer = page.getByRole('region', { name: 'Feedback composer' });
+  const instruction = composer.getByRole('textbox', { name: 'Instruction' });
+  await instruction.fill('Review the demo.');
+  const receive = await humagent.wait(source);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  const delivery = await receive();
+  if (!('receipt' in delivery)) throw new Error('Missing receipt');
+  expect(delivery.feedback).toMatchObject([
+    { instruction: 'Review the demo.', reviews: [] },
+  ]);
+
+  const end = composer.getByRole('button', { name: 'End session' });
+  const question = composer.getByRole('group', { name: 'End session' });
+  await end.click();
+  await question.getByRole('button', { name: 'End session' }).click();
+  await endFrame.promise;
+  // The HTTP reply locks the UI before any ended snapshot reaches this socket.
+  await expect(composer.getByRole('alert')).toHaveText('Session ended.');
+  await expect(instruction).toBeDisabled();
+  await humagent.ready();
+
+  holdEnd = false;
+  await page.reload();
+  await humagent.ready();
+  await expect(composer.getByRole('alert')).toHaveText('Session ended.');
+  await expect(instruction).toBeDisabled();
+  const done = await humagent
+    .run('wait', source, '--done', delivery.receipt, '--no-open')
+    .result<WaitResult>();
+  expect(done).toEqual({ status: 'ended', session: opened.session });
+  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+  await expect(composer.getByRole('alert')).toHaveText('Session ended.');
+
+  // A terminal End reply must stop retries even when the access probe is unavailable.
+  holdEnd = true;
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 5000));
+  await humagent.demo();
+  const viewPath = `**${RPC_PATH}/view`;
+  await page.route(viewPath, (route) => route.abort());
+  const terminalReply = Promise.withResolvers<void>();
+  const replyReady = Promise.withResolvers<void>();
+  await page.route(
+    `**${RPC_PATH}/endSession`,
+    async (route) => {
+      const response = await route.fetch();
+      replyReady.resolve();
+      await terminalReply.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  try {
+    await end.click();
+    await question.getByRole('button', { name: 'End session' }).click();
+    await replyReady.promise;
+    await expect(
+      page.getByText('Connection lost. Reconnecting…'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    const count = sockets.length;
+    await page.clock.runFor(1000);
+    await expect.poll(() => sockets.length).toBe(count + 1);
+  } finally {
+    terminalReply.resolve();
+  }
+  await expectStopped(page, sockets, 'Session ended.');
+  await page.unroute(viewPath);
+
+  // The closed listener cannot confirm End when both messages are lost.
+  await humagent.demo();
+  let endStatus: number | undefined;
+  await page.route(`**${RPC_PATH}/endSession`, async (route) => {
+    endStatus = (await route.fetch()).status();
+    await route.abort();
+  });
+  const failedProbe = page.waitForEvent('requestfailed', (request) =>
+    request.url().endsWith(RPC_PATH + '/view'),
+  );
+  await end.click();
+  await question.getByRole('button', { name: 'End session' }).click();
+  await expect.poll(() => endStatus).toBe(200);
+  expect((await failedProbe).failure()?.errorText).toBe(
+    'net::ERR_CONNECTION_REFUSED',
+  );
+  await expect(page.getByText('Connection lost. Reconnecting…')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(page.getByText('Session ended.', { exact: true })).toBeHidden();
 });

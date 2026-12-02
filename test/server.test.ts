@@ -1027,15 +1027,31 @@ test('Send marks known misses from compact lookups and leaves stale or incomplet
 
 test('wait ownership is checked before side effects and released on disconnect', async () => {
   const root = fixture('wait');
-  const server = cliRunner(path.join(root, 'state'));
+  const home = path.join(root, 'state');
+  const server = cliRunner(home);
   const source = sourceFixture(root);
   const abort = new AbortController();
+  const snapshots: SnapshotMessage[] = [];
+  let socket: InstanceType<typeof Socket> | undefined;
   try {
     const open = (await server.run('wait', source, '--no-wait', '--no-open'))
       .value;
     const { client: owner } = ownerClient(open);
-    const agent = agentClient(server.record());
+    let agent = agentClient(server.record());
     const snapshot = await owner.saveDraft({ review: sampleReview(source) });
+    const stored = path.join(home, 'sessions', open.session + '.json');
+    const savedJson = fs.readFileSync(stored, 'utf8');
+    socket = connectOwner(open, (message) => {
+      if (message.event === 'snapshot') snapshots.push(message);
+    });
+    const idle = await nextActivity(snapshots, 'idle', false);
+    assert.equal(idle.version, snapshot.version);
+    assert.equal(idle.session.hasUnfinishedFeedback, false);
+    assert.deepEqual(idle.session, snapshot.session);
+    assert.deepEqual(await owner.view({}), {
+      version: snapshot.version,
+      session: snapshot.session,
+    });
     const revision = snapshot.session.pending[0].context.revision;
     await assert.rejects(
       () => owner.send({ revision, checked: [snapshot.reviewId] }),
@@ -1045,6 +1061,10 @@ test('wait ownership is checked before side effects and released on disconnect',
       .wait({ source }, { signal: abort.signal })
       [Symbol.asyncIterator]();
     assert.equal((await waiting.next()).value?.event, 'opened');
+    assert.equal(
+      (await nextActivity(snapshots, 'connected', true)).version,
+      idle.version,
+    );
     await assert.rejects(
       () =>
         opened(agent.wait({ source, openOnly: true, done: 'wrong-receipt' })),
@@ -1056,29 +1076,94 @@ test('wait ownership is checked before side effects and released on disconnect',
     );
     abort.abort();
     await assert.rejects(() => waiting.next(), { name: 'AbortError' });
-    await until(async () => {
-      const state = await agent.status({ session: open.session });
-      return 'agent' in state && state.agent === 'idle';
-    }, 'Disconnect must release the waiter');
+    const disconnected = await nextActivity(snapshots, 'idle', false);
+    assert.equal(disconnected.version, idle.version);
+    assert.deepEqual(disconnected.session, idle.session);
+    assert.equal(fs.readFileSync(stored, 'utf8'), savedJson);
     await assert.rejects(
       () => owner.send({ revision, checked: [snapshot.reviewId] }),
       guard('AGENT_UNAVAILABLE'),
     );
 
+    const waitingAgain = agent.wait({ source })[Symbol.asyncIterator]();
+    assert.equal((await waitingAgain.next()).value?.event, 'opened');
+    await nextActivity(snapshots, 'connected', true);
+    const instruction = 'Review the page.';
+    await owner.setInstruction({ instruction });
+    await nextActivity(snapshots, 'connected', true);
+    const sent = await owner.send({ revision, checked: [] });
+    assert.equal(sent.session.hasUnfinishedFeedback, true);
+    assert.deepEqual(Object.keys(sent).sort(), [
+      'feedback',
+      'session',
+      'version',
+    ]);
+    assert.equal(
+      (await nextActivity(snapshots, 'sent', true)).version,
+      sent.version,
+    );
+    const working = await nextActivity(snapshots, 'working', true);
+    assert.equal(working.version, sent.version + 1);
+    assert.equal(working.session.hasUnfinishedFeedback, true);
+    assert.deepEqual(working.session.sent, []);
+    const delivered = (await waitingAgain.next()).value;
+    assert.ok(
+      delivered?.event === 'result' &&
+        'status' in delivered.result &&
+        delivered.result.status === 'feedback',
+    );
+    assert.deepEqual(delivered.result.feedback[0].reviews, []);
+    assert.equal(delivered.result.feedback[0].instruction, instruction);
+    assert.equal((await waitingAgain.next()).done, true);
+
+    await server.stop();
+    const reopened = (
+      await server.run('wait', source, '--no-wait', '--no-open')
+    ).value;
+    assert.equal(reopened.session, open.session);
+    agent = agentClient(server.record());
+    socket = connectOwner(reopened, (message) => {
+      if (message.event === 'snapshot') snapshots.push(message);
+    });
+    const recovered = await nextActivity(snapshots, 'sent', true);
+    assert.equal(recovered.version, working.version);
+    assert.deepEqual(recovered.session, working.session);
+    const second = await ownerClient(reopened).client.send({
+      revision,
+      checked: [snapshot.reviewId],
+    });
+    assert.equal(
+      (await nextActivity(snapshots, 'sent', true)).version,
+      second.version,
+    );
     const next = agent.wait({ source })[Symbol.asyncIterator]();
     assert.equal((await next.next()).value?.event, 'opened');
-    await owner.send({ revision, checked: [snapshot.reviewId] });
+    assert.equal(
+      (await nextActivity(snapshots, 'sent', true)).version,
+      second.version,
+    );
+    const retaken = await nextActivity(snapshots, 'working', true);
+    assert.equal(retaken.version, second.version + 1);
     const frame = (await next.next()).value;
     assert.ok(
       frame?.event === 'result' &&
         'status' in frame.result &&
         frame.result.status === 'feedback',
     );
+    assert.equal(frame.result.feedback[1].reviews[0].id, snapshot.reviewId);
     const receipt = frame.result.receipt;
     const pending = agent
       .wait({ source, done: receipt })
       [Symbol.asyncIterator]();
     assert.equal((await pending.next()).value?.event, 'opened');
+    const completed = await nextActivity(snapshots, 'idle', false);
+    assert.equal(completed.version, retaken.version + 1);
+    assert.equal(completed.session.hasUnfinishedFeedback, false);
+    assert.deepEqual(completed.session.sent, []);
+    assert.equal(
+      (await nextActivity(snapshots, 'connected', true)).version,
+      completed.version,
+    );
     await assert.rejects(
       () => opened(agent.wait({ source, done: receipt, openOnly: true })),
       guard('LISTENER_ACTIVE'),
@@ -1087,12 +1172,20 @@ test('wait ownership is checked before side effects and released on disconnect',
     assert.equal(ended.id, open.session);
     assert.equal(ended.ended, true);
     assert.equal(ended.agent, 'idle');
+    const final = await nextActivity(snapshots, 'idle', false);
+    assert.equal(final.version, completed.version + 1);
+    assert.equal(final.session.ended, true);
+    assert.equal(final.session.hasUnfinishedFeedback, false);
     assert.deepEqual((await pending.next()).value, {
       event: 'result',
       result: { status: 'ended', session: open.session },
     });
+    await assert.rejects(() => rawStatus(new URL(reopened.url).origin, '/'), {
+      code: 'ECONNREFUSED',
+    });
   } finally {
     abort.abort();
+    socket?.close();
     await server.stop();
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -1233,6 +1326,36 @@ const { WebSocket: Socket } = createRequire(
   ) => EventTarget & { close(): void };
 };
 
+type SnapshotMessage = Extract<LiveMessage, { event: 'snapshot' }>;
+
+function connectOwner(
+  opened: Parameters<typeof ownerClient>[0],
+  receive: (message: LiveMessage) => void,
+) {
+  const { origin, key } = ownerClient(opened);
+  const socket = new Socket(
+    origin.replace('http:', 'ws:') + LIVE_PATH,
+    [LIVE_PROTOCOL, LIVE_KEY_PREFIX + key],
+    { origin },
+  );
+  socket.addEventListener('message', (event) =>
+    receive(JSON.parse(String((event as MessageEvent).data))),
+  );
+  return socket;
+}
+
+async function nextActivity(
+  snapshots: SnapshotMessage[],
+  agent: SnapshotMessage['agent'],
+  canSend: boolean,
+) {
+  await until(() => snapshots.length, `The owner receives ${agent} activity`);
+  const snapshot = snapshots.shift()!;
+  assert.equal(snapshot.agent, agent);
+  assert.equal(snapshot.canSend, canSend);
+  return snapshot;
+}
+
 for (const executable of ['node', 'bun']) {
   test(
     `a ${executable} server publishes committed versions and a heartbeat on one live path`,
@@ -1252,14 +1375,7 @@ for (const executable of ['node', 'bun']) {
         );
         assert.equal(started.runtime, executable);
         const messages: LiveMessage[] = [];
-        socket = new Socket(
-          origin.replace('http:', 'ws:') + LIVE_PATH,
-          [LIVE_PROTOCOL, LIVE_KEY_PREFIX + key],
-          { origin },
-        );
-        socket.addEventListener('message', (event) =>
-          messages.push(JSON.parse(String((event as MessageEvent).data))),
-        );
+        socket = connectOwner(result, (message) => messages.push(message));
         await until(
           () => messages.length > 0,
           'The owner receives a snapshot on connect',

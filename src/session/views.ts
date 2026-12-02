@@ -42,15 +42,24 @@ export function ownerView(session: Session) {
   const ids = new Set(pending.map(({ id }) => id));
   return {
     ...detailsOf(session),
+    hasUnfinishedFeedback: session.feedback.length > 0,
     pending,
     sent: session.reviews.filter(({ id }) => !ids.has(id)),
   };
 }
 
-function agentState(session: Session, waiting: boolean, working: boolean) {
+export function agentState(
+  session: Session,
+  waiting: boolean,
+  working: boolean,
+) {
   if (working) return 'working';
   if (session.feedback.length) return 'sent';
   return waiting ? 'connected' : 'idle';
+}
+
+export function canSend(session: Session, waiting: boolean) {
+  return !session.ended && (waiting || session.feedback.length > 0);
 }
 
 export function agentView(session: Session, waiting = false, working = false) {

@@ -11,6 +11,7 @@ import {
   type Runtime,
 } from '@/server/runtime';
 import { getSession } from '@/server/sessions/store';
+import { canSend } from '@/session/views';
 import { ensure } from '@/shared/validate';
 
 import type { Access } from './access';
@@ -96,7 +97,7 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
     const session = ownerSession(runtime, access);
     ensure(!session.ended, 'Session has ended', 'ENDED', 410);
     ensure(
-      runtime.waiting.has(session.id) || session.feedback.length,
+      canSend(session, runtime.waiting.has(session.id)),
       'Start an agent wait before sending feedback',
       'AGENT_UNAVAILABLE',
       409,

@@ -162,6 +162,7 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
         source: { kind: 'file', value: '/index.html' },
         instruction: '',
         ended: false,
+        hasUnfinishedFeedback: false,
         pending: [item],
         sent: [],
       },

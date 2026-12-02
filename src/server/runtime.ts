@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 
 import {
   type AgentView,
+  type LiveSnapshot,
   OPEN_PATH,
   type OpenedSession,
   type OpenOnlyResult,
@@ -17,6 +18,7 @@ import {
   type Session,
   type Write,
 } from '@/session';
+import { agentState, canSend } from '@/session/views';
 import { ensure } from '@/shared/validate';
 
 import { type Assets, loadAssets } from './assets';
@@ -65,6 +67,15 @@ export function ownerSnapshot(session: Session): OwnerSnapshot {
   return { version: session.version, session: ownerView(session) };
 }
 
+function liveSnapshot(runtime: Runtime, session: Session): LiveSnapshot {
+  const waiting = runtime.waiting.has(session.id);
+  return {
+    ...ownerSnapshot(session),
+    agent: agentState(session, waiting, runtime.working.has(session.id)),
+    canSend: canSend(session, waiting),
+  };
+}
+
 export function agentStatus(runtime: Runtime, session: Session) {
   return agentView(
     session,
@@ -96,7 +107,7 @@ async function startPage(
       runtime.assets,
       () => {
         const current = runtime.store.sessions.get(id);
-        return current && ownerSnapshot(current);
+        return current && liveSnapshot(runtime, current);
       },
       (app, origin) =>
         registerRpc(
@@ -160,10 +171,10 @@ export function openedSession(
   };
 }
 
-function publish(runtime: Runtime, session: Session, removed: boolean) {
+function publish(runtime: Runtime, session: Session, removed = false) {
   const page = runtime.pages.get(session.id);
   if (!page) return;
-  const view = ownerSnapshot(session);
+  const view = liveSnapshot(runtime, session);
   if (!removed) {
     page.then((server) => server.publish(view)).catch(() => {});
     return;
@@ -175,6 +186,11 @@ function publish(runtime: Runtime, session: Session, removed: boolean) {
   });
   runtime.retired.add(retired);
   retired.finally(() => runtime.retired.delete(retired)).catch(() => {});
+}
+
+function publishCurrent(runtime: Runtime, id: string) {
+  const session = runtime.store.sessions.get(id);
+  if (session) publish(runtime, session);
 }
 
 function endedSnapshot(session: Session): Session {
@@ -198,8 +214,8 @@ function removeSession(runtime: Runtime, session: Session) {
   commit(runtime.store, null, session.id);
   runtime.working.delete(session.id);
   const snapshot = endedSnapshot(session);
-  publish(runtime, snapshot, true);
   settleEnded(runtime, session.id);
+  publish(runtime, snapshot, true);
   return snapshot;
 }
 
@@ -230,7 +246,8 @@ export function change(
   if (!result.session)
     return { ...result, snapshot: removeSession(runtime, session) };
   if (!result.session.receipt) runtime.working.delete(session.id);
-  if (result.session !== session) publish(runtime, result.session, false);
+  if (input.type === 'end') settleEnded(runtime, session.id);
+  if (result.session !== session) publish(runtime, result.session);
   return { ...result, snapshot: result.session };
 }
 
@@ -246,37 +263,42 @@ export function endSession(
     role,
     discard,
   });
-  // A session that keeps its feedback stays stored as ended.
-  settleEnded(runtime, id);
   return snapshot;
 }
 
-export function release(runtime: Runtime, id: string, waiter: Waiter) {
+function release(runtime: Runtime, id: string, waiter: Waiter) {
   if (runtime.waiting.get(id) !== waiter) return false;
   runtime.waiting.delete(id);
   waiter.signal.removeEventListener('abort', waiter.onAbort);
   return true;
 }
 
-export function settle(
+function settle(
   runtime: Runtime,
   id: string,
   waiter: Waiter,
   result: WaitResult,
 ) {
-  if (release(runtime, id, waiter)) waiter.resolve(result);
+  if (!release(runtime, id, waiter)) return false;
+  waiter.resolve(result);
+  return true;
+}
+
+function interrupt(runtime: Runtime, id: string, waiter: Waiter) {
+  if (settle(runtime, id, waiter, { status: 'interrupted', session: id }))
+    publishCurrent(runtime, id);
 }
 
 export function reserve(runtime: Runtime, id: string, signal: AbortSignal) {
   const waiter: Waiter = {
     ...Promise.withResolvers<WaitResult>(),
     signal,
-    onAbort: () =>
-      settle(runtime, id, waiter, { status: 'interrupted', session: id }),
+    onAbort: () => interrupt(runtime, id, waiter),
   };
   runtime.waiting.set(id, waiter);
   signal.addEventListener('abort', waiter.onAbort, { once: true });
   if (signal.aborted) waiter.onAbort();
+  else publishCurrent(runtime, id);
   return waiter;
 }
 
@@ -285,17 +307,21 @@ export function deliver(runtime: Runtime, session: Session) {
   const waiter = runtime.waiting.get(id);
   if (!waiter) return;
   try {
-    const { delivery } = change(runtime, session, {
+    const { delivery, session: taken } = write(runtime.store, session, {
       type: 'take',
       role: 'agent',
       receipt: randomUUID(),
+      at: Date.now(),
     });
-    if (delivery) {
+    if (delivery && taken) {
       runtime.working.add(id);
       settle(runtime, id, waiter, { ...delivery, session: id });
+      publish(runtime, taken);
     }
   } catch (error) {
-    if (release(runtime, id, waiter)) waiter.reject(error);
+    if (!release(runtime, id, waiter)) return;
+    waiter.reject(error);
+    publishCurrent(runtime, id);
   }
 }
 
@@ -319,8 +345,7 @@ export function createRuntime(directory: string, claim: Claim): Runtime {
 
 async function shutDown(runtime: Runtime) {
   clearInterval(runtime.sweep);
-  for (const [id, waiter] of runtime.waiting)
-    settle(runtime, id, waiter, { status: 'interrupted', session: id });
+  for (const [id, waiter] of runtime.waiting) interrupt(runtime, id, waiter);
   try {
     const pages = Array.from(runtime.pages.values(), async (page) =>
       (await page).close(),

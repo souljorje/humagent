@@ -264,6 +264,7 @@ test('set, edit, clear, and send the owner instruction once', () => {
     instruction: 'First',
   });
   assert.equal(ownerView(session).instruction, 'First');
+  assert.equal(ownerView(session).hasUnfinishedFeedback, false);
   const limit = 'a'.repeat(LIMITS.instruction);
   session = update(session, { type: 'setInstruction', instruction: limit });
   assert.equal(ownerView(session).instruction, limit);
@@ -281,6 +282,10 @@ test('set, edit, clear, and send the owner instruction once', () => {
   assert.deepEqual(session.feedback[0].reviewIds, []);
   assert.equal(session.feedback[0].instruction, instruction);
   assert.equal(ownerView(session).instruction, '');
+  const ended = ownerView(update(session, { type: 'end' }));
+  assert.equal(ended.ended, true);
+  assert.equal(ended.hasUnfinishedFeedback, true);
+  assert.deepEqual(ended.sent, []);
   session = update(session, { type: 'setInstruction', instruction: '   ' });
   refusal(
     session,

@@ -293,6 +293,7 @@ test('the built client binds operations and sends owner credentials only in a he
       title: 'Page',
       createdAt: 1,
       ended: false,
+      hasUnfinishedFeedback: false,
       instruction: '',
       source: opened.source,
       pending: [],

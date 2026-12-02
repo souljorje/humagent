@@ -43,11 +43,19 @@ export interface OwnerSnapshot {
   readonly session: ReturnType<typeof ownerView>;
 }
 
+/** Live state that can change without a persisted session write. */
+export interface OwnerActivity {
+  readonly agent: AgentView['agent'];
+  readonly canSend: boolean;
+}
+
+export type LiveSnapshot = OwnerSnapshot & OwnerActivity;
+
 export type LiveMessage =
   | ({
       readonly event: 'snapshot';
       readonly serverVersion: string;
-    } & OwnerSnapshot)
+    } & LiveSnapshot)
   | { readonly event: 'heartbeat' };
 
 export type ErrorBody = Readonly<z.infer<typeof errorBody>>;

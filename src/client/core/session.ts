@@ -6,6 +6,7 @@ import {
   LIVE_PATH,
   LIVE_PROTOCOL,
   type LiveMessage,
+  type OwnerActivity,
   type OwnerSnapshot,
 } from '@/protocol/contracts';
 import { errorMessage } from '@/shared/errors';
@@ -17,6 +18,7 @@ const RETRY_DELAYS = [1000, 2000, 5000, 10000];
 const WRITE_TIMEOUT_MS = 10000;
 const UPDATED = 'Humagent was updated. Reload the page.';
 const GONE = 'This session no longer exists.';
+const ENDED = 'Session ended.';
 
 interface Runtime {
   readonly client: Client;
@@ -26,6 +28,7 @@ interface Runtime {
   readonly serverVersion: string;
   readonly connection: Signal<Connection>;
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
+  readonly activity: Signal<OwnerActivity | undefined>;
   readonly error: Signal<string>;
   readonly writing: Signal<Promise<OwnerSnapshot | string> | undefined>;
   readonly finishOpening: () => void;
@@ -88,14 +91,20 @@ function stop(runtime: Runtime, message: string) {
 }
 
 function receive(runtime: Runtime, next: OwnerSnapshot) {
-  if (runtime.connection() === 'stopped') return;
   const current = runtime.snapshot();
   if (current && next.version <= current.version) return;
+  const { ended, hasUnfinishedFeedback } = next.session;
+  const isTerminal = ended && !hasUnfinishedFeedback;
+  // A terminal write reply can explain a gone-session probe that arrived first.
+  if (
+    runtime.connection() === 'stopped' &&
+    (!isTerminal || runtime.error() !== GONE)
+  )
+    return;
   runtime.accept(next);
   runtime.snapshot.set(next);
-  if (!next.session.ended) return;
-  if (next.session.sent.length) runtime.error.set('Session ended.');
-  else stop(runtime, 'Session ended.');
+  if (ended) runtime.error.set(ENDED);
+  if (isTerminal) stop(runtime, ENDED);
 }
 
 async function checkAccess(runtime: Runtime) {
@@ -146,7 +155,16 @@ function onMessage(
   }
   if (message.serverVersion !== runtime.serverVersion)
     return stop(runtime, UPDATED);
-  receive(runtime, { version: message.version, session: message.session });
+  const { agent, canSend, version, session } = message;
+  if (
+    !['idle', 'connected', 'sent', 'working'].includes(agent) ||
+    typeof canSend !== 'boolean' ||
+    typeof session.hasUnfinishedFeedback !== 'boolean'
+  )
+    return;
+  // Activity follows the socket order, even when a write reply is already newer.
+  runtime.activity.set({ agent, canSend });
+  receive(runtime, { version, session });
   if (runtime.connection() === 'stopped') return;
   runtime.attempt = 0;
   runtime.connection.set('connected');
@@ -260,6 +278,7 @@ export function ownerSession(
     serverVersion,
     connection: signal('connecting'),
     snapshot: signal(undefined),
+    activity: signal(undefined),
     error: signal(''),
     writing,
     finishOpening: opening.resolve,
@@ -274,6 +293,7 @@ export function ownerSession(
     connection: runtime.connection,
     opened: opening.promise,
     snapshot: runtime.snapshot,
+    activity: runtime.activity,
     busy: runtime.busy,
     writing: runtime.writing,
     error: runtime.error,
@@ -307,13 +327,13 @@ export type OwnerSession = ReturnType<typeof ownerSession>;
 
 export type OwnerState = Pick<
   OwnerSession,
-  'connection' | 'snapshot' | 'busy' | 'error'
+  'connection' | 'snapshot' | 'activity' | 'busy' | 'error'
 >;
 
 export function writeBlock(session: OwnerState, allowBusy = false) {
   const connection = session.connection();
   if (connection === 'stopped') return session.error() || 'Disconnected.';
-  if (session.snapshot()?.session.ended) return 'Session ended.';
+  if (session.snapshot()?.session.ended) return ENDED;
   if (session.busy() && !allowBusy) return 'Another write is in progress.';
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }
