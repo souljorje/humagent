@@ -14,7 +14,7 @@ bun run hooks:install
 bun run dev
 ```
 
-Open the printed workspace URL. See [Local development](docs/development.md#local-development).
+Open the printed private URL. See [Local development](docs/development.md#local-development).
 
 Bun reuses its local package cache automatically. Playwright reuses installed browsers.
 

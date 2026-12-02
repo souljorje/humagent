@@ -60,8 +60,8 @@ Generate an interactive page:
 
 ## Docs
 
-- [Usage](docs/usage.md): annotate, edit, send, recover
-- [Reference](docs/reference.md): commands, page API, feedback format
+- [Usage](docs/usage.md): comment, edit, send, recover
+- [Reference](docs/reference.md): commands, page contract, feedback format
 - [Glossary](docs/GLOSSARY.md): names used in code, documents, and the interface
 - [Architecture and feedback lifecycle](docs/architecture.md)
 - [Development checks, plugins, and release](docs/development.md)

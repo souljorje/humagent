@@ -41,7 +41,7 @@ Turbo caches successful tasks and build outputs in `.turbo/`. It clears `dist/` 
 
 Formatting, lint, and build can run together. Type checks, fast tests, and browser tests run together after the build. Local checks finish independent tasks after failures and show full logs. CI stops at the first test failure and cancels remaining tasks.
 
-`bun run build` writes `dist/client`, `dist/node`, and `dist/examples` with Vite, and empties them first. `dist/node` includes the public declarations. `tsconfig.json` checks all source. `tsconfig.test.json` also checks tests and the Vite configuration.
+`bun run build` writes `dist/client`, `dist/node`, and `dist/examples` with Vite, and empties them first. `dist/node` includes the declarations of `humagent/protocol`. `tsconfig.json` checks the server, the CLI, and the protocol. `tsconfig.client.json` checks the client and the plugins. `tsconfig.session.json` checks the session model. `tsconfig.test.json` checks all source, the tests, and the Vite configuration.
 
 ## Architecture
 
@@ -65,7 +65,7 @@ Select elements in one way:
 - Select a look by class only. An ID is for code, labels, and tests.
 - Select a state by `hidden`, `disabled`, or an ARIA attribute. Use a `data-` attribute when none fits.
 - Select by tag only for base rules of a document and for children without a class of their own.
-- Start each class of a plugin with `ha-<kind>-`.
+- Start each class of a plugin with `ha-<tool>-`, where `<tool>` is its tool ID.
 - Start each other name in the reviewed page with `data-humagent-`.
 - Set only runtime positions and sizes in TypeScript.
 
@@ -73,13 +73,14 @@ Import from another directory with `@`, which is `src/`: `import { ensure } from
 
 ## Add a plugin
 
-A plugin is a plain object that satisfies `Plugin` from `humagent/plugin` (`src/plugin-api.ts`). One plugin is one tool. The client injects its API through the context of `fields`, `view`, `prepare`, and `describe`, so a plugin has no runtime import from Humagent.
+A built-in plugin lives in `plugins/<id>/index.ts`. It is a plain object that satisfies `Plugin` in `src/plugin-api.ts`. One plugin is one tool. A plugin imports only types from `humagent/plugin`. A path in `tsconfig.json` maps that name to `src/plugin-api.ts`. The client passes its API in the context of `fields`, `view`, `validate`, and `summary`, so a plugin has no runtime import from Humagent.
 
 - `plugins/text-edit/index.ts` is the built-in example with a trigger and an inline editor.
-- The demo loads only the built-in tools.
+- `src/client/main.ts` registers the built-in plugins. The demo loads only these.
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
+- Plugins from outside this repository cannot load yet. The package does not export `humagent/plugin`.
 
-Cover a new workflow in a browser test in `test/browser/`.
+Cover a new workflow in the existing browser workflow test. Follow the [test policy](../AGENTS.md#tests).
 
 ## Test coverage
 

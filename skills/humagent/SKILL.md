@@ -33,8 +33,7 @@ For structured input, put named controls in a form with a stable, unique `data-h
 Use `data-humagent-form-comment` to tell the agent what the answers mean.
 Give each form an accessible name, such as `aria-labelledby`. Label each control.
 
-Custom pages can add structured feedback through `window.humagent.submit()`.
-Forms and `submit()` add pending reviews. The user chooses **Send** to deliver all pending reviews as one feedback.
+Each form keeps its answers in one draft. The user chooses **Send** to deliver the drafts and the instruction as one feedback.
 See the [reference guide](https://github.com/souljorje/humagent/blob/main/docs/reference.md) for details.
 
 ## Feedback loop
@@ -63,10 +62,11 @@ If the command stops without a result, run it again unless the user requested a 
 ## Apply input
 
 1. Read every entry of `feedback` in the result. Process the `instruction` and ordered `reviews` of each entry together.
-2. Read each review's `kind`. `data` holds the content of that kind. `comment` is the user's note.
-3. For `kind: "edit"`, preserve `data.before` and `data.after` exactly. An empty `data.after` proposes deletion.
-4. For `kind: "form"`, `data` holds the named answers. Interpret `comment` and `data` using the task context.
-5. Find the source with `target.url`, `target.selector`, `target.text`, and `target.anchor.quote`.
+2. Read each review's `tool`. `summary.comment` is the user's note.
+3. For `tool: "comment"`, `summary.comment` refers to every element in `targets`, in selection order.
+4. For `tool: "text-edit"`, each entry of `changes` replaces `oldValue` with `value` in the target at index `target`. Preserve both strings exactly. An empty `value` proposes deletion. Apply changes in `order`.
+5. For `tool: "form"`, `data` holds the named answers. `summary` shows the labels and the visible answers. Interpret them with `summary.comment` and the task context.
+6. Find the source with `context.page` and each target's `id`, `selector`, `text`, and `anchor.quote`, `prefix`, and `suffix`.
 
 Each entry represents one **Send** action. A receipt can cover several entries.
 
@@ -89,6 +89,6 @@ humagent SOURCE --done RECEIPT
 
 Text edits only preview new wording in the browser. They do not change source files. They do not support rich-text formatting.
 You make the source changes. When you complete a receipt, the browser removes the previews of its text edits.
-The Humagent server stores pending reviews, including form values. Other page state can reset when the page reloads.
+The Humagent server stores drafts, including form values. Other page state can reset when the page reloads.
 
 For an HTML file, Humagent serves only files from its directory. Never save the rendered DOM as application source.

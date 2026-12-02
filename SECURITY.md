@@ -12,7 +12,7 @@ The maintainer reviews the report and coordinates a fix.
 
 ## Files and isolation
 
-Pages use sandboxed frames on separate loopback origins. Frames permit scripts and forms, but not top navigation or popups. The SDK uses `postMessage`. The workspace checks its source, origin, and channel.
+Each session serves its page on a separate loopback origin. Humagent injects its client into the page and renders its controls in a shadow root. Page scripts run on the same origin as the client. They can read the session key and act for the owner. Attach only trusted pages.
 
 Humagent checks Host and Origin headers, canonical paths, request sizes, and unsafe prototype keys. No endpoint runs shell commands or edits source.
 
@@ -24,17 +24,17 @@ File pages block external resources and connections through Content Security Pol
 
 App sources require HTTP loopback addresses with fixed hosts and ports. Humagent rejects URL credentials, remote hosts, HTTPS, and redirects outside the selected origin.
 
-The proxy strips cookies. It forwards other request headers, including `authorization`, to the app. It keeps upstream CSP and frame restrictions. It does not support cookie authentication or guarantee service-worker behavior. Absolute URLs, CSP, and WebSocket settings can prevent attachment. Test the intended app.
+The proxy forwards request headers, including cookies and `authorization`, to the app. It removes Humagent credentials. It keeps app cookies on the session origin. It keeps upstream CSP and frame restrictions. It does not guarantee service-worker behavior. Absolute URLs, CSP, and WebSocket settings can prevent attachment. Test the intended app.
 
 The proxy can reach the app's normal APIs. Do not attach privileged internal services or expose Humagent's ports publicly.
 
 ## Credentials and storage
 
-Keep session URLs private. Their fragments carry the session key. The workspace moves it to session storage and removes the fragment.
+Keep session URLs private. Their fragments carry the session key. The join page moves it to local storage on the session origin and removes the fragment.
 
-That credential permits input, saved state, feedback access, and session ending. The workspace checks every review from the page against the rules of its kind. The server checks only the review envelope and the limits. A client with the session key can therefore save any JSON as review data. Only the separate control token permits opening sources, waits, and receipt completion. Credentials stay outside page frames.
+That credential permits drafts, the instruction, Send, and session ending. The client checks every review from the page against the rules of its tool. The server checks only the review envelope and the limits. A client with the session key can therefore save any JSON as review data. Only the separate control token permits opening sources, waits, and receipt completion.
 
-Each session uses a separate file under `sessions/` in the data directory. That file stores pending reviews, the instruction, and feedback. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
+Each session uses a separate file under `sessions/` in the data directory. That file stores drafts, the instruction, and feedback. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
 
 Where supported, the data directory uses `0700`. Control and atomic session files use `0600`.
 
