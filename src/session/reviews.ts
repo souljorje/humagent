@@ -1,13 +1,15 @@
 import { cloneJson } from '@/shared/json';
 import { LIMITS } from '@/shared/limits';
 
-import type {
-  Change,
-  ChangeInput,
-  ReviewData,
-  ReviewInput,
-  Session,
-  Target,
+import {
+  type Change,
+  type ChangeInput,
+  DRAFT_EDIT_FIELDS,
+  type DraftPatch,
+  type ReviewData,
+  type ReviewInput,
+  type Session,
+  type Target,
 } from './types';
 import { ensure, text } from './validate';
 
@@ -33,6 +35,16 @@ function validateTarget(target: Target) {
   }
 }
 
+export function hasValidChangeTargets({
+  changes,
+  targets,
+}: Pick<ReviewInput, 'changes' | 'targets'>) {
+  return changes.every(
+    ({ target }) =>
+      Number.isInteger(target) && target >= 0 && target < targets.length,
+  );
+}
+
 function validateReview(review: ReviewData) {
   ensure(
     review.tool.length <= LIMITS.key && /^[a-z][a-z0-9-]*$/.test(review.tool),
@@ -40,14 +52,11 @@ function validateReview(review: ReviewData) {
   );
   const { targets, changes, summary, context, data } = review;
   targets.forEach(validateTarget);
+  ensure(hasValidChangeTargets(review), 'Change target must index a target');
   const ids = new Set<string>();
   for (const change of changes) {
     text(change.id, 'Change ID', LIMITS.key);
     text(change.type, 'Change type', LIMITS.key);
-    ensure(
-      change.target >= 0 && change.target < targets.length,
-      'Change target must index a target',
-    );
     ensure(!ids.has(change.id), 'Duplicate change ID');
     ids.add(change.id);
   }
@@ -84,10 +93,15 @@ export function readReview(review: ReviewInput): ReviewInput {
 
 export function readReviewEdit(
   previous: ReviewData,
-  input: Partial<Omit<ReviewInput, 'tool'>>,
+  input: DraftPatch,
 ): ReviewData {
   const patch = readJson(input);
-  ensure(Object.keys(patch).length, 'Draft edit requires a field');
+  const fields = Object.keys(patch);
+  ensure(fields.length, 'Draft edit requires a field');
+  ensure(
+    fields.every((key) => Object.hasOwn(DRAFT_EDIT_FIELDS, key)),
+    'Invalid draft edit field',
+  );
   const review = { ...previous, ...patch };
   validateReview(review);
   return review;
@@ -138,9 +152,11 @@ export function orderChanges(
   return { changes: ordered, changeOrder };
 }
 
+export function sentReviewIds(session: Session) {
+  return new Set(session.feedback.flatMap((feedback) => feedback.reviewIds));
+}
+
 export function pendingReviews(session: Session) {
-  const sent = new Set(
-    session.feedback.flatMap((feedback) => feedback.reviewIds),
-  );
+  const sent = sentReviewIds(session);
   return session.reviews.filter(({ id }) => !sent.has(id));
 }

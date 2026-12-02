@@ -22,7 +22,17 @@ export async function createServer(options: ServerOptions) {
   const claim = claimDirectory(directory);
   let runtime: Runtime | undefined;
   try {
-    const state = createRuntime(directory, claim);
+    const state = createRuntime(
+      directory,
+      claim,
+      (app, { id, sessionKey }, origin) =>
+        registerRpc(
+          app,
+          state,
+          { role: 'owner', session: id, key: sessionKey },
+          origin,
+        ),
+    );
     runtime = state;
     const app = new Hono<Env>().onError(fail).notFound(notFound);
     app.get('/health', () =>

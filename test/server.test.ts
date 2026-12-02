@@ -166,6 +166,12 @@ test('requests with a wrong content type, malformed JSON, or an oversized body a
     ['view', '{}', { 'content-type': 'application/jsonx' }, 415],
     ['view', '{"', {}, 400],
     ['saveDraft', '{"review":{"__proto__":{}}}', {}, 400],
+    [
+      'editDraft',
+      '{"id":"draft","draftVersion":1,"patch":{"targets":[]}}',
+      {},
+      400,
+    ],
     ['setInstruction', '{}'.padEnd(256 * 1024 + 1), {}, 413],
   ] as const)
     assert.equal(

@@ -6,10 +6,10 @@ import type {
   DraftInput,
   Plugin,
   Summary,
-  Target,
 } from '@/plugin-api';
 import type { OwnerSnapshot } from '@/protocol';
-import type { SavedReview } from '@/session';
+import type { SavedReview, Target } from '@/session';
+import { hasValidChangeTargets } from '@/session/reviews';
 import { cloneJson } from '@/shared/json';
 
 import { comment, COMMENT_TOOL } from './comment';
@@ -144,14 +144,10 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
       const items = describeFields(
         validateDraft(plugin, specs.get(plugin.id), payload, targets),
       );
+      if (!hasValidChangeTargets({ changes: payload.changes, targets }))
+        throw new Error('Invalid change.');
       for (const change of payload.changes) {
         const validated = validateChange(plugin, change);
-        if (
-          !Number.isInteger(change.target) ||
-          change.target < 0 ||
-          change.target >= targets.length
-        )
-          throw new Error('Invalid change.');
         items.push(validated.type.describe(validated.values));
       }
       const fallback: Summary = {

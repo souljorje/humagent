@@ -75,7 +75,8 @@ function liveMessage(value: unknown): LiveMessage | undefined {
 function terminal(error: unknown): error is RpcError {
   return (
     error instanceof RpcError &&
-    [401, 403, 404, 410].includes(error.status ?? 0)
+    ([401, 403, 410].includes(error.status ?? 0) ||
+      (error.status === 404 && error.code === 'NOT_FOUND'))
   );
 }
 
@@ -226,7 +227,7 @@ async function performWrite<T extends OwnerSnapshot>(
       ? 'The request timed out.'
       : cause instanceof RpcError &&
           cause.status === 404 &&
-          detail === 'NOT_FOUND: Session not found'
+          cause.code === 'NOT_FOUND'
         ? GONE
         : detail || 'The request failed.';
     if (cause instanceof RpcError && cause.code === 'ENDED') {

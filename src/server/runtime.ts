@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 
+import type { Hono } from 'hono';
+
 import {
   type LiveSnapshot,
   OPEN_PATH,
@@ -20,8 +22,7 @@ import { agentState, canSend } from '@/session/views';
 import { ensure } from '@/shared/validate';
 
 import { type Assets, loadAssets } from './assets';
-import { registerRpc } from './bridge/rpc';
-import { closeListener } from './listener';
+import { closeListener, type Env } from './listener';
 import { bindFileSource } from './pages/files';
 import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
@@ -49,6 +50,11 @@ export interface Runtime {
   readonly claim: Claim;
   readonly store: Store;
   readonly assets: Assets;
+  readonly registerOwnerRoutes: (
+    app: Hono<Env>,
+    session: Session,
+    origin: () => string,
+  ) => void;
   readonly pages: Map<string, Promise<PageServer>>;
   /** The last port of each session origin. */
   readonly ports: Map<string, number>;
@@ -96,10 +102,10 @@ function rememberPort(runtime: Runtime, id: string, origin: string) {
 
 async function startPage(
   runtime: Runtime,
-  id: string,
-  sessionKey: string,
+  session: Session,
   source: PageSource,
 ) {
+  const { id, sessionKey } = session;
   try {
     const page = await startPageServer(
       source,
@@ -109,13 +115,7 @@ async function startPage(
         const current = runtime.store.sessions.get(id);
         return current && liveSnapshot(runtime, current);
       },
-      (app, origin) =>
-        registerRpc(
-          app,
-          runtime,
-          { role: 'owner', session: id, key: sessionKey },
-          origin,
-        ),
+      (app, origin) => runtime.registerOwnerRoutes(app, session, origin),
       runtime.ports.get(id),
     );
     rememberPort(runtime, id, page.origin);
@@ -145,7 +145,7 @@ export function pageServer(runtime: Runtime, session: Session, host?: string) {
       runtime.directory,
       runtime.assets.page,
     );
-  const started = startPage(runtime, session.id, session.sessionKey, source);
+  const started = startPage(runtime, session, source);
   runtime.pages.set(session.id, started);
   return started;
 }
@@ -324,10 +324,15 @@ export function deliver(runtime: Runtime, session: Session) {
   }
 }
 
-export function createRuntime(directory: string, claim: Claim): Runtime {
+export function createRuntime(
+  directory: string,
+  claim: Claim,
+  registerOwnerRoutes: Runtime['registerOwnerRoutes'],
+): Runtime {
   const runtime: Runtime = {
     directory,
     claim,
+    registerOwnerRoutes,
     assets: loadAssets(),
     token: randomBytes(32).toString('hex'),
     store: openStore(directory),

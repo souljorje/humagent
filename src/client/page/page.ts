@@ -838,10 +838,15 @@ export function createPage(
       const element = document.elementFromPoint(pointer.x, pointer.y);
       if (isTarget(element)) return element;
     },
-    candidates: () =>
-      [...document.querySelectorAll(CANDIDATES)]
-        .filter(isKeyboardTarget)
-        .slice(0, 2000),
+    candidates() {
+      const targets: Element[] = [];
+      for (const element of document.querySelectorAll(CANDIDATES)) {
+        if (!isKeyboardTarget(element)) continue;
+        targets.push(element);
+        if (targets.length === 2000) break;
+      }
+      return targets;
+    },
     isKeyboardTarget,
     keyboardPick(element: Element) {
       return withSource(

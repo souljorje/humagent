@@ -883,16 +883,17 @@ function updateBoxes(view: Overlay) {
     target,
   ]);
   selected.delete(undefined);
-  const elements = [...selected];
+  const rects = Array.from(
+    selected,
+    (element) => element?.isConnected && element.getBoundingClientRect(),
+  );
 
-  while (boxes.children.length > elements.length)
-    boxes.lastElementChild?.remove();
-  for (const [index, element] of elements.entries()) {
+  while (boxes.children.length > rects.length) boxes.lastElementChild?.remove();
+  for (const [index, rect] of rects.entries()) {
     const box =
       boxes.children[index] ??
       boxes.appendChild(createElement('div', { className: 'selection-box' }));
     if (!(box instanceof HTMLElement)) continue;
-    const rect = element?.isConnected && element.getBoundingClientRect();
     box.hidden = !rect || !(rect.width || rect.height);
     if (!rect) continue;
     const { left, top, width, height } = rect;

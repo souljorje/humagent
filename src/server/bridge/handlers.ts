@@ -70,28 +70,28 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
     return { ...ownerSnapshot(session!), reviewId: reviewId! };
   },
   editDraft(input, runtime, access) {
-    const { session } = change(runtime, ownerSession(runtime, access), {
+    const { snapshot } = change(runtime, ownerSession(runtime, access), {
       ...input,
       type: 'editDraft',
       role: 'owner',
     });
-    return ownerSnapshot(session!);
+    return ownerSnapshot(snapshot);
   },
   removeDraft(input, runtime, access) {
-    const { session } = change(runtime, ownerSession(runtime, access), {
+    const { snapshot } = change(runtime, ownerSession(runtime, access), {
       ...input,
       type: 'removeDraft',
       role: 'owner',
     });
-    return ownerSnapshot(session!);
+    return ownerSnapshot(snapshot);
   },
   setInstruction(input, runtime, access) {
-    const { session } = change(runtime, ownerSession(runtime, access), {
+    const { snapshot } = change(runtime, ownerSession(runtime, access), {
       ...input,
       type: 'setInstruction',
       role: 'owner',
     });
-    return ownerSnapshot(session!);
+    return ownerSnapshot(snapshot);
   },
   send(input, runtime, access) {
     const session = ownerSession(runtime, access);

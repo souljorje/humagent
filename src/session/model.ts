@@ -84,7 +84,7 @@ function commit(session: Session, at: number, changes: Commit): Session {
 
 function draftById(session: Session, id: string) {
   const review = pendingReviews(session).find((draft) => draft.id === id);
-  ensure(review, 'Draft not found', 'NOT_FOUND');
+  ensure(review, 'Draft not found', 'DRAFT_NOT_FOUND');
   return review;
 }
 

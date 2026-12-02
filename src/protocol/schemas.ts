@@ -1,6 +1,8 @@
 import * as z from 'zod/mini';
 
 import { AGENT_STATES, type Review, type ReviewInput } from '@/session';
+import { hasValidChangeTargets } from '@/session/reviews';
+import { DRAFT_EDIT_FIELDS, type DraftPatch } from '@/session/types';
 
 export const jsonValue = z.json();
 
@@ -26,10 +28,9 @@ const values = { value: jsonValue, oldValue: z.optional(jsonValue) };
 const changeFields = {
   id: z.string(),
   type: z.string(),
-  target: z.number(),
+  target: z.int(),
   ...values,
 };
-const changes = z.array(z.strictObject({ ...changeFields, target: z.int() }));
 const reviewFields = {
   tool: z.string(),
   targets: z.array(target),
@@ -54,26 +55,25 @@ const reviewFields = {
   data: z.optional(jsonValue),
 };
 
-export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> =
-  z.strictObject({
-    ...reviewFields,
-    changes,
-  });
+const inputFields = z.strictObject({
+  ...reviewFields,
+  changes: z.array(z.strictObject(changeFields)),
+});
 
-type DraftPatch = Partial<Pick<ReviewInput, 'changes' | 'summary' | 'data'>>;
-export const draftPatch: z.ZodMiniType<DraftPatch, DraftPatch> = z.strictObject(
-  {
-    changes: z.optional(changes),
-    summary: z.optional(reviewFields.summary),
-    data: reviewFields.data,
-  },
+export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> =
+  inputFields.check(z.refine(hasValidChangeTargets));
+
+export const draftPatch: z.ZodMiniType<DraftPatch, DraftPatch> = z.partial(
+  z.pick(inputFields, DRAFT_EDIT_FIELDS),
 );
 
-export const review: z.ZodMiniType<Review> = z.object({
-  ...reviewFields,
-  id: z.string(),
-  changes: z.array(z.object({ ...changeFields, order: z.number() })),
-});
+export const review: z.ZodMiniType<Review> = z
+  .object({
+    ...reviewFields,
+    id: z.string(),
+    changes: z.array(z.object({ ...changeFields, order: z.number() })),
+  })
+  .check(z.refine(hasValidChangeTargets));
 
 const source = z.object({
   kind: z.enum(['file', 'url']),

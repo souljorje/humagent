@@ -1,4 +1,4 @@
-import { pendingReviews } from './reviews';
+import { pendingReviews, sentReviewIds } from './reviews';
 import type { Delivery, Review, SavedReview, Session } from './types';
 
 function sourceOf({ source }: Session) {
@@ -38,13 +38,18 @@ function reviewContent({
 }
 
 export function ownerView(session: Session) {
-  const pending = pendingReviews(session);
-  const ids = new Set(pending.map(({ id }) => id));
+  const sentIds = sentReviewIds(session);
+  const pending: SavedReview[] = [];
+  const sent: SavedReview[] = [];
+  for (const review of session.reviews) {
+    if (sentIds.has(review.id)) sent.push(review);
+    else pending.push(review);
+  }
   return {
     ...detailsOf(session),
     hasUnfinishedFeedback: session.feedback.length > 0,
     pending,
-    sent: session.reviews.filter(({ id }) => !ids.has(id)),
+    sent,
   };
 }
 

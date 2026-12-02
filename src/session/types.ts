@@ -70,6 +70,16 @@ export interface ReviewInput {
   readonly data?: Json;
 }
 
+export const DRAFT_EDIT_FIELDS = {
+  changes: true,
+  summary: true,
+  data: true,
+} as const;
+
+export type DraftPatch = Partial<
+  Pick<ReviewInput, keyof typeof DRAFT_EDIT_FIELDS>
+>;
+
 export interface ReviewData extends Omit<ReviewInput, 'targets'> {
   readonly targets: readonly Target[];
 }
@@ -141,7 +151,7 @@ type Transitions =
       readonly type: 'editDraft';
       readonly id: string;
       readonly draftVersion: number;
-      readonly patch: Partial<Omit<ReviewInput, 'tool'>>;
+      readonly patch: DraftPatch;
     }
   | { readonly type: 'removeDraft'; readonly id: string }
   | { readonly type: 'setInstruction'; readonly instruction: string }
