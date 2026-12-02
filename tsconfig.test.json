@@ -3,8 +3,7 @@
   "compilerOptions": {
     "noUncheckedIndexedAccess": false,
     "types": ["node", "bun", "vite/client"],
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "allowImportingTsExtensions": true
+    "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
   "include": ["src", "plugins", "test", "vite.config.ts"]
 }

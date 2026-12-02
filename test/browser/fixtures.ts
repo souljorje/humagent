@@ -1,37 +1,26 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import { expect, type Page, test as base } from '@playwright/test';
-import { build } from 'vite';
 
 import type { OpenOnlyResult, WaitResult } from '../../src/protocol';
-import { fixture } from '../fixtures';
+import { cli, fixture } from '../fixtures';
 
-const cli = fileURLToPath(new URL('../../dist/node/cli.js', import.meta.url));
-
+/** Run the built CLI and keep its output. */
 function launch(home: string, args: string[]) {
   const child = spawn(
     process.execPath,
     [cli, ...args, '--home', home, '--json'],
-    {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, HUMAGENT_PORT: '0' },
-    },
+    { env: { ...process.env, HUMAGENT_PORT: '0' } },
   );
   let stdout = '';
   let stderr = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-    stdout += chunk;
-  });
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-    stderr += chunk;
-  });
+  child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
   const exit = new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
   });
-  // The fixture can close a running command before the test reads its result.
   exit.catch(() => {});
   return {
     child,
@@ -49,33 +38,29 @@ function harness(page: Page, home: string) {
   const run = (...args: string[]) => {
     const command = launch(home, args);
     commands.add(command);
-    command.exit.then(
-      () => commands.delete(command),
-      () => commands.delete(command),
-    );
+    command.exit.finally(() => commands.delete(command)).catch(() => {});
     return command;
   };
+  const ready = () =>
+    expect(composer(page)).toHaveAttribute('data-connection', 'connected');
   return {
     run,
-    ready: () =>
-      expect(feedbackComposer(page)).toHaveAttribute(
-        'data-connection',
-        'connected',
-      ),
-    async demo() {
-      const result = await run('demo', '--no-open').result<OpenOnlyResult>();
+    ready,
+    /** Open a session in the page. `change` edits the source first. */
+    async open(args: string[], change?: (file: string) => void) {
+      const result = await run(...args, '--no-open').result<OpenOnlyResult>();
+      change?.(result.source.value);
       await page.goto(result.url);
-      await this.ready();
+      await ready();
       return result;
     },
+    /** Start a waiting agent. Call the result to get its delivery. */
     async wait(source: string, ...flags: string[]) {
       const command = run('wait', source, '--no-open', ...flags);
       await expect.poll(command.stderr).toMatch(/wait|open/i);
       return () => command.result<WaitResult>();
     },
-    async stop() {
-      await run('stop').result<{ stopped: true }>();
-    },
+    stop: () => run('stop').result(),
     async close() {
       try {
         await this.stop();
@@ -87,8 +72,6 @@ function harness(page: Page, home: string) {
   };
 }
 
-export type Humagent = ReturnType<typeof harness>;
-
 export const test = base.extend<{
   humagent: ReturnType<typeof harness>;
   pageErrors: void;
@@ -99,11 +82,9 @@ export const test = base.extend<{
     try {
       await use(humagent);
     } finally {
-      try {
-        await humagent.close();
-      } finally {
-        fs.rmSync(home, { recursive: true, force: true });
-      }
+      await humagent
+        .close()
+        .finally(() => fs.rmSync(home, { recursive: true, force: true }));
     }
   },
   pageErrors: [
@@ -119,42 +100,39 @@ export const test = base.extend<{
 
 export { expect };
 
-export const feedbackComposer = (page: Page) =>
+export const composer = (page: Page) =>
   page.getByRole('region', { name: 'Feedback composer' });
-export const toggle = (page: Page) =>
-  feedbackComposer(page).getByRole('button', { name: 'Give feedback' });
 
 export async function openComposer(page: Page) {
-  if ((await toggle(page).getAttribute('aria-expanded')) === 'false')
-    await toggle(page).click();
+  const toggle = composer(page).getByRole('button', { name: 'Give feedback' });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
 }
 
-export const markerFor = (page: Page, text: string) =>
-  page.locator('.marker[aria-description*=' + JSON.stringify(text) + ']');
+export const draftRow = (page: Page, text: string) =>
+  composer(page).getByRole('listitem').filter({ hasText: text });
 
-/** The built client script that tests replace with the plugin fixture. */
-export const clientPattern = '**/__humagent/assets/main-*.js';
+export const markers = (page: Page) =>
+  page.locator('[data-humagent-ui] .marker');
 
-/** Build the client with the example plugins (`plugin-fixture.ts`), which only tests load. */
-export async function buildPluginFixture() {
-  const result = await build({
-    configFile: false,
-    logLevel: 'warn',
-    resolve: {
-      alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
-    },
-    build: {
-      write: false,
-      lib: {
-        entry: fileURLToPath(new URL('./plugin-fixture.ts', import.meta.url)),
-        formats: ['es'],
-      },
-    },
-  });
-  const outputs = Array.isArray(result) ? result : [result];
-  const module = outputs
-    .flatMap((item) => ('output' in item ? item.output : []))
-    .find((item) => item.type === 'chunk');
-  if (!module) throw new Error('Missing fixture module');
-  return module.code;
+export const sendButton = (page: Page) =>
+  composer(page).getByRole('button', { name: 'Send', exact: true });
+
+/** Click an element and save a comment on it. Shift-click adds the others. */
+export async function comment(
+  page: Page,
+  text: string,
+  ...selectors: string[]
+) {
+  await openComposer(page);
+  const [first, ...others] = selectors;
+  await page.locator(first!).click();
+  for (const selector of others)
+    await page.locator(selector).click({ modifiers: ['Shift'] });
+  const field = page
+    .getByRole('dialog')
+    .getByRole('textbox', { name: 'Comment' });
+  await field.fill(text);
+  await field.press('Enter');
+  await expect(draftRow(page, text)).toBeVisible();
 }

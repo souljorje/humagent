@@ -2,5 +2,29 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "rules": {
     "no-void": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/session/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./*",
+                  "!@/shared/json",
+                  "!@/shared/limits",
+                  "!@/shared/marker"
+                ],
+                "message": "Import only from src/session/ and runtime-neutral shared modules."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
