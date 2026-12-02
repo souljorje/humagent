@@ -1,3 +1,4 @@
+import { comment } from '@/client/comment';
 import { createElement, isComposing, setText } from '@/client/dom';
 import { effect, type Signal, signal } from '@/client/signal';
 import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
@@ -32,8 +33,6 @@ const MARGIN = 12;
 const TARGET_UNAVAILABLE =
   'Target unavailable. Cancel this edit and inspect the page.';
 const GAP = 10;
-/** The tool that a click opens by default. */
-const COMMENT_TOOL = 'comment';
 const EDITABLE = 'input,textarea,select';
 
 /** Browse passes page clicks through. Select takes each primary click to select. */
@@ -448,7 +447,7 @@ function defaultPill(
   return (
     !!current &&
     'plugin' in current &&
-    current.plugin.id === COMMENT_TOOL &&
+    current.plugin === comment &&
     !current.draft &&
     !!view.selection()?.selections.length &&
     !view.selection()?.invalidated
@@ -614,9 +613,8 @@ function pick(
     else if (!protectInput(view)) closePanel(view);
     return;
   }
-  const plugin =
-    click.action === 'open' ? click.plugin : view.plugins.get(COMMENT_TOOL);
-  if (!plugin || !fits(plugin, 1, !!picked.textNode)) return;
+  const plugin = click.action === 'open' ? click.plugin : comment;
+  if (!fits(plugin, 1, !!picked.textNode)) return;
   if (current && (protectInput(view) || !closePanel(view, false))) return;
   openEditor(
     view,

@@ -1,7 +1,6 @@
 import brief from '../../examples/plugins/brief';
 import copyNotes from '../../examples/plugins/copy-notes';
 import title from '../../examples/plugins/title';
-import comment from '../../plugins/comment';
 import { readBootstrap } from '../../src/client/page/bootstrap';
 import { start } from '../../src/client/start';
 import type { Plugin } from '../../src/plugin-api';
@@ -70,5 +69,4 @@ const copyNotesFixture: Plugin = {
 };
 
 const bootstrap = readBootstrap<OwnerBootstrap>();
-if (bootstrap?.page)
-  start(bootstrap, [comment, brief, copyNotesFixture, title]);
+if (bootstrap?.page) start(bootstrap, [brief, copyNotesFixture, title]);

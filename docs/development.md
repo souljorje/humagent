@@ -8,31 +8,18 @@ See [Contributing](../CONTRIBUTING.md) for local setup. This guide covers local 
 bun run dev
 ```
 
-Open the printed workspace URL. It shows the page in `src/examples/`.
+It builds the package and runs `humagent demo` with the data directory `.local/dev`. The demo opens the page from `src/examples/` with the client injected.
 
-| Change | Result |
-| --- | --- |
-| CSS | Updates in place. Open editors stay open. |
-| Browser code or HTML | Reloads the page. Saved reviews remain. |
-| A module that the server imports | Restarts Vite and the server, then reloads. |
-
-One process runs three kinds of servers:
-
-| Server | Purpose |
-| --- | --- |
-| Vite, port 5173 | Browser code and the example. It proxies `/api` to the control server. |
-| Control server, port 4170 | Sessions and agent commands |
-| Page server, one per session | The reviewed page on its own origin |
-
-The package has the last two servers only. There the control server also serves the workspace build.
-
-The data directory is `.local/dev`. To use another source, run this command while Vite runs:
+The server reads the client files when it starts. After a change, stop it and run the command again:
 
 ```sh
-bun src/cli/index.ts SOURCE --home .local/dev --network --no-wait
+node dist/node/cli.js stop --home .local/dev
+bun run dev
 ```
 
-`--network` lets an HTML file page load code from Vite.
+`humagent demo` copies the demo page into `<home>/demos/<version>/` once and keeps that copy, because the agent edits it during the demo. While the package version stays the same, delete that folder to see a changed demo.
+
+To review another source with the build, run `node dist/node/cli.js SOURCE --home .local/dev`.
 
 ## Checks
 
@@ -86,44 +73,13 @@ Import from another directory with `@`, which is `src/`: `import { ensure } from
 
 ## Add a plugin
 
-A plugin is one module in `src/plugins/` that exports one object. Use `<kind>.ts` for one file. Use `<kind>/index.ts` for more files. Its `kind` is the review kind.
+A plugin is a plain object that satisfies `Plugin` from `humagent/plugin` (`src/plugin-api.ts`). One plugin is one tool. The client injects its API through the context of `fields`, `view`, `prepare`, and `describe`, so a plugin has no runtime import from Humagent.
 
-```ts
-import type { Plugin } from '@/shared/plugin';
-import { ensure } from '@/shared/validate';
+- `plugins/text-edit/index.ts` is the built-in example with a trigger and an inline editor.
+- `examples/plugins/` holds the example plugins that the browser tests load (`test/browser/plugin-fixture.ts`). The demo loads only the built-in tools.
+- The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
 
-export const flag: Plugin = {
-  kind: 'flag',
-  contract: {
-    validateReview(review) {
-      ensure(review.target, 'A flag requires a target');
-      return undefined;
-    },
-  },
-  page(host) { /* behavior in the page */ return {}; },
-  summary: { title: () => 'Flag' },
-};
-```
-
-| Member | Purpose |
-| --- | --- |
-| `contract` | `validateReview` checks the review, including any target rule, and returns the data for the agent. Optional `validateLocal` checks private data such as form labels. |
-| `page` | Behavior in the page. It saves pending reviews through the page host. It can supply a tool for annotating. Page authors mark its elements with `host.attribute`, which is `data-humagent-<kind>`. |
-| `summary` | Sets the title and optional body of the review summary. The bar displays it. |
-
-The interfaces between annotating and a tool are in `src/sdk/annotating/types.ts`.
-
-A plugin reports input that it has not saved through `host.unsaved`. Send waits while a plugin is saving. Unsaved input blocks the automatic reload.
-
-The page receives `discard` before the workspace removes a keyed review on the current revision. Forms use it to cancel pending saves and reset their controls.
-
-1. Write the module. The interfaces are in `src/shared/plugin.ts`.
-2. Add the plugin to `src/plugins/index.ts`. The SDK asks tools in registry order.
-3. Extend a browser test in `test/browser/feedback.spec.ts` with the new workflow.
-
-A plugin runs only in the browser. To style it, import `./index.css` in `index.ts`. The registry refuses two plugins with one kind. The page host refuses two plugins with one `window.humagent` member. The transport, the server, and the CLI need no change.
-
-The SDK manages annotating, markers, the highlight, and the comment panel for all plugins. A tool claims a pick with `hit`, opens an inline editor with `open`, and returns its review from `build`. The SDK asks the tool with the open editor first, then the other tools in registry order. The first review wins. A saved review asks only the tool of its kind.
+Cover a new workflow in a browser test in `test/browser/`.
 
 ## Test coverage
 

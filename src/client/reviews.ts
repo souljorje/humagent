@@ -12,6 +12,7 @@ import type { OwnerSnapshot } from '@/protocol';
 import type { SavedReview } from '@/session';
 import { cloneJson } from '@/shared/json';
 
+import { comment, COMMENT_TOOL } from './comment';
 import { FORM_TOOL } from './core/keyed';
 import {
   describeFields,
@@ -98,11 +99,12 @@ function savedShape(
   return { editable: changes.every(Boolean), changes };
 }
 
+/** The tools of a session: the core comment, then the plugins. */
 export function pluginRegistry(plugins: readonly Plugin[]) {
-  const registry = new Map<string, Plugin>();
+  const registry = new Map<string, Plugin>([[COMMENT_TOOL, comment]]);
   for (const plugin of plugins) {
-    if (plugin.id === FORM_TOOL)
-      throw new Error('The tool ID "form" is reserved for page forms.');
+    if (plugin.id === FORM_TOOL || plugin.id === COMMENT_TOOL)
+      throw new Error(`The tool ID "${plugin.id}" is reserved for the core.`);
     registry.set(plugin.id, plugin);
   }
   return registry;

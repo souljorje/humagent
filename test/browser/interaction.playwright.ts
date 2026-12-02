@@ -37,8 +37,8 @@ test('the demo browses, selects several elements, sends, and ends', async ({
     html
       .replace('<head>', '<head><script src="/observe-events.js"></script>')
       .replace(
-        '<h2 id="controls-title">Controls</h2>',
-        '<h2 id="controls-title">Controls</h2><p><a href="#receive-title">Go to the feedback example</a></p>',
+        '<h2 id="existing-title">Give feedback on an existing page</h2>',
+        '<h2 id="existing-title">Give feedback on an existing page</h2><p><a href="#receive-title">Go to the feedback example</a></p>',
       ),
   );
   await page.route('**/observe-events.js', (route) =>
@@ -236,7 +236,7 @@ test('the demo browses, selects several elements, sends, and ends', async ({
   await expect(instruction).not.toBeFocused();
   await link.click();
   await field.fill('Keep this until the second press.');
-  const outside = page.locator('#controls-title');
+  const outside = page.locator('#existing-title');
   await outside.click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Keep this until the second press.');

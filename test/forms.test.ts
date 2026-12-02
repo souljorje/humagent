@@ -128,10 +128,12 @@ test('browser ingress validates fields, tools, and changes and reuses saved vali
       },
     },
   } satisfies Plugin;
-  assert.throws(
-    () => pluginRegistry([{ ...plugin, id: 'form' }]),
-    /reserved for page forms/,
-  );
+  for (const id of ['form', 'comment'])
+    assert.throws(
+      () => pluginRegistry([{ ...plugin, id }]),
+      /reserved for the core/,
+    );
+  assert.equal(pluginRegistry([]).get('comment')?.label, 'Comment');
   const ingress = reviewIngress(pluginRegistry([plugin]));
   const review: SavedReview = {
     id: 'draft',

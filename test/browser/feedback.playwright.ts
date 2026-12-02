@@ -695,7 +695,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   await humagent.ready();
   await openComposer(page);
   const tooltip = page.getByRole('tooltip');
-  await page.locator('#controls-title').click();
+  await page.locator('#existing-title').click();
   const commentIcon = panel(page).getByRole('button', {
     name: 'Comment',
     exact: true,

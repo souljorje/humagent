@@ -92,7 +92,6 @@ h3 {
   color: var(--ha-fg-muted);
 }
 .existing,
-.controls,
 .choices,
 .receive {
   padding-top: var(--ha-section-gap);
@@ -157,24 +156,6 @@ h3 {
 code {
   font-size: 0.9em;
   overflow-wrap: anywhere;
-}
-.keys {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--ha-spacing-2-5) var(--ha-spacing-4);
-  margin: 24px 0 0;
-}
-.keys dd {
-  margin: 0;
-  color: var(--ha-fg-muted);
-}
-kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--ha-border-subtle);
-  border-radius: 6px;
-  font:
-    12px ui-monospace,
-    monospace;
 }
 .mock {
   /* The mock page has a light palette. */

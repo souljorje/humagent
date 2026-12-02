@@ -157,7 +157,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   await expect.poll(() => probes).toBe(delays.length + 1);
   await expect(banner).toBeVisible();
   await page.locator('#headline').click({ modifiers: ['Shift'] });
-  await page.locator('#controls-title').click({ modifiers: ['Shift'] });
+  await page.locator('#existing-title').click({ modifiers: ['Shift'] });
   await expect(panel).toBeHidden();
   await toggle(page).click();
   // Retry opens a socket before the back-off delay ends.

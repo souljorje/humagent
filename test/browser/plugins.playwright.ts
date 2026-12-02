@@ -37,15 +37,15 @@ test('plain-object plugins use host Save and custom changes', async ({
   fs.writeFileSync(
     source,
     html.replace(
-      'id="controls-title"',
-      'id="controls-title" data-copy-note="' + note + '"',
+      'id="existing-title"',
+      'id="existing-title" data-copy-note="' + note + '"',
     ),
   );
   await page.goto(opened.url);
   await humagent.ready();
   await openComposer(page);
   const tools = page.getByRole('toolbar', { name: 'Humagent tools' });
-  const controls = page.locator('#controls-title');
+  const controls = page.locator('#existing-title');
   await controls.click();
   await tools.getByRole('button', { name: 'Copy notes' }).click();
   const copyPanel = page.getByRole('dialog', { name: /^(Edit )?Copy notes$/ });
