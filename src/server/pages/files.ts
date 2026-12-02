@@ -45,6 +45,12 @@ const MIME: Record<string, string> = {
 };
 
 async function safeFile(root: string, decoded: string) {
+  ensure(
+    !decoded.split('/').some((part) => part.startsWith('.')),
+    'Hidden files are forbidden',
+    'FORBIDDEN',
+    403,
+  );
   const file = await fs
     .realpath(path.resolve(root, `.${decoded}`))
     .catch(sourceFileError);
@@ -62,6 +68,15 @@ async function safeFile(root: string, decoded: string) {
   return file;
 }
 
+/** Hash an HTML page under the root, as its bootstrap does. */
+async function fileRevision(root: string, page: string) {
+  const relative = path.relative(root, page).split(path.sep).join('/');
+  const file = await safeFile(root, '/' + relative);
+  const stat = await fs.stat(file);
+  if (!isHtml(file) || !stat.isFile() || stat.size > DOCUMENT_LIMIT) return;
+  return digest(await fs.readFile(file));
+}
+
 async function serveFile(
   root: string,
   decoded: string,
@@ -72,12 +87,6 @@ async function serveFile(
   res: ServerResponse,
 ) {
   if (req.method !== 'GET' && req.method !== 'HEAD') notFound();
-  ensure(
-    !decoded.split('/').some((part) => part.startsWith('.')),
-    'Hidden files are forbidden',
-    'FORBIDDEN',
-    403,
-  );
   const file = await safeFile(root, decoded);
   const type = MIME[path.extname(file).toLowerCase()];
   ensure(type, 'This file type is not shared', 'FORBIDDEN', 403);
@@ -141,5 +150,6 @@ export function bindFileSource(
         res,
       );
     },
+    revision: (page) => fileRevision(root, page),
   };
 }

@@ -47,7 +47,7 @@ The agent reports results in its own chat. Completion does not grant permission 
 
 The server stores pending reviews and the instruction in the session file. This input survives browser reloads, other browsers, and server restarts while the data directory stays the same. Several tabs can edit one session.
 
-- **Changed source:** an HTML file page reloads on its own. An open editor delays the reload until you confirm or cancel it. An app page shows **Refresh page** in the bar.
+- **Changed source:** a page from an HTML file reloads on its own about 1 second after the file changes. Unsaved input delays the reload: an open editor, an unsaved instruction, a page form save, or a Send in progress. A page from a local app does not reload. Its dev server reloads it.
 - **Stale reviews:** recreate or remove them. Stale reviews block Send. The instruction stays.
 - **Missing target:** feedback follows a unique stable ID or selector. An ambiguous target remains unavailable.
 - **Unfinished input:** confirm or cancel it before reloading. The server does not store open editors.

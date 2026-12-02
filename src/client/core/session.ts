@@ -8,6 +8,7 @@ import {
   LIVE_PROTOCOL,
   type LiveMessage,
   type OwnerActivity,
+  type OwnerBootstrap,
   type OwnerSnapshot,
 } from '@/protocol/contracts';
 import { errorMessage } from '@/shared/errors';
@@ -30,6 +31,8 @@ interface Runtime {
   readonly connection: Signal<Connection>;
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
   readonly activity: Signal<OwnerActivity | undefined>;
+  /** The latest source revision of this page that the server reported. */
+  readonly revision: Signal<string>;
   readonly error: Signal<string>;
   readonly writing: Signal<Promise<OwnerSnapshot | string> | undefined>;
   readonly finishOpening: () => void;
@@ -41,9 +44,10 @@ interface Runtime {
   attempt: number;
 }
 
-function socketUrl(origin: string) {
+function socketUrl({ origin, page, revision }: OwnerBootstrap) {
   const url = new URL(LIVE_PATH, origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.search = new URLSearchParams({ page, revision }).toString();
   return url;
 }
 
@@ -52,6 +56,8 @@ function liveMessage(value: unknown): LiveMessage | undefined {
   try {
     const message = JSON.parse(value) as LiveMessage | null;
     if (message?.event === 'heartbeat') return message;
+    if (message?.event === 'revision' && typeof message.revision === 'string')
+      return message;
     if (
       message?.event === 'snapshot' &&
       Number.isSafeInteger(message.version) &&
@@ -149,7 +155,8 @@ function onMessage(
   if (runtime.socket !== socket || runtime.connection() === 'stopped') return;
   const message = liveMessage(data);
   if (!message) return;
-  if (message.event === 'heartbeat') {
+  if (message.event !== 'snapshot') {
+    if (message.event === 'revision') runtime.revision.set(message.revision);
     if (runtime.connection() === 'connected')
       expectLiveMessage(runtime, socket);
     return;
@@ -259,11 +266,11 @@ async function writeOrReport(
 }
 
 export function ownerSession(
-  origin: string,
+  bootstrap: OwnerBootstrap,
   key: string | null,
-  serverVersion: string,
   accept: Runtime['accept'],
 ) {
+  const { origin, serverVersion } = bootstrap;
   const client = createClient({
     origin,
     auth: { role: 'owner', key: key ?? '' },
@@ -274,12 +281,13 @@ export function ownerSession(
   const opening = Promise.withResolvers<void>();
   const runtime: Runtime = {
     client,
-    url: socketUrl(origin),
+    url: socketUrl(bootstrap),
     protocols: [LIVE_PROTOCOL, LIVE_KEY_PREFIX + key],
     serverVersion,
     connection: signal('connecting'),
     snapshot: signal(undefined),
     activity: signal(undefined),
+    revision: signal(bootstrap.revision),
     error: signal(''),
     writing,
     finishOpening: opening.resolve,
@@ -295,6 +303,7 @@ export function ownerSession(
     opened: opening.promise,
     snapshot: runtime.snapshot,
     activity: runtime.activity,
+    revision: runtime.revision,
     busy: runtime.busy,
     writing: runtime.writing,
     error: runtime.error,

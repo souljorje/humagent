@@ -1242,6 +1242,8 @@ export function createOverlay(
     missing: () => view.inspection()?.missing ?? NO_DRAFTS,
     /** Whether the instruction holds text that IME composition has not committed yet. */
     composing: () => view.composer.composing,
+    /** Whether a tool editor is open. Effects can depend on it. */
+    editing: () => !!editorOf(view),
     dirty() {
       const current = editorOf(view);
       return !!current && (dirty(view, current) || !!current.submitting);

@@ -1,3 +1,4 @@
+import { effect } from '@/client/signal';
 import type { DraftInput, Plugin } from '@/plugin-api';
 import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import type { SavedReview } from '@/session';
@@ -89,9 +90,8 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   const ingress = reviewIngress(plugins);
   const queue = submissions();
   const session: OwnerSession = ownerSession(
-    bootstrap.origin,
+    bootstrap,
     ownerKey(),
-    bootstrap.serverVersion,
     (snapshot) => {
       ingress.accept(snapshot);
       forms.accept(snapshot.session.pending);
@@ -143,6 +143,22 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     overlay.keyCommand,
   );
   page.trackPointer(overlay.movePointer);
+  let reloaded = false;
+  // A changed file source reloads the page once no unsaved input remains.
+  effect(() => {
+    if (
+      reloaded ||
+      session.revision() === bootstrap.revision ||
+      session.connection() === 'stopped' ||
+      overlay.editing() ||
+      feedback.dirty() ||
+      queue.pending() ||
+      feedback.state() === 'Sending…'
+    )
+      return;
+    reloaded = true;
+    location.reload();
+  });
   window.addEventListener('beforeunload', (event) => {
     if (
       !feedback.dirty() &&

@@ -32,6 +32,45 @@ const snapshotMessage = (view: LiveSnapshot) =>
     ...view,
   } satisfies LiveMessage);
 
+const REVISION_POLL_MS = 1000;
+
+/** A live socket's page. It hears of each change to the page's revision. */
+interface Watch {
+  readonly socket: WSContext;
+  readonly page: string;
+  readonly read: NonNullable<PageSource['revision']>;
+  revision: string;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+async function checkRevision(
+  watches: ReadonlyMap<WSContext, Watch>,
+  watch: Watch,
+) {
+  // A failed read skips one check. It does not close the socket.
+  const revision = await watch.read(watch.page).catch(() => undefined);
+  if (watches.get(watch.socket) !== watch) return;
+  if (
+    revision &&
+    revision !== watch.revision &&
+    watch.socket.readyState === 1
+  ) {
+    watch.revision = revision;
+    watch.socket.send(
+      JSON.stringify({ event: 'revision', revision } satisfies LiveMessage),
+    );
+  }
+  watch.timer = setTimeout(
+    () => checkRevision(watches, watch),
+    REVISION_POLL_MS,
+  ).unref();
+}
+
+function unwatch(watches: Map<WSContext, Watch>, socket: WSContext) {
+  clearTimeout(watches.get(socket)?.timer);
+  watches.delete(socket);
+}
+
 type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
 function routeUpgrade(
@@ -51,7 +90,7 @@ function routeUpgrade(
         req.headers.upgrade?.toLowerCase() === 'websocket',
       'Expected a WebSocket upgrade',
     );
-    if (route === LIVE_PATH) {
+    if (route.split('?')[0] === LIVE_PATH) {
       owner(req, socket, head);
       return;
     }
@@ -79,7 +118,7 @@ export interface PageServer {
 }
 
 export async function startPageServer(
-  { entryPath, fallback, upgrade }: PageSource,
+  { entryPath, fallback, upgrade, revision: read }: PageSource,
   key: string,
   { assets, join }: Assets,
   snapshot: () => LiveSnapshot | undefined,
@@ -92,6 +131,11 @@ export async function startPageServer(
   register(app, () => origin);
 
   const sockets = new Set<WSContext>();
+  const watches = new Map<WSContext, Watch>();
+  const forget = (socket: WSContext) => {
+    sockets.delete(socket);
+    unwatch(watches, socket);
+  };
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({
     app,
   });
@@ -107,7 +151,7 @@ export async function startPageServer(
       authorizeLive(c.req.raw, origin, key);
       await next();
     },
-    upgradeWebSocket(() => ({
+    upgradeWebSocket(({ req }) => ({
       onOpen(_, socket) {
         if (closing) {
           socket.close(1001);
@@ -120,13 +164,15 @@ export async function startPageServer(
         }
         sockets.add(socket);
         socket.send(snapshotMessage(value));
+        const page = req.query('page');
+        const revision = req.query('revision');
+        if (!read || !page || !revision) return;
+        const watch = { socket, page, read, revision };
+        watches.set(socket, watch);
+        checkRevision(watches, watch);
       },
-      onClose: (_, socket) => {
-        sockets.delete(socket);
-      },
-      onError: (_, socket) => {
-        sockets.delete(socket);
-      },
+      onClose: (_, socket) => forget(socket),
+      onError: (_, socket) => forget(socket),
     })),
   );
   app.get(OPEN_PATH, ({ req }) => {
@@ -174,6 +220,7 @@ export async function startPageServer(
     close() {
       if (closing) return closing;
       clearInterval(beat);
+      for (const socket of watches.keys()) unwatch(watches, socket);
       for (const socket of appSockets) socket.destroy();
       for (const socket of wss.clients) socket.close(1001);
       const timeout = setTimeout(() => {

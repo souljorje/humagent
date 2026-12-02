@@ -10,6 +10,8 @@ import { ensure, Failure } from '@/shared/validate';
 export interface PageSource {
   readonly entryPath: string;
   readonly fallback: Fallback;
+  /** The current revision of a served page. It is `undefined` or rejects if the page is unavailable. */
+  revision?(page: string): Promise<string | undefined>;
   upgrade?(
     route: string,
     origin: string,

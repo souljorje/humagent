@@ -129,7 +129,7 @@ test('drafts survive a page reload and a server restart', async ({
   await expect(markers(page)).toHaveCount(1);
 });
 
-test('after a source change, a draft whose element is gone stays pending, and Send delivers the others', async ({
+test('a source change reloads the page after an open editor closes, a draft whose element is gone stays pending, and Send delivers the others', async ({
   page,
   humagent,
 }) => {
@@ -137,12 +137,22 @@ test('after a source change, a draft whose element is gone stays pending, and Se
   const source = opened.source.value;
   await comment(page, 'This element goes.', '#mock-headline');
   await comment(page, 'This element stays.', '#headline');
+  // An open editor with input delays the reload after the file changes.
+  await page.locator('.mock-cta').click();
+  const field = page
+    .getByRole('dialog')
+    .getByRole('textbox', { name: 'Comment' });
+  await field.fill('Not saved yet.');
+  const reloaded = page.waitForEvent('load');
   const html = fs.readFileSync(source, 'utf8');
   fs.writeFileSync(
     source,
     html.replace(/<h3 id="mock-headline">.*?<\/h3>/, ''),
   );
-  await page.reload();
+  await page.waitForTimeout(2500);
+  await expect(field).toHaveValue('Not saved yet.');
+  await field.press('Escape');
+  await reloaded;
   await humagent.ready();
   await openComposer(page);
   const gone = draftRow(page, 'This element goes.');

@@ -182,7 +182,7 @@ Targets include the source URL, selector, and up to 4,000 characters of normaliz
 
 Targets describe rendered content, not guaranteed source lines. Missing or ambiguous targets remain unavailable. Send skips each draft with a target that the page did not find. That draft stays pending.
 
-Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP revision follows the attached document, not nested frames, fragments, or status reads. File changes also trigger revision checks. After a file change, the workspace reloads the page once, unless an editor is open. Stale feedback cannot be silently rebound. See [refresh and recovery](usage.md#refresh-and-recovery).
+Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP revision follows the attached document, not nested frames, fragments, or status reads. File changes also trigger revision checks. After an HTML file changes, its page reloads once no unsaved input remains. Stale feedback cannot be silently rebound. See [refresh and recovery](usage.md#refresh-and-recovery).
 
 The server owns pending reviews and delivery. The SDK manages annotating and temporary editors. A new Send requires a waiting agent or unfinished feedback. Stored feedback remains available after disconnection or session ending.
 

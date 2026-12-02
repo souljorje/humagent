@@ -57,7 +57,9 @@ export type LiveMessage =
       readonly event: 'snapshot';
       readonly serverVersion: string;
     } & LiveSnapshot)
-  | { readonly event: 'heartbeat' };
+  | { readonly event: 'heartbeat' }
+  /** The current revision of the page that the socket views. */
+  | { readonly event: 'revision'; readonly revision: string };
 
 export type ErrorBody = Readonly<z.infer<typeof errorBody>>;
 
