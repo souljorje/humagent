@@ -143,6 +143,12 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     overlay.keyCommand,
   );
   page.trackPointer(overlay.movePointer);
+  /** Input that leaving the page would lose. */
+  const unsaved = () =>
+    feedback.dirty() ||
+    overlay.composing() ||
+    overlay.dirty() ||
+    forms.unfinished();
   let reloaded = false;
   // A changed file source reloads the page once no unsaved input remains.
   effect(() => {
@@ -151,22 +157,15 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
       session.revision() === bootstrap.revision ||
       session.connection() === 'stopped' ||
       overlay.editing() ||
-      feedback.dirty() ||
-      queue.pending() ||
-      feedback.state() === 'Sending…'
+      feedback.state() === 'Sending…' ||
+      unsaved()
     )
       return;
     reloaded = true;
     location.reload();
   });
   window.addEventListener('beforeunload', (event) => {
-    if (
-      !feedback.dirty() &&
-      !overlay.composing() &&
-      !overlay.dirty() &&
-      !forms.unfinished()
-    )
-      return;
+    if (!unsaved()) return;
     event.preventDefault();
     event.returnValue = true;
   });
