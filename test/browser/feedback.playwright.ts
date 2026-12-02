@@ -522,8 +522,10 @@ test('tools work under source styles and events, and markers follow locator evid
   await expect(twins).toHaveCount(1);
   await expect(markers(page)).toHaveCount(1);
   await expect(
-    draftRow(page, 'On the first paragraph.').getByRole('checkbox'),
-  ).toBeChecked();
+    draftRow(page, 'On the first paragraph.').getByText(
+      'Not found on this page',
+    ),
+  ).toBeHidden();
 
   const html = fs.readFileSync(source.value, 'utf8');
   fs.writeFileSync(
@@ -591,8 +593,8 @@ test('tools work under source styles and events, and markers follow locator evid
   await openComposer(page);
   await expect(markers(page)).toHaveCount(2);
   await expect(
-    draftRow(page, 'Second equal button.').getByRole('checkbox'),
-  ).toBeChecked();
+    draftRow(page, 'Second equal button.').getByText('Not found on this page'),
+  ).toBeHidden();
   const buttonBox = (await page.locator(secondButton).boundingBox())!;
   const markerX = await markerFor(page, 'Second equal button').evaluate(
     (marker) => Number.parseFloat(marker.style.left),
@@ -611,8 +613,8 @@ test('tools work under source styles and events, and markers follow locator evid
   await expect(distinctMarker).toHaveCSS('left', previousX + 24 + 'px');
   await expect(markers(page)).toHaveCount(2);
   await expect(
-    draftRow(page, 'A distinct paragraph.').getByRole('checkbox'),
-  ).toBeChecked();
+    draftRow(page, 'A distinct paragraph.').getByText('Not found on this page'),
+  ).toBeHidden();
 
   fs.appendFileSync(source.value, '<!-- New source revision -->');
   await page.reload();
@@ -620,8 +622,8 @@ test('tools work under source styles and events, and markers follow locator evid
   await openComposer(page);
   await expect(markers(page)).toHaveCount(2);
   await expect(
-    draftRow(page, 'Second equal button.').getByRole('checkbox'),
-  ).toBeChecked();
+    draftRow(page, 'Second equal button.').getByText('Not found on this page'),
+  ).toBeHidden();
   await expect(markerFor(page, 'Second equal button')).toHaveCSS(
     'left',
     markerX + 'px',
@@ -683,7 +685,7 @@ async function textEdit(
   await expect(inline(page)).toBeHidden();
 }
 
-test('the built demo previews text, preserves checked drafts across source changes, and delivers confirmed misses', async ({
+test('the built demo previews text, sends found drafts, and keeps not-found drafts pending across source changes', async ({
   page,
   humagent,
 }) => {
@@ -787,7 +789,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(firstRow.locator('.text-diff del')).not.toHaveCount(0);
   await expect(firstRow.locator('.text-diff ins')).not.toHaveCount(0);
   await expect(firstRow).toContainText(editComment);
-  await expect(firstRow.getByRole('checkbox')).toBeChecked();
+  await expect(firstRow.getByText('Not found on this page')).toBeHidden();
   await expect(markers(page)).toHaveCount(2);
   await expect(markers(page).last()).toHaveAttribute(
     'aria-label',
@@ -828,12 +830,15 @@ test('the built demo previews text, preserves checked drafts across source chang
   await field(page).fill('Explain this word.');
   await field(page).press('Enter');
   const commentRow = draftRow(page, 'Explain this word.');
-  await expect(commentRow.getByRole('checkbox')).toBeChecked();
-  expect(
-    await page.evaluate(() =>
-      [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
-    ),
-  ).toEqual([first, 'agent']);
+  await expect(commentRow).toBeVisible();
+  await expect(commentRow.getByText('Not found on this page')).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('humagent-draft') ?? [])].map(String),
+      ),
+    )
+    .toEqual([first, 'agent']);
 
   await headline.evaluate((element, original) => {
     element.replaceChildren(
@@ -842,8 +847,8 @@ test('the built demo previews text, preserves checked drafts across source chang
     );
   }, before);
   await expect(headline).toHaveText(before);
-  await expect(firstRow.getByRole('checkbox')).not.toBeChecked();
-  await expect(commentRow.getByRole('checkbox')).toBeChecked();
+  await expect(firstRow.getByText('Not found on this page')).toBeVisible();
+  await expect(commentRow.getByText('Not found on this page')).toBeHidden();
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -855,7 +860,7 @@ test('the built demo previews text, preserves checked drafts across source chang
     element.textContent = original;
   }, before);
   await expect(headline).toHaveText(first);
-  await expect(firstRow.getByRole('checkbox')).toBeChecked();
+  await expect(firstRow.getByText('Not found on this page')).toBeHidden();
 
   const rowEdit = firstRow.getByRole('button', { name: /Edit review/ });
   const noteEdit = commentRow.getByRole('button', { name: /Edit review/ });
@@ -917,11 +922,8 @@ test('the built demo previews text, preserves checked drafts across source chang
       },
     },
   });
-  const other = draftRow(page, 'Draft from another page.').getByRole(
-    'checkbox',
-  );
-  await expect(other).toBeChecked();
-  await other.uncheck();
+  const other = draftRow(page, 'Draft from another page.');
+  await expect(other.getByText('Other page', { exact: true })).toBeVisible();
 
   fs.writeFileSync(
     source,
@@ -941,19 +943,14 @@ test('the built demo previews text, preserves checked drafts across source chang
   const missing = draftRow(page, 'Review this deleted target.');
   const warning = missing.getByText('Not found on this page', { exact: true });
   await expect(warning).toBeVisible();
-  await expect(missing.getByRole('checkbox')).not.toBeChecked();
-  await expect(other).not.toBeChecked();
-  const stable = draftRow(page, 'Revised stable copy').getByRole('checkbox');
-  await stable.uncheck();
+  await expect(missing.getByText('Not found on this page')).toBeVisible();
   await page
     .locator('#edits > p:last-child')
     .evaluate((p) => p.before(document.createElement('p')));
   await expect(page.locator('#edits > p')).toHaveCount(3);
-  await expect(stable).not.toBeChecked();
   await expect(page.locator('#edits > p:last-child')).toHaveText(
     'Revised stable copy',
   );
-  await stable.check();
 
   const receive = await humagent.wait(source);
   const send = composer(page).getByRole('button', {
@@ -966,7 +963,7 @@ test('the built demo previews text, preserves checked drafts across source chang
     element.append(target);
     return target;
   });
-  await expect(missing.getByRole('checkbox')).toBeChecked();
+  await expect(missing.getByText('Not found on this page')).toBeHidden();
   await send.evaluate((button, target) => {
     target.remove();
     (button as HTMLButtonElement).click();
@@ -1013,33 +1010,33 @@ test('the built demo previews text, preserves checked drafts across source chang
       tool: 'text-edit',
       changes: [{ type: 'text', value: 'Revised stable copy', order: 5 }],
     },
+    // A draft of another page is sent too.
+    { tool: 'comment', summary: { comment: 'Draft from another page.' } },
   ]);
-  await expect(missing.getByRole('checkbox')).not.toBeChecked();
-  await expect(other).not.toBeChecked();
+  // A draft whose target is not found stays pending.
+  await expect(missing.getByText('Not found on this page')).toBeVisible();
 
   const next = await humagent.wait(source, '--done', delivery.receipt);
-  await missing.getByRole('checkbox').check();
+  await expect(other).toHaveCount(0);
   await page
     .locator('#removed')
     .evaluate((element, target) => element.append(target), restored);
   await expect(warning).toBeHidden();
-  await page
-    .getByText('Deleted copy', { exact: true })
-    .evaluate((element) => element.remove());
-  await expect(warning).toBeVisible();
-  await expect(missing.getByRole('checkbox')).toBeChecked();
   await send.click();
   const second = await next();
   if (!('receipt' in second)) throw new Error('Missing receipt');
   expect(second.feedback[0].reviews).toMatchObject([
     {
       tool: 'comment',
-      targets: [{ text: 'Deleted copy', found: false }],
+      targets: [{ text: 'Deleted copy' }],
       summary: { comment: 'Review this deleted target.' },
     },
   ]);
   await expect(missing).toHaveCount(0);
-  await expect(other).not.toBeChecked();
+  // Without its target, the sent draft shows no marker.
+  await page
+    .getByText('Deleted copy', { exact: true })
+    .evaluate((element) => element.remove());
 
   await textEdit(page, '#headline', '');
   await expect(headline).toHaveText('');
@@ -1049,7 +1046,7 @@ test('the built demo previews text, preserves checked drafts across source chang
     )
     .toBe(0);
   const emptyEdit = draftRow(page, before);
-  await expect(emptyEdit.getByRole('checkbox')).toBeChecked();
+  await expect(emptyEdit.getByText('Not found on this page')).toBeHidden();
   await markers(page).click();
   await expect(inline(page)).toHaveText('');
   await expect(inline(page)).toBeFocused();
@@ -1074,14 +1071,14 @@ test('the built demo previews text, preserves checked drafts across source chang
     'Selected text is unavailable in the source.',
   );
   await expect(panel(page)).toBeHidden();
-  await expect(composer(page).getByRole('listitem')).toHaveCount(2);
+  await expect(composer(page).getByRole('listitem')).toHaveCount(1);
 
   await selectWord(page, 'cat', true);
   await expect(composer(page).getByRole('alert')).toHaveText(
     'Selected text is unavailable in the source.',
   );
   await expect(panel(page)).toBeHidden();
-  await expect(composer(page).getByRole('listitem')).toHaveCount(2);
+  await expect(composer(page).getByRole('listitem')).toHaveCount(1);
 
   await draftRow(page, 'cat dog cat')
     .getByRole('button', { name: /Delete review/ })
@@ -1095,7 +1092,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   await field(page).fill('Review the original cat.');
   await field(page).press('Enter');
   const originalCat = draftRow(page, 'Review the original cat.');
-  await expect(originalCat.getByRole('checkbox')).toBeChecked();
+  await expect(originalCat.getByText('Not found on this page')).toBeHidden();
   const extended = 'Before cat then dog after';
   await textEdit(page, '#headline', extended);
   await expect
@@ -1121,7 +1118,10 @@ test('the built demo previews text, preserves checked drafts across source chang
   await draftRow(page, 'cat then cat then fox')
     .getByRole('button', { name: /Delete review/ })
     .click();
+  // The list shrinks when a row goes. Click the next Delete only after that.
+  await expect(draftRow(page, 'cat then cat then fox')).toHaveCount(0);
   await originalCat.getByRole('button', { name: /Delete review/ }).click();
+  await expect(originalCat).toHaveCount(0);
 
   await headline.evaluate((element) => {
     element.textContent = 'a cat. b cat!';
@@ -1150,7 +1150,7 @@ test('the built demo previews text, preserves checked drafts across source chang
     element.replaceChildren('Split ', emphasis);
   });
   const mixedTitle = 'Split text with independent changes';
-  const { reviewId } = await client.saveDraft({
+  await client.saveDraft({
     review: {
       ...review,
       targets: [
@@ -1182,7 +1182,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   });
   const mixed = draftRow(page, mixedTitle);
   await expect(mixed.getByText('Not found on this page')).toBeVisible();
-  await expect(mixed.getByRole('checkbox')).not.toBeChecked();
+  await expect(mixed.getByText('Not found on this page')).toBeVisible();
   await expect(headline).toHaveText('Split copy');
   await expect(headline).toHaveCSS('color', 'rgb(0, 0, 255)');
   await expect(headline).toHaveCSS('font-weight', '500');
@@ -1200,18 +1200,8 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(inline(page)).toHaveCount(0);
   await editPanel.getByRole('button', { name: 'Close' }).click();
 
-  const receiveMixed = await humagent.wait(source, '--done', second.receipt);
-  await mixed.getByRole('checkbox').check();
-  const mixedSend = page.waitForRequest(`**${RPC_PATH}/send`);
-  await send.click();
-  const sentMixed = (await mixedSend).postDataJSON() as Input<'send'>;
-  expect(sentMixed.resolution?.reviews[reviewId]?.unresolved).toEqual([0]);
-  const deliveredMixed = await receiveMixed();
-  if (!('receipt' in deliveredMixed)) throw new Error('Missing receipt');
-  expect(deliveredMixed.feedback[0].reviews).toMatchObject([
-    { id: reviewId, targets: [{ found: false }] },
-  ]);
-  await humagent.wait(source, '--done', deliveredMixed.receipt);
+  // Send cannot deliver a draft that is not found. Deleting it removes its preview.
+  await mixed.getByRole('button', { name: /Delete review/ }).click();
   await expect(headline).not.toHaveAttribute('title');
 });
 
@@ -1297,7 +1287,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     element.prepend(document.createElement('span')),
   );
   await expect(edited).toHaveText('Original');
-  await expect(refined.getByRole('checkbox')).not.toBeChecked();
+  await expect(refined.getByText('Not found on this page')).toBeVisible();
   await expect(quoteMarker).toHaveCount(1);
   await expect
     .poll(() =>
@@ -1322,7 +1312,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     element.append(repeated);
   });
   await expect(quoteMarker).toHaveCount(0);
-  await expect(refined.getByRole('checkbox')).not.toBeChecked();
+  await expect(refined.getByText('Not found on this page')).toBeVisible();
   await expect(edited).toHaveText('Original Original');
   await expect
     .poll(() => page.evaluate(() => CSS.highlights.get('humagent-draft')?.size))
@@ -1330,7 +1320,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
 
   await edited.locator(':scope > span').evaluate((element) => element.remove());
   await expect(edited).toHaveText('Refined legacy edit Original');
-  await expect(refined.getByRole('checkbox')).toBeChecked();
+  await expect(refined.getByText('Not found on this page')).toBeHidden();
   await expect(quoteMarker).toHaveCount(1);
   await expect
     .poll(() =>
@@ -1344,7 +1334,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     (element.childNodes[2] as Text).data = 'Original and more';
   });
   await expect(edited).toHaveText('Original and more Original');
-  await expect(refined.getByRole('checkbox')).not.toBeChecked();
+  await expect(refined.getByText('Not found on this page')).toBeVisible();
   await expect(quoteMarker).toHaveCount(1);
   await expect
     .poll(() =>
@@ -1356,7 +1346,6 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
 
   const { client } = ownerClient(resumed);
   const indexEdit = draftRow(page, indexTitle);
-  const indexCheck = indexEdit.getByRole('checkbox');
   const indexText = page.locator('#index-only');
   const { session } = await client.view({});
   const cover = () =>
@@ -1378,13 +1367,11 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   await expect(indexText).toHaveText('Cover');
   await expect(indexMarker).toHaveCount(0);
   await expect(coveredStatus).toBeVisible();
-  await expect(indexCheck).toBeChecked();
   await client.removeDraft({ id: covering.reviewId });
   await expect(indexMarker).toBeVisible();
   await expect(coveredStatus).toBeHidden();
   await cover();
   await expect(coveredStatus).toBeVisible();
-  await expect(indexCheck).toBeChecked();
   const receive = await humagent.wait(source);
   await composer(page)
     .getByRole('button', { name: 'Send', exact: true })
@@ -1456,14 +1443,13 @@ test('hidden and covered targets agree with markers and Send, and an open pill c
     'Review the quoted copy',
   ];
   const row = (title: string) => draftRow(page, title);
-  const check = (title: string) => row(title).getByRole('checkbox');
   const warning = (title: string) =>
     row(title).getByText('Hidden by another draft');
   const marker = (title: string) => markerFor(page, title);
 
   await draft(affected[2]!, 'quoted', [], 'Quoted copy');
   await expect(marker(affected[2]!)).toBeVisible();
-  // A target that the app hides stays checked and is not reported as missing.
+  // A target that the app hides is not reported as missing, so Send delivers it.
   const dialogTitle = 'Review the dialog copy';
   await draft(dialogTitle, 'in-dialog');
   await expect(marker(dialogTitle)).toBeVisible();
@@ -1474,7 +1460,6 @@ test('hidden and covered targets agree with markers and Send, and an open pill c
   await expect(
     row(dialogTitle).getByText('Hidden', { exact: true }),
   ).toBeVisible();
-  await expect(check(dialogTitle)).toBeChecked();
   const covering = await covers();
   await draft(affected[0]!, 'inside-html');
   await draft(affected[1]!, 'inside-remove');
@@ -1504,7 +1489,6 @@ test('hidden and covered targets agree with markers and Send, and an open pill c
   await expect(marker('Hide the quoted span')).toBeVisible();
   for (const title of affected) {
     await expect(warning(title)).toBeVisible();
-    await expect(check(title)).toBeChecked();
     await expect(marker(title)).toHaveCount(0);
   }
 
@@ -1512,7 +1496,6 @@ test('hidden and covered targets agree with markers and Send, and an open pill c
     await client.removeDraft({ id: reviewId });
   for (const title of affected) {
     await expect(warning(title)).toBeHidden();
-    await expect(check(title)).toBeChecked();
     await expect(marker(title)).toBeVisible();
   }
 
@@ -1574,7 +1557,6 @@ test('hidden and covered targets agree with markers and Send, and an open pill c
   await covers();
   for (const title of affected) {
     await expect(warning(title)).toBeVisible();
-    await expect(check(title)).toBeChecked();
   }
   await send.click();
   const delivered = await receive();

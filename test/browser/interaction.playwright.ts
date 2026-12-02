@@ -100,9 +100,7 @@ test('the demo browses, selects several elements, sends, and ends', async ({
   const cancelWait = humagent.run('wait', source, '--no-open');
   try {
     await expect(waiting).toBeVisible();
-    await expect(tooltip).toHaveText(
-      'Select drafts or add an instruction to send.',
-    );
+    await expect(tooltip).toHaveText('Add a review or an instruction to send.');
   } finally {
     cancelWait.child.kill('SIGINT');
     await cancelWait.exit;

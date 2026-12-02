@@ -219,7 +219,6 @@ test('a plugin form validates and reopens, and Send carries the latest keyed ans
     await page.clock.runFor(300);
     await sendButton(page).click();
     await expect(sendButton(page)).toBeDisabled();
-    await brief.getByRole('checkbox').uncheck();
     const pending = (await client.view({})).session.pending;
     expect(pending.find(({ tool }) => tool === 'form')).toMatchObject({
       id: first?.id,
@@ -248,6 +247,7 @@ test('a plugin form validates and reopens, and Send carries the latest keyed ans
   if (!('receipt' in received)) throw new Error('Missing receipt');
   expect(received.feedback[0].instruction).toBe('Use the latest answers.');
   expect(received.feedback[0].reviews).toMatchObject([
+    { tool: 'review-brief' },
     {
       id: first?.id,
       tool: 'form',
@@ -279,8 +279,7 @@ test('a plugin form validates and reopens, and Send carries the latest keyed ans
       summary: { title: 'Replacement questionnaire' },
     },
   ]);
-  await expect(drafts(page)).toHaveCount(1);
-  await expect(brief.getByRole('checkbox')).not.toBeChecked();
+  await expect(drafts(page)).toHaveCount(0);
 
   await humagent.stop();
   const resumed = await humagent
@@ -290,7 +289,7 @@ test('a plugin form validates and reopens, and Send carries the latest keyed ans
   await page.goto(resumed.url);
   await humagent.ready();
   await openComposer(page);
-  await expect(brief).toBeVisible();
+  await expect(drafts(page)).toHaveCount(0);
 
   await form.evaluate((node) =>
     node.setAttribute('data-humagent-form', 'submit:launch'),

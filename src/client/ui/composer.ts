@@ -29,7 +29,6 @@ interface Row {
   readonly element: HTMLLIElement;
   readonly number: HTMLElement;
   readonly title: HTMLElement;
-  readonly check: HTMLInputElement;
   readonly edit: HTMLButtonElement;
   readonly remove: HTMLButtonElement;
   readonly summary: HTMLElement;
@@ -114,11 +113,11 @@ function createRow(view: Composer, id: string): Row {
     className: 'review',
     dataset: { reviewId: id },
   });
-  const check = createElement('input', {
-    type: 'checkbox',
-    className: 'draft-check',
+  // As in 0.4.0, a button over the whole row opens the draft. Delete is the only visible control.
+  const edit = createElement('button', {
+    type: 'button',
+    className: 'review-open',
   });
-  const edit = button('', 'edit', 'review-edit compact-icon');
   const remove = button('', 'trash', 'compact-icon');
   const number = createElement('span', { className: 'review-number' });
   const title = createElement('strong');
@@ -128,32 +127,11 @@ function createRow(view: Composer, id: string): Row {
     className: 'review-status',
     id: 'draft-status-' + id,
   });
-  heading.append(
-    number,
-    title,
-    check,
-    tooltipAnchor(edit),
-    tooltipAnchor(remove),
-  );
-  element.append(heading, summary, status);
-  const row = { element, check, edit, remove, number, title, summary, status };
-  on('input', check, () => actions.feedback.choose(id, check.checked));
+  heading.append(number, title, tooltipAnchor(remove));
+  element.append(tooltipAnchor(edit), heading, summary, status);
+  const row = { element, edit, remove, number, title, summary, status };
   on('click', edit, () => actions.open(id, edit));
   on('click', remove, () => actions.delete(id));
-  on('click', element, (event) => {
-    if (
-      !edit.disabled &&
-      event.target instanceof Node &&
-      !event
-        .composedPath()
-        .some(
-          (part) =>
-            part instanceof HTMLElement &&
-            part.matches('button,input,.tooltip-anchor'),
-        )
-    )
-      actions.open(id, edit);
-  });
   element.addEventListener('pointerenter', () => {
     view.hoveredRow = id;
     highlightRow(view);
@@ -190,8 +168,10 @@ function showRows(
       view.list.insertBefore(row.element, view.list.children[index] ?? null);
     const number = index + 1;
     setText(row.number, String(number));
-    setText(row.title, view.actions.toolLabel(draft.tool));
-    row.check.ariaLabel = `Include draft ${number}: ${draft.summary.title}`;
+    setText(
+      row.title,
+      draft.summary.title || view.actions.toolLabel(draft.tool),
+    );
     row.edit.ariaLabel = `Edit review ${number}`;
     row.remove.ariaLabel = `Delete review ${number}`;
     const active = view.root.activeElement;
@@ -201,20 +181,14 @@ function showRows(
     row.element.toggleAttribute('data-editable', canOpen);
     row.remove.disabled = !writable;
     if (active === row.edit && row.edit.disabled)
-      (row.remove.disabled ? row.check : row.remove).focus({
-        preventScroll: true,
-      });
+      row.remove.focus({ preventScroll: true });
     if (row.draftVersion !== draftVersion) {
       row.draftVersion = draftVersion;
-      renderSummary(
-        row.summary,
-        draft.summary,
-        view.actions.toolLabel(draft.tool),
-      );
+      renderSummary(row.summary, draft.summary);
     }
-    row.check.checked = view.actions.feedback.checked(id);
-    if (status) row.check.setAttribute('aria-describedby', row.status.id);
-    else row.check.removeAttribute('aria-describedby');
+    row.edit.dataset.tooltip = status || 'Edit review';
+    if (status) row.edit.setAttribute('aria-describedby', row.status.id);
+    else row.edit.removeAttribute('aria-describedby');
     row.status.hidden = !status;
     setText(row.status, status);
   }

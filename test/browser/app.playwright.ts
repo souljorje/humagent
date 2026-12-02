@@ -311,8 +311,6 @@ test('a running app keeps its previews, route, transports, and latest answers th
       2,
     );
     await expect(composer.getByText('Not found on this page')).toHaveCount(0);
-    for (const text of [comment, preview])
-      await expect(draft(text).getByRole('checkbox')).toBeChecked();
     const sourceEvent = await page.locator('#events').textContent();
     await expect(page.locator('#events')).not.toHaveText(sourceEvent!);
     await toggle(page).click();
@@ -335,7 +333,6 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await openComposer(page);
     await expect(page).toHaveURL(proxy + details);
     await expect(markers).toHaveCount(1);
-    await draft('Note from the details route.').getByRole('checkbox').uncheck();
     await page.goBack();
     await expect(page).toHaveURL(proxy + entry);
     await expect(markers).toHaveCount(2);
@@ -344,9 +341,6 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(
       draft('Note from the details route.').getByText('Other page'),
     ).toBeVisible();
-    await expect(
-      draft('Note from the details route.').getByRole('checkbox'),
-    ).not.toBeChecked();
     await toggle(page).click();
     if ((await updates.textContent()) === 'Pause updates')
       await updates.click();
@@ -453,6 +447,11 @@ test('a running app keeps its previews, route, transports, and latest answers th
             {
               tool: 'text-edit',
               changes: [{ type: 'text', oldValue: original, value: preview }],
+            },
+            // A draft from another page is sent too.
+            {
+              tool: 'comment',
+              summary: { comment: 'Note from the details route.' },
             },
             { tool: 'form', data: { note: 'Latest answer' } },
           ],

@@ -680,6 +680,8 @@ function updateMarkers(
     if (points.has(id)) continue;
     marker.remove();
     markerNodes.delete(id);
+    // A removed marker gets no blur event, so it stops highlighting here.
+    if (view.markerFocus() === id) view.markerFocus.set(undefined);
   }
   reviews.forEach(({ id, tool, summary }, index) => {
     const point = points.get(id);

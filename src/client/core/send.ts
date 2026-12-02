@@ -1,5 +1,4 @@
 import { effect, signal } from '@/client/signal';
-import type { SavedReview } from '@/session';
 
 import type { Page } from '../page/page';
 import { type OwnerSession, writeBlock } from './session';
@@ -27,53 +26,16 @@ interface SendFlow {
   readonly editorDirty: () => boolean;
   /** The drafts that the latest page inspection did not find. */
   readonly missing: () => ReadonlySet<string>;
-  readonly choices: Map<string, boolean>;
-  readonly choiceVersion: ReturnType<typeof signal<number>>;
   readonly edit: ReturnType<typeof signal<InstructionEdit | undefined>>;
   readonly status: ReturnType<typeof signal<string>>;
   readonly state: ReturnType<typeof signal<SendState>>;
-  sessionId?: string;
   timer?: ReturnType<typeof setTimeout>;
   sentTimer?: ReturnType<typeof setTimeout>;
   saving?: { readonly edit: InstructionEdit; readonly done: Promise<boolean> };
 }
 
-function updateChoices(
-  flow: SendFlow,
-  sessionId: string,
-  drafts: readonly SavedReview[],
-) {
-  const key = 'humagent.draft-selection.' + sessionId;
-  const { choices } = flow;
-  if (flow.sessionId !== sessionId) {
-    flow.sessionId = sessionId;
-    choices.clear();
-    try {
-      const stored = JSON.parse(sessionStorage.getItem(key) ?? '{}') as Record<
-        string,
-        unknown
-      >;
-      for (const [id, choice] of Object.entries(stored))
-        if (typeof choice === 'boolean') choices.set(id, choice);
-    } catch {
-      // Use the defaults when storage is unavailable.
-    }
-  }
-  const ids = new Set(drafts.map(({ id }) => id));
-  for (const id of choices.keys()) if (!ids.has(id)) choices.delete(id);
-  try {
-    if (choices.size)
-      sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(choices)));
-    else sessionStorage.removeItem(key);
-  } catch {
-    // The current document still keeps its choices.
-  }
-}
-
-function checked(flow: SendFlow, id: string, missing = flow.missing()) {
-  flow.choiceVersion();
-  return flow.choices.get(id) ?? !missing.has(id);
-}
+/** Send delivers each pending draft except those that the page did not find (the owner, 2026-12-02). */
+const sendable = (id: string, missing: ReadonlySet<string>) => !missing.has(id);
 
 function instruction(flow: SendFlow) {
   return (
@@ -130,9 +92,11 @@ function blocked(flow: SendFlow) {
   if (
     !flow.queue.pending() &&
     !instruction(flow).trim() &&
-    !session.snapshot()?.session.pending.some(({ id }) => checked(flow, id))
+    !session
+      .snapshot()
+      ?.session.pending.some(({ id }) => sendable(id, flow.missing()))
   )
-    return 'Select drafts or add an instruction to send.';
+    return 'Add a review or an instruction to send.';
 }
 
 function formError(flow: SendFlow) {
@@ -156,7 +120,7 @@ function sendReady(flow: SendFlow, saving?: SendFlow['saving']) {
     if (!view) return false;
     const { resolution, missing } = page.lookup(view.pending, view.sent);
     const ids = view.pending.flatMap(({ id }) =>
-      checked(flow, id, missing) ? [id] : [],
+      sendable(id, missing) ? [id] : [],
     );
     if (!ids.length && !view.instruction.trim()) return false;
     return session.send({
@@ -198,8 +162,6 @@ export function sendFlow(
     page,
     editorDirty,
     missing,
-    choices: new Map(),
-    choiceVersion: signal(0),
     edit: signal(undefined),
     status: signal(''),
     state: signal('Send'),
@@ -207,7 +169,6 @@ export function sendFlow(
   effect(() => {
     const snapshot = session.snapshot()?.session;
     if (!snapshot) return;
-    updateChoices(flow, snapshot.id, snapshot.pending);
     if (snapshot.ended) {
       clearTimeout(flow.timer);
       flow.edit.set(undefined);
@@ -223,14 +184,6 @@ export function sendFlow(
       flow.edit.set({ value, saveAt: performance.now() + 300 });
       flow.status.set('');
       scheduleSave(flow);
-    },
-    checked: (id: string) => checked(flow, id),
-    choose(id: string, choice: boolean) {
-      const snapshot = session.snapshot()?.session;
-      if (!snapshot) return;
-      flow.choices.set(id, choice);
-      updateChoices(flow, snapshot.id, snapshot.pending);
-      flow.choiceVersion.set(flow.choiceVersion() + 1);
     },
     blocked: () => blocked(flow),
     send: () => deliver(flow),

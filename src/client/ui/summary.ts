@@ -17,14 +17,16 @@ export function summaryText({ title, items, comment }: Summary) {
   return [title, ...lines].filter(Boolean).join('\n');
 }
 
+/**
+ * As in 0.4.0: a text change as a word diff, other answers as a list of labels and values, then the comment.
+ * The row heading shows the title.
+ */
 export function renderSummary(
   element: HTMLElement,
-  { title, items, comment }: Summary,
-  toolLabel: string,
+  { items, comment }: Summary,
 ) {
   element.replaceChildren();
-  if (title && title !== toolLabel)
-    element.append(createElement('p', { textContent: title }));
+  let values: HTMLDListElement | undefined;
   for (const item of items) {
     const { label, value, oldValue } = item;
     if (typeof oldValue === 'string' && typeof value === 'string') {
@@ -38,12 +40,15 @@ export function renderSummary(
       }
       element.append(line);
     } else {
-      const line = createElement('p');
-      line.append(
-        createElement('strong', { textContent: label + ': ' }),
-        change(item),
+      values ??= element.appendChild(
+        createElement('dl', { className: 'summary-values' }),
       );
-      element.append(line);
+      const term = createElement('dt', { textContent: label });
+      // Screen readers and copied text read "label: value".
+      term.append(
+        createElement('span', { className: 'sr-only', textContent: ': ' }),
+      );
+      values.append(term, createElement('dd', { textContent: change(item) }));
     }
   }
   // As in 0.4.0, the comment follows the changes.
