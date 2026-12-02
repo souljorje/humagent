@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { connect } from '@/server/client';
 import { version } from '@/server/version';
@@ -9,7 +10,7 @@ import { ensure } from '@/shared/validate';
 /** Check every 100 ms until `check` returns a value, at most `attempts` times. */
 async function poll<T>(check: () => Promise<T | null>, attempts: number) {
   for (let n = 0; n < attempts; n++) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await delay(100);
     const value = await check();
     if (value) return value;
   }

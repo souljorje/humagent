@@ -1,6 +1,12 @@
 import { version } from '@/server/version';
 
 import { commands } from './commands';
+import { type Flag, globalFlags } from './options';
+
+function flagLabel({ alias, name, value }: Flag) {
+  const label = (alias ? alias + ', ' : '') + '--' + name;
+  return value ? `${label} <${value}>` : label;
+}
 
 export function help() {
   const entries = Array.from(
@@ -14,13 +20,15 @@ export function help() {
       return [
         `  humagent ${name}${position}`,
         `    ${description}`,
-        ...flags.map(
-          (flag) =>
-            `    --${flag.name}${flag.value ? ` <${flag.value}>` : ''}  ${flag.description}`,
-        ),
+        ...flags.map((flag) => `    ${flagLabel(flag)}  ${flag.description}`),
       ].join('\n');
     },
   );
+  const globals = globalFlags.map((flag) => ({
+    label: flagLabel(flag),
+    description: flag.description,
+  }));
+  const width = Math.max(...globals.map(({ label }) => label.length)) + 2;
   return `Humagent ${version}
 Work with your agent through a local page.
 
@@ -29,10 +37,7 @@ Work with your agent through a local page.
 ${entries.join('\n\n')}
 
 Options
-  --home <directory>  Choose a private data directory.
-  --json              Print machine-readable output.
-  -h, --help          Show this help.
-  -v, --version       Show the installed version.
+${globals.map(({ label, description }) => '  ' + label.padEnd(width) + description).join('\n')}
 
 Run with Node.js 24+ or Bun 1.4.4+.`;
 }

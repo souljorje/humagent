@@ -3,7 +3,52 @@ import path from 'node:path';
 
 import { ensure } from '@/shared/validate';
 
-const booleanFlags = new Set(['help', 'version', 'json']);
+export interface Flag {
+  readonly name: string;
+  readonly type: 'string' | 'boolean';
+  readonly description: string;
+  readonly value?: string;
+  readonly alias?: string;
+}
+
+export const globalFlags: readonly Flag[] = [
+  {
+    name: 'home',
+    type: 'string',
+    value: 'directory',
+    description: 'Choose a private data directory.',
+  },
+  {
+    name: 'json',
+    type: 'boolean',
+    description: 'Print machine-readable output.',
+  },
+  {
+    name: 'help',
+    type: 'boolean',
+    alias: '-h',
+    description: 'Show this help.',
+  },
+  {
+    name: 'version',
+    type: 'boolean',
+    alias: '-v',
+    description: 'Show the installed version.',
+  },
+];
+
+export const noOpen = {
+  name: 'no-open',
+  type: 'boolean',
+  description: 'Print the private URL without opening it.',
+} as const;
+
+const aliases = new Map(
+  globalFlags.flatMap(({ alias, name }) =>
+    alias ? [[alias, '--' + name] as const] : [],
+  ),
+);
+
 export interface Options {
   flags: ReadonlyMap<string, string>;
   positional: readonly string[];
@@ -23,8 +68,7 @@ export function parse(
       positional.push(...args.slice(i + 1));
       break;
     }
-    if (arg === '-h') arg = '--help';
-    if (arg === '-v') arg = '--version';
+    arg = aliases.get(arg) ?? arg;
     if (!arg.startsWith('-')) {
       positional.push(arg);
       continue;
@@ -36,11 +80,12 @@ export function parse(
     const [name, ...inline] = arg.slice(2).split('=');
     const key = name!;
     ensure(!flags.has(key), `Do not repeat --${key}.`);
-    if (booleanFlags.has(key) || known.get(key) === 'boolean') {
+    const type = known.get(key);
+    ensure(type, `Unknown option: --${key}.`);
+    if (type === 'boolean') {
       ensure(inline.length === 0, `--${key} does not accept a value.`);
       flags.set(key, 'true');
     } else {
-      ensure(key === 'home' || known.has(key), `Unknown option: --${key}.`);
       const value = inline.length ? inline.join('=') : args[++i];
       ensure(
         value !== undefined && !value.startsWith('--'),

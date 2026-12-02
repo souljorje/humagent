@@ -111,6 +111,31 @@ test('demo opens an editable copy, and help, version, bad input, and old Node st
     assert.equal(sync('--version').trim(), version);
     for (const args of [['unknown'], ['wait', '--bad'], ['end']])
       assert.throws(() => sync(...args));
+    for (const [args, json] of [
+      [['status', '--', '--json', 'extra'], false],
+      [['--bad', '--', '--json'], false],
+      [['--bad', '--json'], true],
+      [['--json', '--json'], true],
+    ] as const) {
+      const result = spawnSync(
+        'node',
+        [
+          '--input-type=module',
+          '--eval',
+          "Object.defineProperty(process.stdout, 'isTTY', { value: true }); await import(process.argv[1]);",
+          '--',
+          pathToFileURL(cli).href,
+          ...args,
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.equal(result.status, 1);
+      if (json) assert.equal(typeof JSON.parse(result.stdout).error, 'string');
+      else {
+        assert.equal(result.stdout, '');
+        assert.match(result.stderr, /^Humagent: /);
+      }
+    }
     const old = spawnSync(
       'node',
       [
