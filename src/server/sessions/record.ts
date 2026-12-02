@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 
 import { jsonValue, marker, review } from '@/protocol/schemas';
-import type { Session } from '@/session';
+import type { Feedback, Session } from '@/session';
 import { cloneJson } from '@/shared/json';
 import { ensure, object } from '@/shared/validate';
 
@@ -18,6 +18,7 @@ const savedReview = z.intersection(
     local: z.optional(jsonValue),
   }),
 );
+// Strict schemas refuse unknown fields, so `satisfies` makes them list every field.
 const storedSession = z.strictObject({
   id: z.string(),
   title: z.string(),
@@ -40,13 +41,13 @@ const storedSession = z.strictObject({
       instruction: z.optional(z.string()),
       reviewIds: ids,
       deliveries: count,
-    }),
+    } satisfies Record<keyof Feedback, unknown>),
   ),
   receipt: z.optional(z.strictObject({ id: z.string(), feedbackIds: ids })),
   completedReceipts: ids,
   supersededReceipts: ids,
   changeOrder: count,
-});
+} satisfies Record<keyof Session, unknown>);
 
 function validateReferences({ reviews, feedback, receipt }: Session) {
   const reviewIds = new Set(reviews.map(({ id }) => id));

@@ -67,7 +67,8 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
         id: randomUUID(),
       },
     );
-    return { ...ownerSnapshot(snapshot), reviewId: reviewId! };
+    ensure(reviewId, 'The saved draft has no ID', 'INTERNAL_ERROR', 500);
+    return { ...ownerSnapshot(snapshot), reviewId };
   },
   editDraft(input, runtime, access) {
     const { snapshot } = change(runtime, ownerSession(runtime, access), {
