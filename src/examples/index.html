@@ -15,18 +15,42 @@
         <h1 id="headline">Show your agent what you mean</h1>
         <ol class="steps" aria-label="Get started">
           <li>
-            <h2>Edit text or comment</h2>
-            <p>
-              Double-click the headline to edit it. To leave a comment, choose
-              Select, click an element, and activate Comment.
-            </p>
-          </li>
-          <li>
-            <h2>Start the agent wait</h2>
-            <p>Use the source path printed by the demo command.</p>
+            <h3>Install</h3>
             <div class="command">
-              <code>humagent wait "/path/to/index.html"</code>
-              <button type="button" data-copy aria-label="Copy wait command">
+              <code>npm install -g humagent</code>
+              <button
+                type="button"
+                data-copy
+                aria-label="Copy npm install -g humagent"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <g>
+                    <rect x="8" y="8" width="12" height="13" rx="2" />
+                    <path
+                      d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
+                    />
+                  </g>
+                  <g><path d="m5 12 4 4L19 6" /></g>
+                </svg>
+              </button>
+            </div>
+            <div class="command">
+              <code>npx skills add souljorje/humagent</code>
+              <button
+                type="button"
+                data-copy
+                aria-label="Copy npx skills add souljorje/humagent"
+              >
                 <svg
                   viewBox="0 0 24 24"
                   width="16"
@@ -50,8 +74,44 @@
             </div>
           </li>
           <li>
-            <h2>Send feedback</h2>
-            <p>Add an instruction for the agent if needed. Press Send.</p>
+            <h3>Connect</h3>
+            <p>Run this in your agent chat.</p>
+            <div class="command">
+              <code>/humagent ./page.html</code>
+              <button
+                type="button"
+                data-copy
+                aria-label="Copy /humagent ./page.html"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <g>
+                    <rect x="8" y="8" width="12" height="13" rx="2" />
+                    <path
+                      d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
+                    />
+                  </g>
+                  <g><path d="m5 12 4 4L19 6" /></g>
+                </svg>
+              </button>
+            </div>
+            <p>From the CLI, run <code>humagent wait SOURCE</code>.</p>
+          </li>
+          <li>
+            <h3>Give feedback</h3>
+            <p>
+              Open Give feedback to select and comment on elements. Double-click
+              text to edit it. Check the drafts to send to your agent.
+            </p>
           </li>
         </ol>
       </section>
@@ -60,23 +120,28 @@
         <h2 id="controls-title">Controls</h2>
         <dl class="keys">
           <dt><kbd>Enter</kbd></dt>
-          <dd>Save a draft</dd>
+          <dd>Confirm a comment or edit</dd>
           <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt>
           <dd>Add a new line</dd>
           <dt><kbd>Alt</kbd> <kbd>S</kbd></dt>
           <dd>Switch between Browse and Select</dd>
           <dt><kbd>Shift</kbd> click</dt>
-          <dd>Add or remove an element in Select mode</dd>
+          <dd>Add or remove a target in Select mode</dd>
           <dt><kbd>Esc</kbd></dt>
-          <dd>Cancel, or clear the selection</dd>
+          <dd>Cancel the editor or collapse the bar</dd>
+          <dt><kbd>Arrow keys</kbd></dt>
+          <dd>Move between elements in Select mode</dd>
           <dt><kbd>⌘</kbd> or <kbd>Ctrl</kbd> <kbd>Enter</kbd></dt>
-          <dd>Send from the instruction field</dd>
+          <dd>Send from the bar</dd>
         </dl>
       </section>
 
       <section class="existing" aria-labelledby="existing-title">
-        <h2 id="existing-title">Try another target</h2>
-        <p class="note">Comment on the button or headline in this example.</p>
+        <h2 id="existing-title">Give feedback on an existing page</h2>
+        <p class="note">
+          In Select mode, click the button to comment. Double-click the headline
+          to edit it in Browse or Select.
+        </p>
         <div class="mock">
           <div class="mock-bar" aria-hidden="true">
             <i></i><i></i><i></i><span>localhost:3000</span>
@@ -102,9 +167,101 @@
         </div>
       </section>
 
+      <section class="choices" aria-labelledby="choices-title">
+        <h2 id="choices-title">Build interactive plan</h2>
+        <p class="note">
+          Agents can propose options for you to choose from. Your choices join
+          your feedback at once.
+        </p>
+        <form
+          aria-labelledby="choices-title"
+          data-humagent-form="design-choices"
+          data-humagent-form-comment="Apply these choices to the first screen. Do not publish anything."
+        >
+          <fieldset>
+            <legend>Which layout should the first screen use?</legend>
+            <div class="options">
+              <label class="option">
+                <span class="preview stacked" aria-hidden="true"
+                  ><i></i><i></i><i></i
+                ></span>
+                <span
+                  ><input type="radio" name="layout" value="stacked" />
+                  Stacked</span
+                >
+              </label>
+              <label class="option">
+                <span class="preview split" aria-hidden="true"
+                  ><i></i><i></i
+                ></span>
+                <span
+                  ><input type="radio" name="layout" value="split" />
+                  Split</span
+                >
+              </label>
+              <label class="option">
+                <span class="preview cards" aria-hidden="true"
+                  ><i></i><i></i><i></i
+                ></span>
+                <span
+                  ><input type="radio" name="layout" value="cards" />
+                  Cards</span
+                >
+              </label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Which button design fits best?</legend>
+            <div class="options">
+              <label class="option">
+                <span class="preview buttons" aria-hidden="true"
+                  ><b class="solid"></b
+                ></span>
+                <span
+                  ><input type="radio" name="button" value="solid" />
+                  Solid</span
+                >
+              </label>
+              <label class="option">
+                <span class="preview buttons" aria-hidden="true"
+                  ><b class="outline"></b
+                ></span>
+                <span
+                  ><input type="radio" name="button" value="outline" />
+                  Outline</span
+                >
+              </label>
+              <label class="option">
+                <span class="preview buttons" aria-hidden="true"
+                  ><b class="soft"></b
+                ></span>
+                <span
+                  ><input type="radio" name="button" value="soft" /> Soft</span
+                >
+              </label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>What should the agent change first?</legend>
+            <label class="choice">
+              <input type="radio" name="workflow" value="copy" />
+              The wording
+            </label>
+            <label class="choice">
+              <input type="radio" name="workflow" value="layout" />
+              The layout
+            </label>
+            <label class="choice">
+              <input type="radio" name="workflow" value="behavior" />
+              The interactions
+            </label>
+          </fieldset>
+        </form>
+      </section>
+
       <section class="answers" aria-labelledby="answers-title">
         <h2 id="answers-title">Answer a page form</h2>
-        <p class="note">Answers save to Drafts as you edit.</p>
+        <p class="note">Answers save to Pending as you edit.</p>
         <form
           aria-label="Launch questionnaire"
           data-humagent-form="launch"
@@ -139,24 +296,59 @@
       <section class="receive" aria-labelledby="receive-title">
         <h2 id="receive-title">What the agent receives</h2>
         <p class="note">
-          The agent receives the checked drafts and your instruction. When the
-          agent completes the receipt, the marker disappears.
+          Send delivers the checked drafts and your instruction. When the agent
+          completes the receipt, the page clears the delivered markers.
         </p>
-        <pre aria-label="Example feedback excerpt"><code>{
-  "instruction": "Keep the tone friendly.",
-  "reviews": [
+        <pre aria-label="Simplified example feedback"><code>{
+  "status": "feedback",
+  "session": "session-id",
+  "source": { "kind": "file", "value": "/project/page.html" },
+  "receipt": "receipt-id",
+  "feedback": [
     {
-      "tool": "comment",
-      "summary": {
-        "title": "Comment",
-        "items": [],
-        "comment": "Make this shorter."
-      },
-      "targets": [
+      "id": "feedback-id",
+      "revision": "page-revision",
+      "deliveries": 1,
+      "instruction": "Keep the tone friendly.",
+      "reviews": [
         {
-          "id": "headline",
-          "selector": "h1#headline",
-          "text": "Show your agent what you mean"
+          "id": "comment-id",
+          "tool": "comment",
+          "summary": { "title": "Comment", "items": [], "comment": "Make this shorter." },
+          "targets": [{ "id": "headline", "text": "Show your agent what you mean" }],
+          "changes": [],
+          "context": { "page": "/project/page.html", "revision": "page-revision" }
+        },
+        {
+          "id": "edit-id",
+          "tool": "text-edit",
+          "summary": {
+            "title": "Text edit",
+            "items": [{ "label": "Text", "oldValue": "Ship your next idea faster.", "value": "Plan and launch in one place." }],
+            "comment": "Put the benefit first."
+          },
+          "targets": [{ "id": "mock-headline", "anchor": { "quote": "Ship your next idea faster." } }],
+          "changes": [
+            { "id": "text", "type": "text", "target": 0, "oldValue": "Ship your next idea faster.", "value": "Plan and launch in one place.", "order": 1 }
+          ],
+          "context": { "page": "/project/page.html", "revision": "page-revision" }
+        },
+        {
+          "id": "form-id",
+          "tool": "form",
+          "summary": {
+            "title": "Build interactive plan",
+            "items": [
+              { "label": "Which layout should the first screen use?", "value": "Split" },
+              { "label": "Which button design fits best?", "value": "Solid" },
+              { "label": "What should the agent change first?", "value": "The layout" }
+            ],
+            "comment": "Apply these choices to the first screen. Do not publish anything."
+          },
+          "targets": [],
+          "changes": [],
+          "data": { "layout": "split", "button": "solid", "workflow": "layout" },
+          "context": { "page": "/project/page.html", "revision": "page-revision" }
         }
       ]
     }

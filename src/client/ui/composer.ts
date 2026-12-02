@@ -1,7 +1,8 @@
-import { createElement, setText } from '@/client/dom';
+import { createElement, isComposing, setText } from '@/client/dom';
 import type { SavedReview } from '@/session';
 import { LIMITS } from '@/shared/limits';
 
+import type { DraftAvailability, SendFlowView } from '../core/send';
 import { type OwnerState, writeBlock } from '../core/session';
 import {
   autosize,
@@ -10,108 +11,96 @@ import {
   feedbackInput,
   tooltipAnchor,
 } from './kit/controls';
-import { summaryText } from './summary';
-
-interface DraftRow {
-  readonly element: HTMLLIElement;
-  readonly check: HTMLInputElement;
-  readonly summary: HTMLSpanElement;
-  readonly status: HTMLElement;
-  readonly remove: HTMLButtonElement;
-  draftVersion?: number;
-  label: string;
-  checked: boolean;
-  choice?: boolean;
-}
+import { icon } from './kit/icons';
+import { renderSummary } from './summary';
 
 export interface ComposerActions {
+  readonly feedback: SendFlowView;
   readonly comment?: () => void;
-  readonly setInstruction: (instruction: string) => void;
-  readonly send: (
-    choiceFor: (id: string) => boolean | undefined,
-    instruction: string | undefined,
-  ) => void;
-  readonly pending: () => boolean;
-  readonly sending: () => boolean;
-  readonly remove: (id: string) => void;
-  /** End the session and discard its drafts. */
-  readonly end: () => void;
-  /** Open a new live connection now. */
   readonly retry: () => void;
+  readonly delete: (id: string) => void;
+  readonly open: (id: string, source: HTMLElement) => void;
+  readonly editable: (review: SavedReview) => boolean;
+  readonly highlight: (id?: string) => void;
+  readonly toolLabel: (id: string) => string;
+  readonly toggle: () => void;
 }
 
-export interface DraftAvailability {
-  readonly missing: ReadonlySet<string>;
-  readonly hidden: ReadonlySet<string>;
-  readonly covered: ReadonlySet<string>;
-  readonly otherPage: ReadonlySet<string>;
+interface Row {
+  readonly element: HTMLLIElement;
+  readonly number: HTMLElement;
+  readonly title: HTMLElement;
+  readonly check: HTMLInputElement;
+  readonly edit: HTMLButtonElement;
+  readonly remove: HTMLButtonElement;
+  readonly summary: HTMLElement;
+  readonly status: HTMLElement;
+  draftVersion?: number;
 }
 
 interface Composer {
+  readonly root: ShadowRoot;
   readonly session: OwnerState;
+  readonly on: ControlEvents;
+  readonly actions: ComposerActions;
   readonly element: HTMLElement;
-  readonly connection: HTMLElement;
-  readonly banner: HTMLElement;
-  readonly list: HTMLOListElement;
-  readonly tools: HTMLElement;
-  readonly general: HTMLButtonElement;
+  readonly details: HTMLElement;
+  readonly toggle: HTMLButtonElement;
+  readonly toggleDot: HTMLElement;
+  readonly count: HTMLElement;
+  readonly heading: HTMLElement;
+  readonly dot: HTMLElement;
+  readonly hint: HTMLElement;
   readonly end: HTMLButtonElement;
   readonly confirm: HTMLElement;
-  readonly question: HTMLParagraphElement;
-  readonly cancelEnd: HTMLButtonElement;
-  readonly empty: HTMLParagraphElement;
+  readonly question: HTMLElement;
+  readonly confirmEnd: HTMLButtonElement;
+  readonly cancel: HTMLButtonElement;
+  readonly notices: HTMLElement;
+  readonly message: HTMLElement;
+  readonly retry: HTMLButtonElement;
+  readonly pending: HTMLElement;
+  readonly list: HTMLOListElement;
+  readonly general: HTMLButtonElement;
   readonly instruction: HTMLTextAreaElement;
-  readonly error: HTMLParagraphElement;
-  readonly save: HTMLButtonElement;
   readonly send: HTMLButtonElement;
-  readonly rows: Map<string, DraftRow>;
-  readonly on: ControlEvents;
-  readonly remove: (id: string) => void;
-  readonly pending: () => boolean;
-  readonly sending: () => boolean;
-  sessionId?: string;
-  dirty: boolean;
-  /** The composer asks before End. */
+  readonly saved: HTMLElement;
+  composing: boolean;
+  readonly delivered: HTMLElement;
+  readonly rows: Map<string, Row>;
+  availability?: DraftAvailability;
+  hoveredRow?: string;
   confirming: boolean;
-  writable?: boolean;
 }
 
-const selectionKey = (id: string) => 'humagent.draft-selection.' + id;
+const AGENT_LABELS = {
+  idle: 'No agent connected',
+  connected: 'Agent connected',
+  sent: 'Feedback sent',
+  working: 'Agent working',
+  offline: 'Connection unavailable',
+  ended: 'Session ended',
+  connecting: 'Connecting…',
+};
+function activityLabel(agent: string | undefined) {
+  if (agent === 'connected' || agent === 'sent' || agent === 'working')
+    return agent;
+  return 'idle';
+}
+const SEND_ICONS = {
+  Send: 'send',
+  'Sending…': 'spinner',
+  Sent: 'check',
+} as const;
 
-function loadChoices(sessionId: string) {
-  const choices = new Map<string, boolean>();
-  try {
-    const stored = JSON.parse(
-      sessionStorage.getItem(selectionKey(sessionId)) ?? '{}',
-    ) as Record<string, unknown>;
-    for (const [id, value] of Object.entries(stored))
-      if (typeof value === 'boolean') choices.set(id, value);
-  } catch {
-    // The current document still keeps choices if storage is unavailable.
-  }
-  return choices;
+function dot(className = '') {
+  return createElement('span', {
+    className: 'agent-dot ' + className,
+    ariaHidden: 'true',
+  });
 }
 
-function saveChoices({ sessionId, rows }: Composer) {
-  if (!sessionId) return;
-  const entries = [...rows].flatMap(([id, row]) =>
-    row.choice === undefined ? [] : [[id, row.choice] as const],
-  );
-  try {
-    const key = selectionKey(sessionId);
-    if (entries.length)
-      sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
-    else sessionStorage.removeItem(key);
-  } catch {
-    // Keep in-memory choices.
-  }
-}
-
-export function isDraftSelected(missing: boolean, choice?: boolean) {
-  return choice ?? !missing;
-}
-
-function draftStatus(
+function statusFor(
   { missing, covered, hidden, otherPage }: DraftAvailability,
   id: string,
 ) {
@@ -121,316 +110,376 @@ function draftStatus(
   return otherPage.has(id) ? 'Other page' : '';
 }
 
-function hasSelectedDraft({ rows }: Composer) {
-  for (const row of rows.values()) if (row.checked) return true;
-  return false;
+function highlightRow(view: Composer) {
+  if (view.element.dataset.open !== 'true') return;
+  const row = view.root.activeElement?.closest<HTMLElement>('.review');
+  view.actions.highlight(view.hoveredRow ?? row?.dataset.reviewId);
 }
 
-function createRow(view: Composer, id: string): DraftRow {
-  const element = createElement('li');
-  const check = createElement('input', { type: 'checkbox' });
-  const summary = createElement('span', { className: 'draft-summary' });
-  const label = createElement('label', { className: 'draft-choice' });
-  label.append(check, summary);
-  const status = createElement('small', { className: 'draft-status' });
-  status.id = 'draft-status-' + id;
-  const remove = button('Remove');
-  remove.disabled = !view.writable;
-  element.append(label, tooltipAnchor(remove), status);
-  const row: DraftRow = {
-    element,
-    check,
-    summary,
-    status,
-    remove,
-    label: '',
-    checked: false,
-  };
-  view.on('click', check, () => {
-    row.choice = row.checked = check.checked;
-    saveChoices(view);
-    syncActions(view);
+function createRow(view: Composer, id: string): Row {
+  const { actions, on } = view;
+  const element = createElement('li', {
+    className: 'review',
+    dataset: { reviewId: id },
   });
-  view.on('click', remove, () => view.remove(id));
+  const check = createElement('input', {
+    type: 'checkbox',
+    className: 'draft-check',
+  });
+  const edit = button('', 'edit', 'review-edit compact-icon');
+  const remove = button('', 'trash', 'compact-icon');
+  const number = createElement('span', { className: 'review-number' });
+  const title = createElement('strong');
+  const heading = createElement('div', { className: 'review-title' });
+  const summary = createElement('div', { className: 'review-summary' });
+  const status = createElement('small', {
+    className: 'review-status',
+    id: 'draft-status-' + id,
+  });
+  heading.append(
+    number,
+    title,
+    check,
+    tooltipAnchor(edit),
+    tooltipAnchor(remove),
+  );
+  element.append(heading, summary, status);
+  const row = { element, check, edit, remove, number, title, summary, status };
+  on('input', check, () => actions.feedback.choose(id, check.checked));
+  on('click', edit, () => actions.open(id, edit));
+  on('click', remove, () => actions.delete(id));
+  on('click', element, (event) => {
+    if (
+      !edit.disabled &&
+      event.target instanceof Node &&
+      !event
+        .composedPath()
+        .some(
+          (part) =>
+            part instanceof HTMLElement &&
+            part.matches('button,input,.tooltip-anchor'),
+        )
+    )
+      actions.open(id, edit);
+  });
+  element.addEventListener('pointerenter', () => {
+    view.hoveredRow = id;
+    highlightRow(view);
+  });
+  element.addEventListener('pointerleave', () => {
+    if (view.hoveredRow === id) view.hoveredRow = undefined;
+    highlightRow(view);
+  });
+  element.addEventListener('focusin', () => highlightRow(view));
+  element.addEventListener('focusout', () =>
+    queueMicrotask(() => highlightRow(view)),
+  );
   return row;
 }
 
-function showDrafts(
+function showRows(
   view: Composer,
   drafts: readonly SavedReview[],
   availability: DraftAvailability,
-  sessionId?: string,
+  writable: boolean,
 ) {
-  const { rows, list } = view;
-  const restored =
-    sessionId && sessionId !== view.sessionId
-      ? loadChoices(sessionId)
-      : undefined;
-  if (sessionId) view.sessionId = sessionId;
   const ids = new Set(drafts.map(({ id }) => id));
-  let pruneChoices =
-    !!restored && [...restored.keys()].some((id) => !ids.has(id));
-  for (const [id, row] of rows) {
+  for (const [id, row] of view.rows) {
     if (ids.has(id)) continue;
     row.element.remove();
-    rows.delete(id);
-    pruneChoices ||= row.choice !== undefined;
+    view.rows.delete(id);
+    if (view.hoveredRow === id) view.hoveredRow = undefined;
   }
   for (const [index, draft] of drafts.entries()) {
     const { id, draftVersion } = draft;
-    const row = rows.get(id) ?? createRow(view, id);
-    rows.set(id, row);
-    if (list.children[index] !== row.element)
-      list.insertBefore(row.element, list.children[index] ?? null);
-    if (restored) row.choice = restored.get(id);
+    const row = view.rows.get(id) ?? createRow(view, id);
+    view.rows.set(id, row);
+    if (view.list.children[index] !== row.element)
+      view.list.insertBefore(row.element, view.list.children[index] ?? null);
+    const number = index + 1;
+    setText(row.number, String(number));
+    setText(row.title, view.actions.toolLabel(draft.tool));
+    row.check.ariaLabel = `Include draft ${number}: ${draft.summary.title}`;
+    row.edit.ariaLabel = `Edit review ${number}`;
+    row.remove.ariaLabel = `Delete review ${number}`;
+    const active = view.root.activeElement;
+    const canOpen = view.actions.editable(draft);
+    row.edit.disabled = !canOpen;
+    row.element.toggleAttribute('data-editable', canOpen);
+    row.remove.disabled = !writable;
+    if (active === row.edit && row.edit.disabled)
+      (row.remove.disabled ? row.check : row.remove).focus({
+        preventScroll: true,
+      });
     if (row.draftVersion !== draftVersion) {
       row.draftVersion = draftVersion;
-      row.label = summaryText(draft.summary);
-      setText(row.summary, row.label);
+      renderSummary(
+        row.summary,
+        draft.summary,
+        view.actions.toolLabel(draft.tool),
+      );
     }
-    const unavailable = availability.missing.has(id);
-    row.checked = isDraftSelected(unavailable, row.choice);
-    row.check.checked = row.checked;
-    const status = draftStatus(availability, id);
+    row.check.checked = view.actions.feedback.checked(id, availability.missing);
+    const status = statusFor(availability, id);
     if (status) row.check.setAttribute('aria-describedby', row.status.id);
     else row.check.removeAttribute('aria-describedby');
-    setText(row.status, status);
     row.status.hidden = !status;
+    setText(row.status, status);
   }
-  if (pruneChoices) saveChoices(view);
-}
-
-function endQuestion(drafts: number) {
-  if (!drafts) return 'End the session?';
-  return `End the session and discard ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}?`;
-}
-
-function updateEnd(view: Composer) {
-  const { session, end, question } = view;
-  const snapshot = session.snapshot()?.session;
-  const closed = session.connection() === 'stopped' || !!snapshot?.ended;
-  if (closed && view.confirming) askEnd(view, false, false);
-  end.disabled = closed;
-  setText(question, endQuestion(snapshot?.pending.length ?? 0));
 }
 
 function askEnd(view: Composer, confirming: boolean, focus = true) {
   view.confirming = confirming;
-  view.tools.hidden = confirming;
   view.confirm.hidden = !confirming;
   if (focus)
-    (confirming ? view.cancelEnd : view.end).focus({ preventScroll: true });
+    (confirming ? view.cancel : view.end).focus({ preventScroll: true });
 }
 
-function confirmEnd(view: Composer, end: ComposerActions['end']) {
+export function dismissEnd(view: Composer) {
+  if (!view.confirming) return false;
   askEnd(view, false);
-  end();
+  return true;
 }
 
-function syncActions(view: Composer) {
-  const { session, save, send, instruction, dirty, rows } = view;
-  const writable = !writeBlock(session);
-  save.disabled = !writable || !dirty;
-  send.disabled = !!sendBlock(view) || !hasSendContent(view);
-  instruction.disabled =
-    session.connection() === 'stopped' || !!session.snapshot()?.session.ended;
-  if (view.writable !== writable) {
-    view.writable = writable;
-    for (const { remove } of rows.values()) remove.disabled = !writable;
-  }
+function sendFromComposer(view: Composer) {
+  if (view.availability && !view.send.disabled)
+    view.actions.feedback.send(view.availability.missing);
 }
 
-function instructionInput(view: Composer) {
-  const { session, instruction } = view;
-  view.dirty =
-    instruction.value !== (session.snapshot()?.session.instruction ?? '');
-  syncActions(view);
-  autosize(instruction);
-}
-
-function hasSendContent(view: Composer) {
-  return (
-    view.pending() || hasSelectedDraft(view) || !!view.instruction.value.trim()
-  );
-}
-
-function sendBlock(view: Composer) {
-  if (view.sending()) return 'Send is in progress.';
-  return writeBlock(view.session, view.pending());
-}
-
-function sendFeedback(view: Composer, send: ComposerActions['send']) {
-  const blocked = sendBlock(view);
-  if (blocked) {
-    view.session.error.set(blocked);
-    return;
-  }
-  if (!hasSendContent(view)) return;
-  send(
-    (id) => view.rows.get(id)?.choice,
-    view.dirty ? view.instruction.value : undefined,
-  );
-}
-
-function instructionKey(
-  event: Event,
-  view: Composer,
-  send: ComposerActions['send'],
-) {
-  if (
-    !(event instanceof KeyboardEvent) ||
-    event.isComposing ||
-    event.key !== 'Enter' ||
-    !(event.metaKey || event.ctrlKey)
-  )
-    return;
-  event.preventDefault();
-  sendFeedback(view, send);
-}
-
-/** The composer offers a general comment when the Comment tool is available. */
 export function createComposer(
+  root: ShadowRoot,
   session: OwnerState,
   on: ControlEvents,
   actions: ComposerActions,
 ): Composer {
-  const { comment } = actions;
   const element = createElement('section', {
     className: 'composer glass-surface',
     ariaLabel: 'Feedback composer',
+    dataset: { open: 'false' },
   });
-  const title = createElement('h2', { textContent: 'Drafts' });
-  const connection = createElement('span', {
-    role: 'status',
-    className: 'connection',
-  });
-  const heading = createElement('div', { className: 'composer-heading' });
-  heading.append(title, connection);
-  const banner = createElement('div', { className: 'banner', hidden: true });
+  const notices = createElement('div', { className: 'notices', hidden: true });
+  const error = createElement('div', { className: 'error composer-error' });
+  const message = createElement('span', { role: 'alert' });
   const retry = button('Retry');
-  banner.append(
-    createElement('span', { textContent: 'Connection lost. Reconnecting…' }),
-    tooltipAnchor(retry),
-  );
-  const list = createElement('ol', { className: 'drafts' });
-  const empty = createElement('p', {
-    className: 'empty',
-    textContent: 'No drafts yet.',
+  error.append(message, tooltipAnchor(retry));
+  notices.append(error);
+
+  const details = createElement('div', {
+    className: 'details',
+    inert: true,
+    id: 'feedback-details',
   });
-  const label = createElement('label', { textContent: 'Instruction' });
-  const instruction = feedbackInput(LIMITS.instruction);
-  label.append(instruction);
-  const general = button('Comment on page');
-  general.hidden = !comment;
-  const end = button('End session');
-  const tools = createElement('div', { className: 'actions' });
-  tools.append(tooltipAnchor(general), tooltipAnchor(end));
-  const question = createElement('p');
-  const cancelEnd = button('Cancel');
-  const confirmed = button('End session', undefined, 'primary');
-  const confirmActions = createElement('div', { className: 'actions' });
-  confirmActions.append(tooltipAnchor(cancelEnd), tooltipAnchor(confirmed));
+  const content = createElement('div', { className: 'details-content' });
+  const connection = createElement('div', { className: 'connection-heading' });
+  const agent = createElement('div', { className: 'agent-status' });
+  const heading = createElement('h2', { role: 'status' });
+  const headingDot = dot();
+  const end = button('', 'power', 'end round-icon');
+  end.ariaLabel = 'End session';
+  agent.append(headingDot, heading);
+  connection.append(agent, tooltipAnchor(end));
+  const hint = createElement('p', { className: 'agent-hint' });
+  hint.append(
+    'Start ',
+    createElement('code', { textContent: '/humagent' }),
+    ' in your agent chat to connect.',
+  );
   const confirm = createElement('div', {
     className: 'confirm',
     role: 'group',
     ariaLabel: 'End session',
     hidden: true,
   });
+  const question = createElement('p');
+  const cancel = button('Cancel');
+  const confirmEnd = button('End session', undefined, 'primary');
+  const confirmActions = createElement('div', { className: 'actions' });
+  confirmActions.append(tooltipAnchor(cancel), tooltipAnchor(confirmEnd));
   confirm.append(question, confirmActions);
-  const error = createElement('p', {
-    role: 'alert',
-    className: 'error',
+  const pending = createElement('h3', { className: 'pending-count' });
+  const pendingHeading = createElement('div', { className: 'pending-heading' });
+  const list = createElement('ol', {
+    className: 'pending',
+    ariaLabel: 'Pending drafts',
+  });
+  const general = button('Comment on page');
+  general.hidden = !actions.comment;
+  pendingHeading.append(pending, tooltipAnchor(general));
+  content.append(connection, confirm, hint, pendingHeading, list);
+  details.append(content);
+
+  const controls = createElement('div', { className: 'composer-controls' });
+  const toggle = button('', 'comment', 'composer-toggle round-icon');
+  toggle.ariaLabel = 'Give feedback';
+  toggle.setAttribute('aria-controls', details.id);
+  const toggleDot = dot('toggle-dot');
+  const count = createElement('span', {
+    className: 'toggle-count',
+    ariaHidden: 'true',
     hidden: true,
   });
-  const save = button('Save instruction');
-  const send = button('Send', 'send', 'primary');
-  const buttons = createElement('div', { className: 'actions' });
-  buttons.append(tooltipAnchor(save), tooltipAnchor(send));
-  element.append(
-    heading,
-    banner,
-    list,
-    empty,
-    tools,
-    confirm,
-    label,
-    error,
-    buttons,
+  toggle.append(toggleDot, count);
+  const instruction = feedbackInput(LIMITS.instruction, 'Add an instruction…');
+  instruction.classList.add('instruction');
+  instruction.ariaLabel = 'Instruction';
+  const send = button('', 'send', 'send round-icon primary');
+  send.ariaLabel = 'Send';
+  const saved = createElement('span', { className: 'sr-only', role: 'status' });
+  const delivered = createElement('span', {
+    className: 'sr-only',
+    role: 'status',
+  });
+  controls.append(
+    tooltipAnchor(toggle),
+    instruction,
+    tooltipAnchor(send),
+    saved,
+    delivered,
   );
+  element.append(notices, details, controls);
+  notices.setAttribute('aria-live', 'polite');
 
   const view: Composer = {
+    root,
     session,
     on,
+    actions,
     element,
-    connection,
-    banner,
-    list,
-    tools,
-    general,
+    details,
+    toggle,
+    toggleDot,
+    count,
+    heading,
+    dot: headingDot,
+    hint,
     end,
     confirm,
     question,
-    cancelEnd,
-    empty,
+    confirmEnd,
+    cancel,
+    notices,
+    message,
+    retry,
+    pending,
+    list,
+    general,
     instruction,
-    error,
-    save,
     send,
+    saved,
+    delivered,
     rows: new Map(),
-    remove: actions.remove,
-    pending: actions.pending,
-    sending: actions.sending,
-    dirty: false,
     confirming: false,
+    composing: false,
   };
-  if (comment) on('click', general, comment);
-  on('click', retry, () => actions.retry());
+  if (actions.comment) on('click', general, actions.comment);
+  on('click', retry, actions.retry);
+  on('click', toggle, actions.toggle);
   on('click', end, () => askEnd(view, true));
-  on('click', cancelEnd, () => askEnd(view, false));
-  on('click', confirmed, () => confirmEnd(view, actions.end));
-  on('click', save, () => actions.setInstruction(instruction.value));
-  on('click', send, () => sendFeedback(view, actions.send));
-  on('input', instruction, () => instructionInput(view));
-  on('keydown', instruction, (event) =>
-    instructionKey(event, view, actions.send),
-  );
+  on('click', cancel, () => askEnd(view, false));
+  on('click', confirmEnd, () => {
+    askEnd(view, false);
+    actions.feedback.end();
+  });
+  on('click', send, () => sendFromComposer(view));
+  on('input', instruction, (event) => {
+    autosize(instruction);
+    if (!(event instanceof InputEvent && event.isComposing))
+      actions.feedback.edit(instruction.value);
+  });
+  instruction.addEventListener('compositionstart', () => {
+    view.composing = true;
+  });
+  instruction.addEventListener('compositionend', () => {
+    view.composing = false;
+    actions.feedback.edit(instruction.value);
+  });
+  on('keydown', element, (event) => {
+    if (
+      !(event instanceof KeyboardEvent) ||
+      event.defaultPrevented ||
+      isComposing(event) ||
+      event.key !== 'Enter' ||
+      !(event.ctrlKey || event.metaKey) ||
+      view.send.disabled ||
+      element.dataset.open !== 'true'
+    )
+      return;
+    event.preventDefault();
+    sendFromComposer(view);
+  });
   return view;
 }
 
 export function updateComposer(
   view: Composer,
   availability: DraftAvailability,
-  panelOpen: boolean,
+  open: boolean,
+  updateTooltip: (control: HTMLElement) => void,
 ) {
-  const { session, connection, list, empty, instruction, error } = view;
-  const state = session.connection();
-  connection.dataset.state = state;
-  setText(
-    connection,
-    {
-      connecting: 'Connecting…',
-      connected: 'Connected',
-      // The banner names the lost connection.
-      reconnecting: 'Connecting…',
-      stopped: 'Disconnected',
-    }[state],
-  );
-  view.banner.hidden = state !== 'reconnecting';
-  view.general.disabled = !!writeBlock(session) || panelOpen;
-  updateEnd(view);
+  const { session, actions, instruction, send, toggle, element } = view;
+  const { feedback } = actions;
   const snapshot = session.snapshot()?.session;
+  const transport = session.connection();
+  const writable = !writeBlock(session);
+  const agent: keyof typeof AGENT_LABELS = snapshot?.ended
+    ? 'ended'
+    : transport === 'connecting'
+      ? 'connecting'
+      : transport !== 'connected'
+        ? 'offline'
+        : activityLabel(session.activity()?.agent);
+  view.availability = availability;
+  element.dataset.open = String(open);
+  element.dataset.connection = transport;
+  if (!open) view.hoveredRow = undefined;
+  view.details.inert = !open;
+  view.details.ariaHidden = String(!open);
+  toggle.ariaExpanded = String(open);
+  toggle.dataset.tooltip = open ? 'Stop selecting' : 'Give feedback';
+  view.dot.dataset.state = view.toggleDot.dataset.state = agent;
+  setText(view.heading, AGENT_LABELS[agent]);
+  view.hint.hidden = agent !== 'idle';
+  const reconnecting = transport === 'reconnecting';
+  const message = reconnecting
+    ? 'Connection lost. Reconnecting…'
+    : session.error();
+  view.notices.hidden = !message;
+  view.retry.hidden = !reconnecting;
+  setText(view.message, message);
   const drafts = snapshot?.pending ?? [];
-  showDrafts(view, drafts, availability, snapshot?.id);
-  list.hidden = drafts.length === 0;
-  empty.hidden = drafts.length > 0;
-  const saved = snapshot?.instruction ?? '';
-  if (view.dirty && instruction.value === saved) view.dirty = false;
-  if (!view.dirty && instruction.value !== saved) {
-    instruction.value = saved;
-    autosize(instruction);
+  view.count.hidden = view.pending.hidden = view.list.hidden = !drafts.length;
+  setText(view.count, String(drafts.length));
+  setText(view.pending, `Pending (${drafts.length})`);
+  view.end.disabled = !writable;
+  view.confirmEnd.disabled = !writable;
+  if (view.confirming && (!open || transport === 'stopped' || snapshot?.ended))
+    askEnd(view, false, false);
+  setText(
+    view.question,
+    drafts.length
+      ? `End the session and discard ${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}?`
+      : 'End the session?',
+  );
+  view.general.disabled = !writable;
+  showRows(view, drafts, availability, writable);
+  highlightRow(view);
+  const value = feedback.instruction();
+  if (instruction.value !== value && !view.composing) instruction.value = value;
+  instruction.disabled = transport === 'stopped' || !!snapshot?.ended;
+  if (open) autosize(instruction);
+  setText(view.saved, feedback.status());
+  const state = feedback.state();
+  if (send.dataset.state !== state) {
+    send.dataset.state = state;
+    send.innerHTML = icon(SEND_ICONS[state]);
+    send.ariaBusy = String(state === 'Sending…');
   }
-  const message = panelOpen ? '' : session.error();
-  setText(error, message);
-  error.hidden = !message;
-  syncActions(view);
+  setText(view.delivered, state === 'Send' ? '' : state);
+  const blocked = feedback.blocked(availability.missing);
+  send.disabled = !!blocked;
+  const tooltip = blocked ?? 'Send your feedback to your agent';
+  if (send.dataset.tooltip !== tooltip) {
+    send.dataset.tooltip = tooltip;
+    updateTooltip(send);
+  }
 }

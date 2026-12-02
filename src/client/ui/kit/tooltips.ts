@@ -14,7 +14,12 @@ const HOVER_DELAY = 250;
 function labelOf(anchor: HTMLElement) {
   const control =
     anchor instanceof HTMLButtonElement ? anchor : anchor.firstElementChild;
-  return control?.getAttribute('aria-label') || control?.textContent || '';
+  return (
+    (control instanceof HTMLElement && control.dataset.tooltip) ||
+    control?.getAttribute('aria-label') ||
+    control?.textContent ||
+    ''
+  );
 }
 
 const controlOf = (event: Event) =>
@@ -76,6 +81,7 @@ function show(tooltip: Tooltip, el: HTMLElement | undefined, delay = 0) {
 
 function onPointerout(tooltip: Tooltip, event: PointerEvent) {
   const next = event.relatedTarget;
+  if (tooltip.active?.contains(tooltip.root.activeElement)) return;
   if (!(next instanceof Node) || !tooltip.active?.contains(next)) hide(tooltip);
 }
 
@@ -87,7 +93,11 @@ function listen(tooltip: Tooltip, isMarker: (control: HTMLElement) => boolean) {
   root.addEventListener('pointerout', (event) =>
     onPointerout(tooltip, event as PointerEvent),
   );
-  root.addEventListener('focusin', (event) => show(tooltip, controlOf(event)));
+  // Keyboard focus shows the tooltip. Focus after a mouse press, or moved by code after one, does not.
+  root.addEventListener('focusin', (event) => {
+    const control = controlOf(event);
+    if (control?.matches(':focus-visible')) show(tooltip, control);
+  });
   root.addEventListener('focusout', () => hide(tooltip));
   for (const type of ['pointerdown', 'click', 'keydown'])
     root.addEventListener(
@@ -124,7 +134,13 @@ export function installTooltips(
   root.append(tooltip.element);
   listen(tooltip, isMarker);
   return (control: HTMLElement) => {
-    if (tooltip.active === control && !tooltip.element.hidden)
-      describe(tooltip, control);
+    const { active, element } = tooltip;
+    if (!active || element.hidden) return;
+    if (
+      active === control ||
+      (active.matches('.tooltip-anchor') &&
+        active.firstElementChild === control)
+    )
+      describe(tooltip, active);
   };
 }

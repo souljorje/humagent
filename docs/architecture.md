@@ -35,9 +35,9 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `src/session/` | Defines the session state, write rules, change order, and views for each role. |
 | `src/client/start.ts` | Connects the browser session, page, forms, and controls. |
 | `src/client/dom.ts`, `src/client/signal.ts` | Provide DOM helpers and reactive values for the client. |
-| `src/client/core/` | Tracks the connection and latest snapshot. Queues form saves so Send can wait for them. |
+| `src/client/core/` | Tracks the connection and latest snapshot. Queues form saves and manages draft choices, instruction saves, and Send. |
 | `src/client/page/` | Captures and resolves targets. Applies and undoes previews in the reviewed page. |
-| `src/client/ui/` | Renders the controls, editors, markers, and draft composer. |
+| `src/client/ui/` | Renders the composer, the selection editor with its toolbar, and review markers. |
 | `src/client/ui/kit/` | Provides reusable controls, tooltips, icons, and styles for the browser UI. |
 | `src/client/forms/` | Defines fields for plugin panels. Binds page forms and reads their native controls. |
 | `src/client/reviews.ts` | Validates new and saved reviews for the browser. Builds review summaries. |

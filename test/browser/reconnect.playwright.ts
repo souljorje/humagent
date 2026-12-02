@@ -10,15 +10,24 @@ import {
 } from '../../src/protocol';
 import { version } from '../../src/server/version';
 import { ownerClient } from '../fixtures';
-import { expect, test } from './fixtures';
+import {
+  expect,
+  feedbackComposer,
+  openComposer,
+  test,
+  toggle,
+} from './fixtures';
 
 async function expectStopped(
   page: Page,
   sockets: readonly WebSocketRoute[],
   message: string,
 ) {
-  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText(message);
+  await expect(feedbackComposer(page)).toHaveAttribute(
+    'data-connection',
+    'stopped',
+  );
+  await expect(feedbackComposer(page).getByRole('alert')).toHaveText(message);
   await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
   const count = sockets.length;
   await page.clock.runFor(30000);
@@ -66,6 +75,11 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   const sockets: WebSocketRoute[] = [];
   let probes = 0;
   let draftRequests = 0;
+  let instructionRequests = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith(RPC_PATH + '/setInstruction'))
+      instructionRequests++;
+  });
   await page.route(`**${RPC_PATH}/saveDraft`, (route) => {
     draftRequests++;
     return route.continue();
@@ -114,6 +128,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     brief.resolve();
   }
   await expect.poll(() => sockets.length).toBe(1);
+  await openComposer(page);
   await expect(page.getByText('Connecting…', { exact: true })).toBeVisible();
   sockets[0].send(JSON.stringify({ event: 'heartbeat' }));
   await expect(page.getByText('Connecting…', { exact: true })).toBeVisible();
@@ -137,7 +152,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   expect(probes).toBe(0);
   const instruction = page.getByRole('textbox', { name: 'Instruction' });
   await instruction.fill('Recheck the demo.');
-  await page.locator('#headline').dispatchEvent('dblclick');
+  await page.locator('#headline').dblclick({ position: { x: 24, y: 12 } });
   const editor = page.getByRole('textbox', { name: 'Edit text' });
   const panel = page.getByRole('dialog', { name: 'Text edit' });
   const save = panel.getByRole('button', { name: 'Save', exact: true });
@@ -192,22 +207,22 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   await humagent.ready();
   await expect(banner).toBeHidden();
   await expect(
-    page.getByRole('checkbox', { name: /^Page submission/ }),
+    page.getByRole('checkbox', { name: /Page submission/ }),
   ).toBeVisible();
   await expect(save).toBeEnabled();
+  await expect(instruction).toHaveValue('Recheck the demo.');
+  await expect(page.getByText('Not saved', { exact: true })).toHaveText(
+    'Not saved',
+  );
+  expect(instructionRequests).toBe(0);
   await editor.press('Escape');
-  const toolbar = page.getByRole('toolbar');
-  await toolbar.getByRole('button', { name: 'Select' }).click();
-  const textTool = toolbar.getByRole('button', { name: 'Text edit' });
-  await textTool.click();
-  await expect(textTool).toHaveAttribute('aria-pressed', 'true');
   sockets.at(-1)!.close({ code: 1012 });
   await expect.poll(() => probes).toBe(delays.length + 1);
   await expect(banner).toBeVisible();
   await page.locator('#headline').click({ modifiers: ['Shift'] });
   await page.locator('#controls-title').click({ modifiers: ['Shift'] });
-  await expect(toolbar.getByRole('status')).toHaveText('Click an element');
-  await toolbar.getByRole('button', { name: 'Browse' }).click();
+  await expect(panel).toBeHidden();
+  await toggle(page).click();
   // Retry opens a socket before the back-off delay ends.
   await retry.click();
   await expect.poll(() => sockets.length).toBe(delays.length + 2);
@@ -301,6 +316,7 @@ test('End keeps the owner connected until feedback completes and stops even if t
     });
   });
   const opened = await humagent.demo();
+  await openComposer(page);
   const source = opened.source.value;
   const composer = page.getByRole('region', { name: 'Feedback composer' });
   const instruction = composer.getByRole('textbox', { name: 'Instruction' });
@@ -326,13 +342,17 @@ test('End keeps the owner connected until feedback completes and stops even if t
   holdEnd = false;
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(composer.getByRole('alert')).toHaveText('Session ended.');
   await expect(instruction).toBeDisabled();
   const done = await humagent
     .run('wait', source, '--done', delivery.receipt, '--no-open')
     .result<WaitResult>();
   expect(done).toEqual({ status: 'ended', session: opened.session });
-  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+  await expect(feedbackComposer(page)).toHaveAttribute(
+    'data-connection',
+    'stopped',
+  );
   await expect(composer.getByRole('alert')).toHaveText('Session ended.');
 
   // A terminal End reply must stop retries even when the access probe is unavailable.
@@ -340,6 +360,7 @@ test('End keeps the owner connected until feedback completes and stops even if t
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 5000));
   await humagent.demo();
+  await openComposer(page);
   const viewPath = `**${RPC_PATH}/view`;
   await page.route(viewPath, (route) => route.abort());
   const terminalReply = Promise.withResolvers<void>();
@@ -373,6 +394,7 @@ test('End keeps the owner connected until feedback completes and stops even if t
 
   // The closed listener cannot confirm End when both messages are lost.
   await humagent.demo();
+  await openComposer(page);
   let endStatus: number | undefined;
   await page.route(`**${RPC_PATH}/endSession`, async (route) => {
     endStatus = (await route.fetch()).status();

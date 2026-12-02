@@ -13,11 +13,10 @@ import {
 import type { Session } from '../../src/session';
 import { LIMITS } from '../../src/shared/limits';
 import { legacyFile, ownerClient } from '../fixtures';
-import { expect, test } from './fixtures';
+import { expect, markerFor, openComposer, test, toggle } from './fixtures';
 
-const tool = (page: Page) =>
-  page.getByRole('button', { name: 'Comment', exact: true });
-const panel = (page: Page) => page.getByRole('dialog', { name: 'Comment' });
+const panel = (page: Page) =>
+  page.getByRole('dialog', { name: /^(Edit )?Comment$/ });
 const field = (page: Page) =>
   panel(page).getByRole('textbox', { name: 'Comment' });
 const composer = (page: Page) =>
@@ -25,7 +24,7 @@ const composer = (page: Page) =>
 const markers = (page: Page) => page.locator('[data-humagent-ui] .marker');
 
 async function comment(page: Page, selector: string, value: string) {
-  await tool(page).click();
+  await openComposer(page);
   await page.locator(selector).click();
   await expect(field(page)).toBeFocused();
   await field(page).fill(value);
@@ -36,6 +35,7 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const source = opened.source.value;
   const join = new URL(opened.url);
   const current = new URL(page.url());
@@ -53,24 +53,30 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
   await expect(markers(page)).toHaveCount(1);
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(composer(page)).toContainText(first);
   await expect(markers(page)).toHaveCount(1);
   const tooltip = page.getByRole('tooltip');
   await markers(page).hover();
-  await expect(tooltip).toContainText(first);
+  await expect(tooltip).toHaveText('Review 1: Comment');
   await page.mouse.move(0, 0);
   await expect(tooltip).toBeHidden();
+  // A key press makes the next focus a keyboard focus, which shows the tooltip.
+  await page.keyboard.press('Shift');
   await markers(page).focus();
-  await expect(tooltip).toContainText(first);
+  await expect(tooltip).toHaveText('Review 1: Comment');
   await markers(page).click();
-  await expect(panel(page)).toContainText(first);
-  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await expect(field(page)).toHaveValue(first);
+  await field(page).press('Escape');
 
   const instruction = composer(page).getByRole('textbox', {
     name: 'Instruction',
   });
   await instruction.fill('Keep the tone friendly.');
   const receive = await humagent.wait(source);
+  await expect(
+    composer(page).getByText('Agent connected', { exact: true }),
+  ).toBeVisible();
   const reviewId = await markers(page).getAttribute('data-review-id');
   const request = page.waitForRequest(
     (outgoing) => new URL(outgoing.url()).pathname === `${RPC_PATH}/send`,
@@ -78,7 +84,7 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
   const marker = markers(page);
   await marker.focus();
   await expect(marker).toBeFocused();
-  await expect(tooltip).toHaveText('Draft 1: Comment ' + first);
+  await expect(tooltip).toHaveText('Review 1: Comment');
   await composer(page)
     .getByRole('button', { name: 'Send', exact: true })
     .evaluate((button) => (button as HTMLButtonElement).click());
@@ -123,8 +129,8 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
   if (!('receipt' in delivery)) throw new Error('Missing receipt');
   await expect(marker).toHaveAttribute('data-sent', 'true');
   await expect(marker).toBeFocused();
-  await expect(tooltip).toHaveText('Sent review 1: Comment ' + first);
-  await expect(composer(page)).toContainText('No drafts yet.');
+  await expect(tooltip).toHaveText('Review 1: Comment');
+  await expect(composer(page).getByRole('listitem')).toHaveCount(0);
   const interrupted = await humagent.wait(source, '--done', delivery.receipt);
   await expect(markers(page)).toHaveCount(0);
 
@@ -132,18 +138,49 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
   await field(page).press('Enter');
   await expect(markers(page)).toHaveCount(1);
   await expect(composer(page)).toContainText(next);
-  await instruction.fill('Preserve the copy.');
-  await composer(page)
-    .getByRole('button', { name: 'Save instruction' })
-    .click();
-  await expect(
-    composer(page).getByRole('button', { name: 'Save instruction' }),
-  ).toBeDisabled();
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    `**${RPC_PATH}/setInstruction`,
+    async (route) => {
+      const response = await route.fetch();
+      held.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await instruction.fill('An earlier instruction.');
+  await held.promise;
+  try {
+    await instruction.fill('Preserve the copy.');
+    expect(
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+      ),
+    ).toBe(false);
+  } finally {
+    release.resolve();
+  }
+  await expect(instruction).toHaveValue('Preserve the copy.');
+  await expect(composer(page).getByText('Saved.', { exact: true })).toHaveText(
+    'Saved.',
+  );
+  // Text that IME composition has not committed yet also keeps the page.
+  const leaves = () =>
+    page.evaluate(() =>
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+    );
+  expect(await leaves()).toBe(true);
+  await instruction.dispatchEvent('compositionstart');
+  expect(await leaves()).toBe(false);
+  await instruction.dispatchEvent('compositionend');
+  await expect.poll(leaves).toBe(true);
 
   const html = fs.readFileSync(source, 'utf8');
   fs.writeFileSync(
     source,
-    html.replace('Try another target', 'Try another element'),
+    html.replace('Give feedback on an existing page', 'Try another element'),
   );
   await humagent.stop();
   expect(await interrupted()).toEqual({
@@ -151,6 +188,7 @@ test('the built demo restores drafts, delivers a comment, and clears its marker 
     session: opened.session,
   });
   const resumed = await humagent.demo();
+  await openComposer(page);
   expect(resumed.session).toBe(opened.session);
   expect(resumed.source.value).toBe(source);
   await expect(
@@ -174,6 +212,7 @@ test('the composer sends large drafts and clears their markers after an ended re
   );
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
   await comment(page, '#headline', 'A comment on a long target.');
   await field(page).press('Enter');
@@ -216,6 +255,7 @@ test('the composer sends large drafts and clears their markers after an ended re
     }),
   );
   await humagent.demo();
+  await openComposer(page);
   await expect(markers(page)).toHaveCount(LIMITS.pending);
 
   const receive = await humagent.wait(source.value);
@@ -251,7 +291,9 @@ test('the composer sends large drafts and clears their markers after an ended re
   expect(normalized.session.reviews[0].targets).toEqual([target]);
   await humagent.run('end', session).result();
   await expect(composer(page).getByRole('alert')).toHaveText('Session ended.');
-  await expect(tool(page)).toBeDisabled();
+  await expect(
+    composer(page).getByRole('button', { name: 'Send', exact: true }),
+  ).toBeDisabled();
   await expect(markers(page)).toHaveCount(LIMITS.pending);
 
   const done = await humagent
@@ -259,7 +301,7 @@ test('the composer sends large drafts and clears their markers after an ended re
     .result<WaitResult>();
   expect(done).toEqual({ status: 'ended', session });
   await expect(markers(page)).toHaveCount(0);
-  await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+  await expect(composer(page)).toHaveAttribute('data-connection', 'stopped');
 });
 
 test('Send stays under the RPC body limit with many unresolved targets', async ({
@@ -267,6 +309,7 @@ test('Send stays under the RPC body limit with many unresolved targets', async (
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const owner = ownerClient(opened).client;
   const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
   await comment(page, '#headline', 'A draft with a resolved target.');
@@ -330,7 +373,7 @@ test('tools work under source styles and events, and markers follow locator evid
   humagent,
 }) => {
   const { source } = await humagent.demo();
-  const before = await tool(page).boundingBox();
+  const before = await toggle(page).boundingBox();
   // Use a same-origin stylesheet so the interference runs under the demo's CSP.
   await page.route('**/interference.css', (route) =>
     route.fulfill({
@@ -358,7 +401,7 @@ test('tools work under source styles and events, and markers follow locator evid
       host.addEventListener(type, stop, true);
     }
   });
-  expect(await tool(page).boundingBox()).toEqual(before);
+  expect(await toggle(page).boundingBox()).toEqual(before);
 
   const stalled = Promise.withResolvers<void>();
   let attempts = 0;
@@ -388,6 +431,7 @@ test('tools work under source styles and events, and markers follow locator evid
     stalled.resolve();
   }
   await humagent.ready();
+  await openComposer(page);
   await expect(field(page)).toHaveValue(original);
   expect(attempts).toBe(1);
   await expect(markers(page)).toHaveCount(0);
@@ -429,7 +473,7 @@ test('tools work under source styles and events, and markers follow locator evid
   await expect(headlines).toHaveCount(1);
   await expect(markers(page)).toHaveCount(1);
   await draftRow(page, original)
-    .getByRole('button', { name: 'Remove' })
+    .getByRole('button', { name: /Delete review/ })
     .click();
   await expect(markers(page)).toHaveCount(0);
 
@@ -486,11 +530,13 @@ test('tools work under source styles and events, and markers follow locator evid
   );
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(markers(page)).toHaveCount(0);
   const secondButton = '#equal-buttons > button:nth-of-type(2)';
   await comment(page, secondButton, 'Second equal button.');
   await field(page).press('Enter');
-  await tool(page).click();
+  await expect(panel(page)).toBeHidden();
+  await openComposer(page);
   await page.locator('#paragraphs > p:first-child').evaluate((paragraph) => {
     const range = document.createRange();
     range.setStart(paragraph.firstChild!, 0);
@@ -519,7 +565,7 @@ test('tools work under source styles and events, and markers follow locator evid
   await field(page).press('Enter');
   await expect(markers(page)).toHaveCount(2);
 
-  await tool(page).click();
+  await openComposer(page);
   await page.locator('#covered-image').evaluate((image) => {
     const range = document.createRange();
     range.setStart(image.previousSibling!, 2);
@@ -536,19 +582,18 @@ test('tools work under source styles and events, and markers follow locator evid
 
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(markers(page)).toHaveCount(2);
   await expect(
     draftRow(page, 'Second equal button.').getByRole('checkbox'),
   ).toBeChecked();
   const buttonBox = (await page.locator(secondButton).boundingBox())!;
-  const markerX = await page
-    .getByRole('button', { name: /Draft .*Second equal button/ })
-    .evaluate((marker) => Number.parseFloat(marker.style.left));
+  const markerX = await markerFor(page, 'Second equal button').evaluate(
+    (marker) => Number.parseFloat(marker.style.left),
+  );
   expect(markerX).toBeGreaterThan(buttonBox.x);
   expect(markerX).toBeLessThan(buttonBox.x + buttonBox.width);
-  const distinctMarker = page.getByRole('button', {
-    name: /Draft .*A distinct paragraph/,
-  });
+  const distinctMarker = markerFor(page, 'A distinct paragraph');
   const previousX = await distinctMarker.evaluate((marker) =>
     Number.parseFloat(marker.style.left),
   );
@@ -566,24 +611,35 @@ test('tools work under source styles and events, and markers follow locator evid
   fs.appendFileSync(source.value, '<!-- New source revision -->');
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(markers(page)).toHaveCount(2);
   await expect(
     draftRow(page, 'Second equal button.').getByRole('checkbox'),
   ).toBeChecked();
-  await expect(
-    page.getByRole('button', { name: /Draft .*Second equal button/ }),
-  ).toHaveCSS('left', markerX + 'px');
+  await expect(markerFor(page, 'Second equal button')).toHaveCSS(
+    'left',
+    markerX + 'px',
+  );
 });
 
 const inline = (page: Page) =>
   page.getByRole('textbox', { name: 'Edit text', exact: true });
 const draftRow = (page: Page, text: string) =>
-  composer(page).getByRole('listitem').filter({ hasText: text });
+  composer(page)
+    .getByRole('listitem')
+    .filter({ hasText: text })
+    .or(
+      composer(page)
+        .getByRole('listitem')
+        .filter({
+          has: page.locator(
+            '.text-diff[aria-label*=' + JSON.stringify(text) + ']',
+          ),
+        }),
+    );
 
 async function selectWord(page: Page, word: string, last = false) {
-  const comment = tool(page);
-  if ((await comment.getAttribute('aria-pressed')) !== 'true')
-    await comment.click();
+  await openComposer(page);
   await page.locator('#headline').evaluate(
     (element, { word, last }) => {
       const node = element.firstChild!;
@@ -615,7 +671,7 @@ async function textEdit(
   if (enter) await inline(page).press('Enter');
   else
     await page
-      .getByRole('dialog', { name: 'Text edit' })
+      .getByRole('dialog', { name: /^(Edit )?Text edit$/ })
       .getByRole('button', { name: 'Save', exact: true })
       .click();
   await expect(inline(page)).toBeHidden();
@@ -626,6 +682,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const source = opened.source.value;
   const html = fs
     .readFileSync(source, 'utf8')
@@ -636,34 +693,22 @@ test('the built demo previews text, preserves checked drafts across source chang
   fs.writeFileSync(source, html);
   await page.reload();
   await humagent.ready();
-  await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
-    'Browse',
-    'Select',
-    'Comment',
-    'Text edit',
-    'Review brief',
-  ]);
-
+  await openComposer(page);
   const tooltip = page.getByRole('tooltip');
-  await tool(page).hover();
+  await page.locator('#controls-title').click();
+  const commentIcon = panel(page).getByRole('button', {
+    name: 'Comment',
+    exact: true,
+  });
+  const briefIcon = panel(page).getByRole('button', { name: 'Review brief' });
+  await expect(briefIcon).toBeVisible();
+  await expect(
+    panel(page).getByRole('button', { name: /^(Edit )?Text edit$/ }),
+  ).toBeHidden();
+  await commentIcon.hover();
   await expect(tooltip).toHaveText('Comment');
-  await composer(page)
-    .getByRole('textbox', { name: 'Instruction' })
-    .dispatchEvent('keydown', { key: 'x' });
-  await expect(tooltip).toBeHidden();
-  await tool(page).hover();
   await page.locator('#headline').hover();
   await expect(tooltip).toBeHidden();
-  await tool(page).hover();
-  await expect(tooltip).toBeVisible();
-  await tool(page).click();
-  await expect(tooltip).toBeHidden();
-  await page.locator('#controls-title').click();
-  await expect(tool(page)).toBeDisabled();
-  const toolAnchor = tool(page).locator('xpath=..');
-  await expect(toolAnchor).toHaveAttribute('tabindex', '0');
-  await toolAnchor.focus();
-  await expect(tooltip).toHaveText('Comment');
   await field(page).fill('Keep these controls discoverable.');
   await field(page).press('Enter');
   await expect(markers(page)).toHaveCount(1);
@@ -679,18 +724,17 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(headline).toHaveText(before);
 
   await headline.dblclick({ position: { x: 24, y: 12 } });
-  const editPanel = page.getByRole('dialog', { name: 'Text edit' });
+  const editPanel = page.getByRole('dialog', { name: /^(Edit )?Text edit$/ });
   const editSave = editPanel.getByRole('button', { name: 'Save', exact: true });
   const editCancel = editPanel.getByRole('button', { name: 'Cancel' });
   const saveAnchor = editSave.locator('xpath=..');
   await expect(editSave).toBeDisabled();
-  await editCancel.focus();
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift');
+  await saveAnchor.focus();
   await expect(saveAnchor).toBeFocused();
   await expect(tooltip).toHaveText('Save');
   await inline(page).fill('A stale edit');
-  await editCancel.focus();
-  await page.keyboard.press('Shift+Tab');
+  await editSave.focus();
   await expect(editSave).toBeFocused();
   await headline.evaluate((element, original) => {
     const replacement = element.cloneNode(false);
@@ -705,8 +749,15 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(draftRow(page, 'A stale edit')).toHaveCount(0);
   await editCancel.click();
 
+  const editComment = 'Lead with the benefit.';
+  await headline.dblclick({ position: { x: 24, y: 12 } });
+  const editNote = editPanel.getByRole('textbox', { name: 'Review comment' });
+  await editNote.fill(editComment);
+  await expect(editSave).toBeDisabled();
+  await inline(page).fill(first);
   const draftRequest = page.waitForRequest(`**${RPC_PATH}/saveDraft`);
-  await textEdit(page, '#headline', first);
+  await editSave.click();
+  await expect(inline(page)).toBeHidden();
   const { review } = (await draftRequest).postDataJSON() as Input<'saveDraft'>;
   expect(review.targets).toEqual([
     {
@@ -723,12 +774,15 @@ test('the built demo previews text, preserves checked drafts across source chang
       point: { x: expect.any(Number), y: expect.any(Number) },
     },
   ]);
-  const firstRow = draftRow(page, 'Text: ' + before + ' → ' + first);
+  const firstRow = draftRow(page, editComment);
+  await expect(firstRow.locator('.text-diff del')).not.toHaveCount(0);
+  await expect(firstRow.locator('.text-diff ins')).not.toHaveCount(0);
+  await expect(firstRow).toContainText(editComment);
   await expect(firstRow.getByRole('checkbox')).toBeChecked();
   await expect(markers(page)).toHaveCount(2);
   await expect(markers(page).last()).toHaveAttribute(
     'aria-label',
-    /Text: .* → Give the agent feedback in place/,
+    'Review 2: Text edit',
   );
   await expect
     .poll(() =>
@@ -739,6 +793,18 @@ test('the built demo previews text, preserves checked drafts across source chang
       ),
     )
     .toContain(first);
+  // As in 0.4.0, the text shows its highlight only while the owner points at the draft.
+  const activeHighlight = () =>
+    page.evaluate(() =>
+      [...(CSS.highlights.get('humagent-draft-active') ?? [])].map(
+        (range) => range.startContainer.textContent,
+      ),
+    );
+  expect(await activeHighlight()).toEqual([]);
+  await firstRow.hover();
+  await expect.poll(activeHighlight).toEqual([first]);
+  await page.mouse.move(0, 0);
+  await expect.poll(activeHighlight).toEqual([]);
 
   await selectWord(page, 'feedback');
   await expect(composer(page).getByRole('alert')).toHaveText(
@@ -780,10 +846,45 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(headline).toHaveText(first);
   await expect(firstRow.getByRole('checkbox')).toBeChecked();
 
+  const rowEdit = firstRow.getByRole('button', { name: /Edit review/ });
+  const noteEdit = commentRow.getByRole('button', { name: /Edit review/ });
+  await rowEdit.focus();
+  await expect(markerFor(page, editComment)).toHaveAttribute(
+    'data-highlighted',
+    '',
+  );
+  await noteEdit.focus();
+  await expect(markerFor(page, 'Explain this word.')).toHaveAttribute(
+    'data-highlighted',
+    '',
+  );
+  await expect(markerFor(page, editComment)).not.toHaveAttribute(
+    'data-highlighted',
+  );
+  await rowEdit.hover();
+  await expect(markerFor(page, editComment)).toHaveAttribute(
+    'data-highlighted',
+    '',
+  );
+  await expect(page.locator('.selection-box')).toHaveCount(1);
+  await rowEdit.click();
+  await expect(editNote).toHaveValue(editComment);
+  await expect(editSave).toBeDisabled();
+  await inline(page).fill(before);
+  await expect(editSave).toBeEnabled();
+  await editSave.click();
+  await expect(headline).toHaveText(before);
+  await expect(firstRow.locator('.text-diff del')).toHaveCount(0);
+  await rowEdit.click();
+  await expect(editNote).toHaveValue(editComment);
+  await inline(page).fill(first);
+  await editSave.click();
+  await expect(headline).toHaveText(first);
+
   await textEdit(page, '#headline', 'A later headline', true);
   await expect(headline).toHaveText('A later headline');
-  await draftRow(page, 'Text: ' + first + ' → A later headline')
-    .getByRole('button', { name: 'Remove' })
+  await draftRow(page, 'A later headline')
+    .getByRole('button', { name: /Delete review/ })
     .click();
   await expect(headline).toHaveText(first);
 
@@ -819,6 +920,7 @@ test('the built demo previews text, preserves checked drafts across source chang
   );
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(headline).toHaveText(first);
   await expect(page.locator('#edits > p:last-child')).toHaveText(
     'Revised stable copy',
@@ -868,9 +970,18 @@ test('the built demo previews text, preserves checked drafts across source chang
     {
       tool: 'text-edit',
       changes: [
-        { type: 'text', target: 0, oldValue: before, value: first, order: 1 },
+        {
+          type: 'text',
+          target: 0,
+          oldValue: before,
+          value: first,
+          order: 3,
+        },
       ],
-      summary: { items: [{ label: 'Text', oldValue: before, value: first }] },
+      summary: {
+        comment: editComment,
+        items: [{ label: 'Text', oldValue: before, value: first }],
+      },
     },
     {
       tool: 'comment',
@@ -889,7 +1000,7 @@ test('the built demo previews text, preserves checked drafts across source chang
     },
     {
       tool: 'text-edit',
-      changes: [{ type: 'text', value: 'Revised stable copy', order: 3 }],
+      changes: [{ type: 'text', value: 'Revised stable copy', order: 5 }],
     },
   ]);
   await expect(missing.getByRole('checkbox')).not.toBeChecked();
@@ -926,21 +1037,20 @@ test('the built demo previews text, preserves checked drafts across source chang
       headline.evaluate((element) => element.getBoundingClientRect().height),
     )
     .toBe(0);
-  const emptyEdit = draftRow(page, 'Text: ' + before + ' →');
+  const emptyEdit = draftRow(page, before);
   await expect(emptyEdit.getByRole('checkbox')).toBeChecked();
   await markers(page).click();
-  await expect(editPanel).toContainText('Text: ' + before + ' →');
-  await editPanel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(inline(page)).toHaveText('');
   await expect(inline(page)).toBeFocused();
   await inline(page).press('Escape');
-  await emptyEdit.getByRole('button', { name: 'Remove' }).click();
+  await emptyEdit.getByRole('button', { name: /Delete review/ }).click();
   await expect(headline).toHaveText(before);
 
   await headline.evaluate((element) => {
     element.textContent = 'cat dog';
   });
   await textEdit(page, '#headline', 'cat dog cat');
-  await tool(page).click();
+  await openComposer(page);
   await headline.evaluate((element) => {
     document.body.prepend(element);
     const range = document.createRange();
@@ -962,8 +1072,8 @@ test('the built demo previews text, preserves checked drafts across source chang
   await expect(panel(page)).toBeHidden();
   await expect(composer(page).getByRole('listitem')).toHaveCount(2);
 
-  await draftRow(page, 'Text: cat dog → cat dog cat')
-    .getByRole('button', { name: 'Remove' })
+  await draftRow(page, 'cat dog cat')
+    .getByRole('button', { name: /Delete review/ })
     .click();
   await expect(headline).toHaveText('cat dog');
 
@@ -984,8 +1094,8 @@ test('the built demo previews text, preserves checked drafts across source chang
       ),
     )
     .toEqual(['cat', extended]);
-  await draftRow(page, 'Text: cat then dog → ' + extended)
-    .getByRole('button', { name: 'Remove' })
+  await draftRow(page, extended)
+    .getByRole('button', { name: /Delete review/ })
     .click();
   await expect(headline).toHaveText('cat then dog');
 
@@ -997,10 +1107,10 @@ test('the built demo previews text, preserves checked drafts across source chang
       ),
     )
     .toEqual(['cat then cat then fox']);
-  await draftRow(page, 'Text: cat then dog → cat then cat then fox')
-    .getByRole('button', { name: 'Remove' })
+  await draftRow(page, 'cat then cat then fox')
+    .getByRole('button', { name: /Delete review/ })
     .click();
-  await originalCat.getByRole('button', { name: 'Remove' }).click();
+  await originalCat.getByRole('button', { name: /Delete review/ }).click();
 
   await headline.evaluate((element) => {
     element.textContent = 'a cat. b cat!';
@@ -1016,11 +1126,11 @@ test('the built demo previews text, preserves checked drafts across source chang
       ),
     )
     .toEqual(['cat', 'New cat ending']);
-  await draftRow(page, 'Text: a cat. b cat! → New cat ending')
-    .getByRole('button', { name: 'Remove' })
+  await draftRow(page, 'New cat ending')
+    .getByRole('button', { name: /Delete review/ })
     .click();
   await draftRow(page, 'Review the second cat.')
-    .getByRole('button', { name: 'Remove' })
+    .getByRole('button', { name: /Delete review/ })
     .click();
 
   await headline.evaluate((element) => {
@@ -1075,7 +1185,6 @@ test('the built demo previews text, preserves checked drafts across source chang
     .toEqual(['Split copy']);
   await markers(page).click();
   await expect(editPanel).toBeVisible();
-  await editPanel.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(editPanel).toContainText(mixedTitle);
   await expect(inline(page)).toHaveCount(0);
   await editPanel.getByRole('button', { name: 'Close' }).click();
@@ -1100,6 +1209,7 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const source = opened.source.value;
   const { dataDirectory } = await humagent
     .run('status')
@@ -1155,27 +1265,20 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     }),
   );
   const resumed = await humagent.demo();
+  await openComposer(page);
   expect(resumed.session).toBe(opened.session);
   const edited = page.locator('#legacy-edits > h1').last();
-  const indexTitle = 'Text: Index only → Index-only preview';
-  const indexMarker = markers(page).and(
-    page.getByRole('button', { name: /Draft .*Index-only preview/ }),
-  );
-  const quoteMarker = markers(page).and(
-    page.getByRole('button', { name: /Draft .*Original →/ }),
-  );
+  const indexTitle = 'Index-only preview';
+  const indexMarker = markerFor(page, 'Index-only preview');
+  const quoteMarker = markerFor(page, 'Original →');
   await expect(edited).toHaveText('Replacement');
   await expect(edited.locator('b, i')).toHaveCount(2);
-  await expect(draftRow(page, 'Text: Original → Replacement')).toBeVisible();
+  await expect(draftRow(page, 'Replacement')).toBeVisible();
   await quoteMarker.click();
-  await expect(page.getByRole('dialog', { name: 'Text edit' })).toContainText(
-    'Text: Original → Replacement',
-  );
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(inline(page)).toHaveText('Replacement');
   await inline(page).fill('Refined legacy edit');
   await inline(page).press('Enter');
-  const refined = draftRow(page, 'Text: Original → Refined legacy edit');
+  const refined = draftRow(page, 'Refined legacy edit');
   await expect(refined).toBeVisible();
   await expect(edited).toHaveText('Refined legacy edit');
 
@@ -1194,13 +1297,11 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
     .toEqual(['Original']);
 
   await quoteMarker.click();
-  const reviewPanel = page.getByRole('dialog', { name: 'Text edit' });
-  const edit = reviewPanel.getByRole('button', { name: 'Edit' });
-  await expect(edit).toBeVisible();
-  await edit.click();
-  await expect(reviewPanel).toContainText(
-    'Text: Original → Refined legacy edit',
-  );
+  const reviewPanel = page.getByRole('dialog', { name: /^(Edit )?Text edit$/ });
+  await expect(
+    refined.getByRole('button', { name: /Edit review/ }),
+  ).toBeDisabled();
+  await expect(reviewPanel).toContainText('Refined legacy edit');
   await expect(inline(page)).toHaveCount(0);
   await reviewPanel.getByRole('button', { name: 'Close' }).click();
 
@@ -1288,11 +1389,12 @@ test('a migrated text edit uses a valid index for repeated quotes and highlights
   expect(indexDelivery?.targets[0]).not.toHaveProperty('found');
 });
 
-test('hidden and covered targets agree with markers and Send, and an open panel clears composer errors', async ({
+test('hidden and covered targets agree with markers and Send, and an open pill clears bar errors', async ({
   page,
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const { client } = ownerClient(opened);
   await page.evaluate(() => {
     const group = document.createElement('div');
@@ -1346,8 +1448,7 @@ test('hidden and covered targets agree with markers and Send, and an open panel 
   const check = (title: string) => row(title).getByRole('checkbox');
   const warning = (title: string) =>
     row(title).getByText('Hidden by another draft');
-  const marker = (title: string) =>
-    page.getByRole('button', { name: new RegExp('Draft .*' + title) });
+  const marker = (title: string) => markerFor(page, title);
 
   await draft(affected[2]!, 'quoted', [], 'Quoted copy');
   await expect(marker(affected[2]!)).toBeVisible();
@@ -1405,8 +1506,9 @@ test('hidden and covered targets agree with markers and Send, and an open panel 
   }
 
   // Position the review just above the dock so increasing its height would cover the panel.
-  const summary = page.getByRole('dialog', { name: 'Comment' });
-  const dock = page.locator('.dock');
+  const summary = panel(page);
+  const receive = await humagent.wait(opened.source.value);
+  const dock = page.locator('.composer');
   await marker(affected[0]!).click();
   const { height } = (await summary.boundingBox())!;
   const { y } = (await dock.boundingBox())!;
@@ -1414,7 +1516,7 @@ test('hidden and covered targets agree with markers and Send, and an open panel 
     (el: HTMLElement, top) => {
       el.style.cssText = `position: fixed; margin: 0; right: 24px; top: ${top}px; height: 20px;`;
     },
-    y - height - 32,
+    y - height - 50,
   );
   const panelGap = async () => {
     const box = (await summary.boundingBox())!;
@@ -1456,14 +1558,13 @@ test('hidden and covered targets agree with markers and Send, and an open panel 
     .poll(async () => (await summary.boundingBox())!.y)
     .toBeGreaterThanOrEqual(0);
   await page.setViewportSize(viewport);
-  await summary.getByRole('button', { name: 'Close' }).click();
+  await summary.press('Escape');
 
   await covers();
   for (const title of affected) {
     await expect(warning(title)).toBeVisible();
     await expect(check(title)).toBeChecked();
   }
-  const receive = await humagent.wait(opened.source.value);
   await send.click();
   const delivered = await receive();
   if (!('receipt' in delivered)) throw new Error('Missing receipt');

@@ -81,6 +81,18 @@ export async function stopLegacyServer(
   }
 }
 
+/**
+ * Wait until a stopping server has released the state directory.
+ * Its reply to `stop` comes before it closes, so a server started at once would find the directory taken.
+ */
+export async function waitForRelease(directory: string, pid: number) {
+  const deadline = performance.now() + 5000;
+  while (readRecord(directory)?.pid === pid && processExists(pid)) {
+    ensure(performance.now() < deadline, 'The server did not stop.');
+    await delay(50);
+  }
+}
+
 /** Return a PID only when the record names a process that has exited. */
 function deadOwner(file: string) {
   const pid = readRecordFile(file)?.pid;

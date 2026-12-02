@@ -10,12 +10,20 @@ import {
   RPC_PATH,
 } from '../../src/protocol';
 import { fixture, ownerClient } from '../fixtures';
-import { expect, test } from './fixtures';
+import {
+  expect,
+  feedbackComposer,
+  markerFor,
+  openComposer,
+  test,
+  toggle,
+} from './fixtures';
 
 const formOnPage = (page: Page) =>
   page.getByRole('form', { name: 'Launch questionnaire' });
-const drafts = (page: Page) =>
-  page.getByRole('region', { name: 'Feedback composer' }).getByRole('listitem');
+const drafts = (page: Page) => feedbackComposer(page).getByRole('listitem');
+const statusForForm = (form: ReturnType<typeof formOnPage>) =>
+  form.getByRole('status');
 const sendButton = (page: Page) =>
   page.getByRole('button', { name: 'Send', exact: true });
 
@@ -24,23 +32,17 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const source = opened.source.value;
   const { client } = ownerClient(opened);
-  const toolbar = page.getByRole('toolbar');
-  await expect(toolbar.getByRole('button')).toHaveText([
-    'Browse',
-    'Select',
-    'Comment',
-    'Text edit',
-    'Review brief',
-  ]);
-  const panel = page.getByRole('dialog', { name: 'Review brief' });
+  await openComposer(page);
+  await page.locator('#headline').click();
+  await page.getByRole('button', { name: 'Review brief' }).click();
+  const panel = page.getByRole('dialog', { name: /^(Edit )?Review brief$/ });
   const audience = panel.getByRole('textbox', { name: 'Audience' });
   const priority = panel.getByRole('combobox', { name: 'Priority' });
   const comment = panel.getByRole('textbox', { name: 'Review comment' });
   const save = panel.getByRole('button', { name: 'Save', exact: true });
-  await toolbar.getByRole('button', { name: 'Review brief' }).click();
-  await page.locator('#headline').click();
   await save.click();
   await expect(panel.getByRole('alert')).toHaveText('Audience is required.');
   await expect(drafts(page)).toHaveCount(0);
@@ -50,8 +52,7 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   await comment.press('Enter');
   const brief = drafts(page).filter({ hasText: 'Review brief' });
   await expect(brief).toContainText('Priority: No priority');
-  await page.getByRole('button', { name: /Draft .*Review brief/ }).click();
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await markerFor(page, 'Review brief').click();
   await expect(audience).toHaveValue('New customers');
   await expect(priority.locator('option:checked')).toHaveText('No priority');
   await expect(comment).toHaveValue('Check this with marketing.');
@@ -158,9 +159,11 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
     await expect(
       drafts(page).filter({ hasText: 'Follow-up questionnaire' }),
     ).toHaveCount(0);
+    await page.clock.install();
     await page
       .getByRole('textbox', { name: 'Instruction' })
       .fill('Use the latest answers.');
+    await page.clock.runFor(300);
     await sendButton(page).click();
     await expect(sendButton(page)).toBeDisabled();
     await brief.getByRole('checkbox').uncheck();
@@ -172,6 +175,16 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
     expect(pending).toHaveLength(2);
     release.resolve();
     await instructionStarted.promise;
+    expect((await client.view({})).session.pending).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'launch',
+          data: { goal: 'Latest launch goal', team: '8', channel: 'web' },
+        }),
+        expect.objectContaining({ key: 'follow-up' }),
+        expect.objectContaining({ key: 'replacement' }),
+      ]),
+    );
     await goal.fill('Answer during instruction write');
   } finally {
     release.resolve();
@@ -223,9 +236,54 @@ test('the demo validates and reopens a brief and sends the latest keyed answers 
   expect(resumed.session).toBe(opened.session);
   await page.goto(resumed.url);
   await humagent.ready();
-  await expect(
-    toolbar.getByRole('button', { name: 'Review brief' }),
-  ).toBeVisible();
+  await openComposer(page);
+  await expect(brief).toBeVisible();
+
+  await form.evaluate((node) =>
+    node.setAttribute('data-humagent-form', 'submit:launch'),
+  );
+  await goal.fill('Before deleting');
+  await channel.selectOption('web');
+  await expect(savedForm).toContainText('Launch channel: Website');
+  const remove = savedForm.getByRole('button', { name: /Delete review/ });
+  await page.route(
+    `**${RPC_PATH}/removeDraft`,
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: 'INVALID_INPUT', message: 'Keep the form.' },
+      }),
+    { times: 1 },
+  );
+  await remove.click();
+  await expect(page.getByRole('alert')).toHaveText(/Keep the form/);
+  await expect(goal).toHaveValue('Before deleting');
+  await expect(savedForm).toBeVisible();
+  const deleting = Promise.withResolvers<void>();
+  const allowDelete = Promise.withResolvers<void>();
+  await page.route(
+    `**${RPC_PATH}/removeDraft`,
+    async (route) => {
+      deleting.resolve();
+      await allowDelete.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await remove.click();
+  await deleting.promise;
+  try {
+    await goal.fill('Typed while deleting');
+  } finally {
+    allowDelete.resolve();
+  }
+  await expect(savedForm).toHaveCount(0);
+  await expect(goal).toHaveValue('');
+  await expect(channel).toHaveValue('email');
+  await expect(statusForForm(form)).toBeHidden();
+  expect(
+    (await client.view({})).session.pending.map(({ key }) => key),
+  ).not.toContain('submit:launch');
 });
 
 test('invalid and refused page form answers block Send until an explicit retry succeeds', async ({
@@ -233,7 +291,9 @@ test('invalid and refused page form answers block Send until an explicit retry s
   humagent,
 }) => {
   const opened = await humagent.demo();
+  await openComposer(page);
   const { client } = ownerClient(opened);
+  const receive = await humagent.wait(opened.source.value);
   const form = formOnPage(page);
   const goal = form.getByRole('textbox', { name: 'Launch goal' });
   const team = form.getByRole('spinbutton', { name: 'Team size' });
@@ -274,7 +334,9 @@ test('invalid and refused page form answers block Send until an explicit retry s
   });
 
   await form.evaluate((el) => el.replaceWith(el.cloneNode(true)));
+  await toggle(page).click();
   await form.getByRole('button', { name: 'Save answers' }).click();
+  await openComposer(page);
   await expect(status).toBeHidden();
   await expect(drafts(page)).toContainText(['Team size: 3']);
   await form.evaluate((el: HTMLFormElement) => el.reset());
@@ -327,7 +389,9 @@ test('invalid and refused page form answers block Send until an explicit retry s
   await second.evaluate((el) =>
     el.setAttribute('data-humagent-form', 'second'),
   );
+  await toggle(page).click();
   await second.getByRole('button', { name: 'Save answers' }).click();
+  await openComposer(page);
   await expect(second.getByRole('status')).toBeHidden();
   await expect(drafts(page)).toContainText([
     'Answer after reset',
@@ -336,7 +400,6 @@ test('invalid and refused page form answers block Send until an explicit retry s
   await second.getByRole('textbox', { name: 'Launch goal' }).fill('');
   await expect(second.getByRole('status')).toContainText('Launch goal');
   await second.evaluate((form) => form.remove());
-  const receive = await humagent.wait(opened.source.value);
   await sendButton(page).click();
   const received = await receive();
   if (!('receipt' in received)) throw new Error('Missing receipt');
@@ -420,12 +483,13 @@ test('a normal copy of the demo restores named answers across source revisions',
     });
     await page.goto(opened.url);
     await humagent.ready();
-    await expect(page.getByRole('toolbar').getByRole('button')).toHaveText([
-      'Browse',
-      'Select',
-      'Comment',
-      'Text edit',
-    ]);
+    await openComposer(page);
+    await openComposer(page);
+    await page.locator('#headline').click();
+    await expect(
+      page.getByRole('button', { name: 'Review brief' }),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
     expect(briefRequests).toEqual([]);
 
     const goal = formOnPage(page).getByRole('textbox', { name: 'Launch goal' });
@@ -530,9 +594,10 @@ test('a normal copy of the demo restores named answers across source revisions',
     const reviewer = changedForm.getByRole('textbox', { name: 'Reviewer' });
     try {
       await page.reload();
-      await expect(
-        page.getByText('Connecting…', { exact: true }),
-      ).toBeVisible();
+      await expect(feedbackComposer(page)).toHaveAttribute(
+        'data-connection',
+        'connecting',
+      );
       await expect(goal).toHaveValue('New HTML default');
       await reviewer.fill('Answer before connecting');
       await expect(changedForm.getByRole('status')).toHaveText(
@@ -542,6 +607,7 @@ test('a normal copy of the demo restores named answers across source revisions',
       connected.resolve();
     }
     await humagent.ready();
+    await openComposer(page);
     await expect(reviewer).toHaveValue('Answer before connecting');
     await expect(goal).toHaveValue('Copy session answer');
     await expect(matches).toHaveValue('Changed match');
@@ -639,6 +705,7 @@ test('a native reset before the first snapshot keeps the reset answers', async (
   humagent,
 }) => {
   await humagent.demo();
+  await openComposer(page);
   const form = formOnPage(page);
   const goal = form.getByRole('textbox', { name: 'Launch goal' });
   const team = form.getByRole('spinbutton', { name: 'Team size' });
@@ -656,6 +723,7 @@ test('a native reset before the first snapshot keeps the reset answers', async (
   });
   try {
     await page.reload();
+    await openComposer(page);
     await expect(page.getByText('Connecting…', { exact: true })).toBeVisible();
     await form.evaluate((el: HTMLFormElement) => {
       el.querySelector<HTMLInputElement>('input[name=goal]')!.value =
@@ -667,6 +735,7 @@ test('a native reset before the first snapshot keeps the reset answers', async (
     connect.resolve();
   }
   await humagent.ready();
+  await openComposer(page);
   await expect(goal).toHaveValue('');
   await expect(team).toHaveValue('');
   await expect(drafts(page)).toContainText(['Team size: 7']);

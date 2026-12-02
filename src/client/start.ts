@@ -4,8 +4,9 @@ import type { SavedReview } from '@/session';
 
 import { keyedSaves } from './core/keyed';
 import { definePageApi } from './core/page-api';
+import { sendFlow } from './core/send';
 import { type OwnerSession, ownerSession } from './core/session';
-import { type Submissions, submissions } from './core/submissions';
+import { submissions } from './core/submissions';
 import { bindPageForms } from './forms/page-form';
 import { changeInput } from './page/changes';
 import {
@@ -17,8 +18,6 @@ import {
 import { pluginStyles } from './page/plugin-styles';
 import { pageRoute } from './page/route';
 import { pluginRegistry, type ReviewIngress, reviewIngress } from './reviews';
-import { signal } from './signal';
-import { isDraftSelected } from './ui/composer';
 import { createOverlay } from './ui/overlay';
 
 import variables from './ui/kit/variables.css?inline';
@@ -36,10 +35,8 @@ function ownerKey() {
 
 interface Client {
   readonly session: OwnerSession;
-  readonly formKeys: () => ReadonlySet<string>;
   readonly page: Page;
   readonly ingress: ReviewIngress;
-  readonly submissions: Submissions;
 }
 
 function saveDraft(
@@ -88,45 +85,6 @@ function saveDraft(
     .then(() => true);
 }
 
-function afterSaves<T>(
-  { session, submissions, formKeys }: Client,
-  run: () => T,
-) {
-  return submissions.flush(formKeys, (saved) => {
-    if (saved) return run();
-    session.error.set('Resolve the form error before sending.');
-    return false;
-  });
-}
-
-async function sendFeedback(
-  client: Client,
-  choiceFor: (id: string) => boolean | undefined,
-  instruction: string | undefined,
-) {
-  if (instruction !== undefined) {
-    const saved = await afterSaves(client, () =>
-      client.session.setInstruction(instruction),
-    );
-    if (!saved) return;
-  }
-  await afterSaves(client, () => sendSelected(client, choiceFor));
-}
-
-function sendSelected(
-  { session, page }: Client,
-  choiceFor: (id: string) => boolean | undefined,
-) {
-  const view = session.snapshot()?.session;
-  if (!view) return;
-  const { resolution, missing } = page.lookup(view.pending, view.sent);
-  const checked = view.pending.flatMap(({ id }) =>
-    isDraftSelected(missing.has(id), choiceFor(id)) ? [id] : [],
-  );
-  if (!checked.length && !view.instruction.trim()) return;
-  return session.send({ revision: resolution.revision, resolution, checked });
-}
-
 /** Start the client. `connectPageApi` connects `window.humagent` to it. */
 export function start(
   bootstrap: OwnerBootstrap,
@@ -155,12 +113,12 @@ export function start(
   const page = createPage(route, ingress, sheets, () => overlay.renderPage());
   const client: Client = {
     session,
-    formKeys: forms.keys,
     page,
     ingress,
-    submissions: queue,
   };
-  const sending = signal(false);
+  const feedback = sendFlow(session, queue, forms.keys, page, () =>
+    overlay.dirty(),
+  );
   const overlay = createOverlay(
     shadow,
     plugins,
@@ -171,20 +129,8 @@ export function start(
     {
       save: (plugin, selection, input, draft) =>
         saveDraft(client, plugin, input, selection, draft),
-      setInstruction: (instruction) => session.setInstruction(instruction),
-      pending: () => client.submissions.pending() > 0,
-      sending,
-      async send(choiceFor, instruction) {
-        if (sending()) return;
-        sending.set(true);
-        try {
-          await sendFeedback(client, choiceFor, instruction);
-        } finally {
-          sending.set(false);
-        }
-      },
-      remove: (id) => session.removeDraft(id),
-      end: () => session.endSession(),
+      feedback,
+      delete: forms.deleteDraft,
       retry: session.retry,
     },
   );
@@ -197,5 +143,17 @@ export function start(
     () => session.error.set(TEXT_UNAVAILABLE),
     overlay.keyCommand,
   );
+  page.trackPointer(overlay.movePointer);
+  window.addEventListener('beforeunload', (event) => {
+    if (
+      !feedback.dirty() &&
+      !overlay.composing() &&
+      !overlay.dirty() &&
+      !forms.unfinished()
+    )
+      return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
   connectPageApi({ session, submissions: queue, context: route.context });
 }

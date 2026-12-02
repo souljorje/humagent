@@ -57,7 +57,10 @@ function harness(page: Page, home: string) {
   return {
     run,
     ready: () =>
-      expect(page.getByText('Connected', { exact: true })).toBeVisible(),
+      expect(feedbackComposer(page)).toHaveAttribute(
+        'data-connection',
+        'connected',
+      ),
     async demo() {
       const result = await run('demo', '--no-open').result<OpenOnlyResult>();
       await page.goto(result.url);
@@ -112,3 +115,16 @@ export const test = base.extend<{
 });
 
 export { expect };
+
+export const feedbackComposer = (page: Page) =>
+  page.getByRole('region', { name: 'Feedback composer' });
+export const toggle = (page: Page) =>
+  feedbackComposer(page).getByRole('button', { name: 'Give feedback' });
+
+export async function openComposer(page: Page) {
+  if ((await toggle(page).getAttribute('aria-expanded')) === 'false')
+    await toggle(page).click();
+}
+
+export const markerFor = (page: Page, text: string) =>
+  page.locator('.marker[aria-description*=' + JSON.stringify(text) + ']');

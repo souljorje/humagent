@@ -5,7 +5,7 @@ import type { Locator } from '@playwright/test';
 import type { OpenOnlyResult } from '../../src/protocol';
 import { LIMITS } from '../../src/shared/limits';
 import { ownerClient } from '../fixtures';
-import { expect, test } from './fixtures';
+import { expect, feedbackComposer, markerFor, test, toggle } from './fixtures';
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -45,9 +45,10 @@ test('the demo browses, selects several elements, submits from page code, sends,
     route.fulfill({
       contentType: 'text/javascript',
       body: `
-        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown']) {
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'keydown']) {
           window.addEventListener(type, (event) => {
             if (event.target.matches?.('a[href="#answers-title"]') ||
+                event.target.closest?.('[data-humagent-inline]') ||
                 event.target.id === 'closest-form' ||
                 event.key === 'Escape')
               document.body.dataset.windowEvent = type;
@@ -58,17 +59,16 @@ test('the demo browses, selects several elements, submits from page code, sends,
   );
   await page.goto(opened.url);
   await humagent.ready();
-  const toolbar = page.getByRole('toolbar', { name: 'Humagent tools' });
-  const browse = toolbar.getByRole('button', { name: 'Browse' });
-  const select = toolbar.getByRole('button', { name: 'Select' });
-  const comment = toolbar.getByRole('button', { name: 'Comment', exact: true });
-  const textEdit = toolbar.getByRole('button', { name: 'Text edit' });
-  const hint = toolbar.getByRole('status');
-  const composer = page.getByRole('region', { name: 'Feedback composer' });
+  const button = toggle(page);
+  const hint = page.locator('.keyboard-hint');
+  const composer = feedbackComposer(page);
   const drafts = composer.getByRole('listitem');
-  const panel = page.getByRole('dialog', { name: 'Comment' });
+  const panel = page.getByRole('dialog', { name: /^(Edit )?Comment$/ });
   const field = panel.getByRole('textbox', { name: 'Comment' });
-  const connected = page.getByText('Connected', { exact: true });
+  const selectionCount = panel.locator('.selection-count');
+  const idle = composer.getByText('No agent connected');
+  const waiting = composer.getByText('Agent connected', { exact: true });
+  const working = composer.getByText('Agent working');
   const boxes = page.locator('[data-humagent-ui] .selection-box');
   const markers = page.locator('[data-humagent-ui] .marker');
   const link = page.getByRole('link', { name: 'Go to the page form' });
@@ -76,8 +76,53 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const result = page.locator('[data-submit-result]');
 
   // Browse mode lets the page act and submits from page code.
-  await expect(browse).toHaveAttribute('aria-pressed', 'true');
-  await expect(select).toHaveAttribute('aria-pressed', 'false');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(composer.getByRole('textbox')).toBeHidden();
+  const collapsed = await box(composer);
+  const control = await box(button);
+  expect(collapsed.width).toBeLessThanOrEqual(control.width + 16);
+  expect(collapsed.height).toBeLessThanOrEqual(control.height + 16);
+  await button.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Give feedback');
+  await button.focus();
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveText('Give feedback');
+  await expect(page.locator('.toggle-dot')).toHaveAttribute(
+    'data-state',
+    'idle',
+  );
+  await button.click();
+  // A mouse press keeps the focus on the toggle, but not its tooltip.
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  await composer.locator('.tooltip-anchor:has(> .send)').hover();
+  const tooltip = page.getByRole('tooltip');
+  await expect(tooltip).toHaveText('Connect an agent to send your feedback');
+  const version = (await client.view({})).version;
+  const cancelWait = humagent.run('wait', source, '--no-open');
+  try {
+    await expect(waiting).toBeVisible();
+    await expect(tooltip).toHaveText(
+      'Select drafts or add an instruction to send.',
+    );
+  } finally {
+    cancelWait.child.kill('SIGINT');
+    await cancelWait.exit;
+  }
+  await expect(idle).toBeVisible();
+  await expect(tooltip).toHaveText('Connect an agent to send your feedback');
+  expect((await client.view({})).version).toBe(version);
+  await button.click();
+
+  await expect(page.locator('[data-copy]')).toHaveCount(3);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const copy = page.getByRole('button', { name: 'Copy /humagent ./page.html' });
+  await copy.click();
+  await expect(copy).toHaveAttribute('data-copied', '');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '/humagent ./page.html',
+  );
+  await expect(copy).not.toHaveAttribute('data-copied');
   await expect(hint).toBeHidden();
   await link.click();
   await expect.poll(() => new URL(page.url()).hash).toBe('#answers-title');
@@ -89,8 +134,8 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await expect(result).toHaveText(/^Saved draft \S+$/);
   const submitted = (await result.textContent())!.replace('Saved draft ', '');
   await expect(boxes).toHaveCount(0);
-  await expect(drafts).toHaveCount(1);
-  await expect(drafts.first()).toContainText('Page submission');
+  await expect(page.locator('.toggle-count')).toHaveText('1');
+  await expect(drafts).toHaveCount(0);
   await expect(markers).toHaveCount(0);
   const blankKeys = { '': 'Empty key', '  ': 'Space key' };
   const blankSubmission = await page.evaluate(
@@ -98,7 +143,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
       (window as unknown as { humagent: PageApi }).humagent.submit({ data }),
     blankKeys,
   );
-  await expect(drafts).toHaveCount(2);
+  await expect(page.locator('.toggle-count')).toHaveText('2');
   const refusals = await page.evaluate(async (limit) => {
     const api = (window as unknown as { humagent: PageApi }).humagent;
     const refusal = (input: unknown) =>
@@ -115,7 +160,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   expect(refusals[1]).toContain(
     `Comment must be 0–${LIMITS.comment} characters`,
   );
-  await expect(drafts).toHaveCount(2);
+  await expect(page.locator('.toggle-count')).toHaveText('2');
   await page.evaluate(() => {
     history.replaceState(null, '', location.pathname);
     delete document.body.dataset.windowEvent;
@@ -138,48 +183,100 @@ test('the demo browses, selects several elements, submits from page code, sends,
       if (event.key === 'Escape') record(event);
     });
   });
+  // An empty paragraph before the headline has no area, so arrow keys skip it.
+  await page
+    .locator('#headline')
+    .evaluate((headline) => headline.before(document.createElement('p')));
   await page.keyboard.press('Alt+KeyS');
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
-  await expect(browse).toHaveAttribute('aria-pressed', 'false');
-  await expect(hint).toHaveText('Click an element');
-  const viewport = page.viewportSize()!;
-  await page.setViewportSize({ ...viewport, width: 320 });
-  const mode = await box(select);
-  const tool = await box(comment);
-  const center = ({ y, height }: { y: number; height: number }) =>
-    y + height / 2;
-  expect(center(mode)).toBe(center(await box(browse)));
-  expect(tool.y).toBeGreaterThanOrEqual(mode.y + mode.height);
-  for (const control of [
-    textEdit,
-    toolbar.getByRole('button', { name: 'Review brief' }),
-    hint,
-  ])
-    expect(
-      Math.abs(center(await box(control)) - center(tool)),
-    ).toBeLessThanOrEqual(1);
-  expect((await box(hint)).x).toBeGreaterThan((await box(textEdit)).x);
-  await page.setViewportSize(viewport);
-  await link.click();
-  await expect(hint).toHaveText('1 selected');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(idle).toBeVisible();
+  await expect(composer.locator('.agent-hint code')).toHaveText('/humagent');
+  await expect(drafts.first()).toContainText('Page submission');
+
+  await page.keyboard.press('ArrowUp');
+  await expect(hint).toHaveText(/^Element (\d+) of \1\./);
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
+  await expect(boxes).toHaveCount(0);
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('ArrowUp');
+  await expect(hint).toHaveText(/^Element (\d+) of \1\./);
+  await page.keyboard.press('ArrowDown');
+  await expect(hint).toHaveText(/^Element 1 of /);
+  const demoTitle = page.locator('#headline');
+  await demoTitle.evaluate((original) => {
+    const replacement = original.cloneNode(true) as HTMLElement;
+    replacement.style.translate = '12px';
+    original.replaceWith(replacement);
+  });
+  await expect
+    .poll(async () => {
+      const outline = await boxes.first().boundingBox();
+      return outline && Math.abs(outline.x - (await box(demoTitle)).x);
+    })
+    .toBeLessThanOrEqual(1);
+  await expect(hint).toHaveText(/^Element 1 of /);
+  await page.keyboard.press('Enter');
+  await expect(field).toBeFocused();
+  await field.press('Escape');
+  await expect(panel).toBeHidden();
+
+  await link.hover();
   await expect(boxes).toHaveCount(1);
-  await expect(page.locator('body')).not.toHaveAttribute('data-page-event');
-  await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
-  expect(new URL(page.url()).hash).toBe('');
   const linkBox = await box(link);
   const selectionBox = await box(boxes.first());
   expect(Math.abs(selectionBox.x - linkBox.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(selectionBox.width - linkBox.width)).toBeLessThanOrEqual(1);
+  await button.hover();
+  await expect(boxes).toHaveCount(0);
+
+  await link.click();
+  await expect(selectionCount).toBeHidden();
+  await expect(field).toBeFocused();
+  // An Enter that confirms IME composition neither saves nor closes the editor.
+  await field.fill('漢字');
+  for (const init of [{ isComposing: true }, { keyCode: 229 }])
+    await field.evaluate(
+      (element, init) =>
+        element.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            ...init,
+          }),
+        ),
+      init,
+    );
+  await expect(panel).toBeVisible();
+  await expect(field).toHaveValue('漢字');
+  await field.fill('');
+  await expect(page.locator('body')).not.toHaveAttribute('data-page-event');
+  await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
+  expect(new URL(page.url()).hash).toBe('');
+  const instruction = composer.getByRole('textbox', { name: 'Instruction' });
+  await field.fill('Keep this out of the instruction field.');
+  await instruction.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Keep this out of the instruction field.');
+  await expect(panel).toHaveClass(/shake/);
+  await instruction.click();
+  await expect(panel).toBeHidden();
+  await expect(instruction).not.toBeFocused();
+  await link.click();
+  await field.fill('Keep this until the second press.');
   await submit.click();
-  await expect(boxes).toHaveCount(1);
-  await expect(hint).toHaveText('1 selected');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Keep this until the second press.');
+  await expect(panel).toHaveClass(/shake/);
+  await submit.click();
+  await expect(panel).toBeHidden();
   await expect(result).toHaveText('Saved draft ' + submitted);
   await expect(drafts).toHaveCount(2);
   await page.locator('body').dispatchEvent('keydown', { key: 'Escape' });
-  await expect(boxes).toHaveCount(0);
-  await expect(hint).toHaveText('Click an element');
-  await expect(page.locator('body')).not.toHaveAttribute('data-page-event');
-  await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
   await page.locator('body').dispatchEvent('keydown', { key: 'Escape' });
   await expect(page.locator('body')).toHaveAttribute(
     'data-page-event',
@@ -192,12 +289,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await page.evaluate(() => {
     delete document.body.dataset.windowEvent;
   });
-  await link.click();
-  await browse.click();
-  await expect(boxes).toHaveCount(0);
-  await expect(hint).toBeHidden();
-  await select.click();
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await button.click();
 
   const form = page.getByRole('form', { name: 'Launch questionnaire' });
   await form.scrollIntoViewIfNeeded();
@@ -217,45 +309,77 @@ test('the demo browses, selects several elements, submits from page code, sends,
     return point;
   });
   await page.mouse.click(formPoint.x, formPoint.y);
-  await expect(hint).toHaveText('1 selected');
+  await expect(selectionCount).toBeHidden();
   await expect(boxes.first()).toBeVisible();
   await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
   await page.keyboard.press('Escape');
 
-  // The double-click trigger works in Select mode.
-  await page.locator('#headline').dblclick({ position: { x: 24, y: 12 } });
   const inline = page.getByRole('textbox', { name: 'Edit text', exact: true });
+  // Separate presses on one element dismiss the clean Comment pill.
+  await demoTitle.click({ position: { x: 24, y: 12 } });
+  await expect(field).toBeFocused();
+  await demoTitle.click({ position: { x: 94, y: 12 } });
+  await expect(panel).toBeHidden();
+
+  // Only a double-click on text opens the inline editor.
+  const titleBox = await box(demoTitle);
+  await demoTitle.dblclick({ position: { x: titleBox.width - 8, y: 12 } });
+  await expect(field).toBeFocused();
+  await expect(inline).toBeHidden();
+  await field.press('Escape');
+  await demoTitle.evaluate((node) => {
+    node.style.minHeight = '300px';
+    node.scrollIntoView({ block: 'start' });
+  });
+  await demoTitle.dblclick({ position: { x: 24, y: 12 } });
   await expect(inline).toBeFocused();
+  const textPanel = page.getByRole('dialog', { name: 'Text edit' });
+  expect((await box(textPanel)).y - (await box(demoTitle)).y).toBeLessThan(48);
+  await inline.click({ position: { x: 24, y: 12 } });
+  expect(
+    await inline.evaluate((node) => {
+      const selection = document.getSelection();
+      return !!selection?.isCollapsed && node.contains(selection.anchorNode);
+    }),
+  ).toBe(true);
   await inline.press('Escape');
+  await demoTitle.evaluate((node) => node.style.removeProperty('min-height'));
   await expect(inline).toBeHidden();
   await expect(boxes).toHaveCount(0);
   await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
 
-  // Select first: one element, then Comment.
+  // A single click opens Comment, even on editable source text.
   await page.locator('#headline').click();
-  await expect(textEdit).toBeDisabled();
-  await comment.click();
+  await expect(panel.getByRole('button', { name: 'Text edit' })).toBeHidden();
   await expect(field).toBeFocused();
   await link.click();
   expect(new URL(page.url()).hash).toBe('');
-  await expect(boxes).toHaveCount(1);
-  await expect(page.locator('body')).toHaveAttribute(
-    'data-page-event',
-    'keydown',
-  );
-  await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
-  await field.press('Escape');
   await expect(panel).toBeHidden();
-  await expect(boxes).toHaveCount(0);
   await expect(page.locator('body')).not.toHaveAttribute('data-window-event');
 
-  await page.locator('#headline').click();
-  await comment.click();
-  await saveComment(panel, 'One target.');
-  await expect(boxes).toHaveCount(0);
+  const headlineRange = page.locator('#headline');
+  await headlineRange.scrollIntoViewIfNeeded();
+  const range = await headlineRange.evaluate((node) => {
+    const text = node.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 'Show'.length);
+    const { left, right, top, height } = range.getBoundingClientRect();
+    return { left, right, y: top + height / 2 };
+  });
+  await page.mouse.move(range.left + 1, range.y);
+  await page.mouse.down();
+  await page.mouse.move(range.right - 1, range.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(field).toBeFocused();
+  await field.fill('One target.');
+  await field.press('End');
+  await field.press('Shift+Enter');
+  await expect(field).toHaveValue('One target.\n');
+  await field.press('Enter');
+  await expect(panel).toBeHidden();
   await page.locator('#headline').scrollIntoViewIfNeeded();
   await expect(markers).toHaveCount(1);
-  await expect(textEdit).toBeEnabled();
 
   // Shift with a click adds and removes elements.
   const headline = page.locator('#mock-headline');
@@ -263,22 +387,22 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const plan = page.locator('.mock-cards li:nth-child(1) b');
   const launch = page.locator('.mock-cards li:nth-child(3) span');
   await headline.click();
+  await field.fill('Three targets.');
   await cta.click({ modifiers: ['Shift'] });
   await plan.click({ modifiers: ['Shift'] });
-  await expect(hint).toHaveText('3 selected');
+  await expect(selectionCount).toHaveText('3 selected');
   await cta.click({ modifiers: ['Shift'] });
-  await expect(hint).toHaveText('2 selected');
-  await expect(textEdit).toBeDisabled();
+  await expect(selectionCount).toHaveText('2 selected');
   await launch.dblclick({ modifiers: ['Shift'] });
   await expect(inline).toBeHidden();
-  await expect(hint).toHaveText('2 selected');
+  await expect(selectionCount).toHaveText('2 selected');
   await expect(boxes).toHaveCount(2);
   await launch.click({ modifiers: ['Shift'] });
-  await expect(hint).toHaveText('3 selected');
+  await expect(selectionCount).toHaveText('3 selected');
   await expect(boxes).toHaveCount(3);
-  await comment.click();
-  await saveComment(panel, 'Three targets.');
-  const marker = page.getByRole('button', { name: /Draft .*Three targets/ });
+  await expect(field).toHaveValue('Three targets.');
+  await field.press('Enter');
+  const marker = markerFor(page, 'Three targets.');
   await expect(marker).toBeVisible();
   const markerX = await marker.evaluate((node) =>
     Number.parseFloat(node.style.left),
@@ -289,10 +413,14 @@ test('the demo browses, selects several elements, submits from page code, sends,
 
   // Reopening a draft selects all its targets.
   await marker.click();
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(boxes).toHaveCount(3);
   await expect(field).toHaveValue('Three targets.');
   await saveComment(panel, 'Three targets, edited.');
+  await expect(marker).toHaveCount(0);
+  const editedMarker = markerFor(page, 'Three targets, edited.');
+  await expect(editedMarker).toBeFocused();
+  await page.mouse.move(0, 0);
+  await button.focus();
   await expect(boxes).toHaveCount(0);
   await expect(composer).toContainText('Three targets, edited.');
 
@@ -317,8 +445,9 @@ test('the demo browses, selects several elements, submits from page code, sends,
       summary: { title: 'Earlier draft', items: [], comment: 'Earlier draft' },
     },
   });
-  await page.getByRole('button', { name: /Draft .*Earlier draft/ }).click();
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page
+    .locator(`.marker[data-review-id=${JSON.stringify(reviewId)}]`)
+    .click();
   await field.fill('Pending edit');
   await expect(boxes.first()).toBeVisible();
   await page.locator('#revision-targets > p:nth-child(2)').evaluate((node) => {
@@ -346,8 +475,27 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await expect(markers).toHaveCount(markerCount);
 
   const receive = await humagent.wait(source);
-  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(waiting).toBeVisible();
+  await composer.getByRole('button', { name: 'Comment on page' }).click();
+  await field.fill('This review is still open.');
+  await instruction.press('Control+Enter');
+  await expect(composer.getByRole('alert')).toHaveText(
+    'Save or cancel your review before sending.',
+  );
+  await expect(field).toHaveValue('This review is still open.');
+  await field.press('Escape');
+  await editedMarker.click();
+  await expect(field).toHaveValue('Three targets, edited.');
+  await composer
+    .getByRole('textbox', { name: 'Instruction' })
+    .press('Control+Enter');
   const delivery = await receive();
+  await expect(working).toBeVisible();
+  await expect(panel).toHaveAttribute('data-readonly', '');
+  await expect(panel).toContainText('Three targets, edited.');
+  await expect(field).toBeHidden();
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeHidden();
+  await panel.getByRole('button', { name: 'Close' }).click();
   if (!('receipt' in delivery)) throw new Error('Missing receipt');
   const reviews = delivery.feedback.flatMap((feedback) => feedback.reviews);
   expect(reviews).toHaveLength(5);
@@ -358,6 +506,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   expect(byComment('One target.')?.targets.map(({ id }) => id)).toEqual([
     'headline',
   ]);
+  expect(byComment('One target.')?.targets[0].anchor?.quote).toBe('Show');
   expect(
     byComment('Three targets, edited.')?.targets.map(({ text }) => text),
   ).toEqual([
@@ -392,6 +541,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   // A stopped server shows the banner. Retry opens a socket at once.
   const banner = composer.getByText('Connection lost. Reconnecting…');
   const retry = composer.getByRole('button', { name: 'Retry' });
+  await button.click();
   await humagent.stop();
   await expect(banner).toBeVisible();
   const socket = page.waitForEvent('websocket');
@@ -401,15 +551,20 @@ test('the demo browses, selects several elements, submits from page code, sends,
     session: string;
   }>();
   expect(restarted.session).toBe(opened.session);
-  await expect(connected).toBeVisible({
+  await expect(composer).toHaveAttribute('data-connection', 'connected', {
     timeout: 30000,
   });
+  await expect(page.locator('.toggle-dot')).toHaveAttribute(
+    'data-state',
+    'sent',
+  );
+  await button.click();
+  await expect(composer.getByText('Feedback sent')).toBeVisible();
   await expect(banner).toBeHidden();
 
   // End asks first and names the drafts that it discards.
   const ended = await humagent.wait(source, '--done', delivery.receipt);
   await page.locator('#headline').click();
-  await comment.click();
   await saveComment(panel, 'A draft that End discards.');
   await expect(drafts).toHaveCount(1);
   const end = composer.getByRole('button', { name: 'End session' });
@@ -419,7 +574,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await question.getByRole('button', { name: 'Cancel' }).click();
   await expect(question).toBeHidden();
   await expect(drafts).toHaveCount(1);
-  await expect(connected).toBeVisible();
+  await expect(waiting).toBeVisible();
   await end.click();
   await question.getByRole('button', { name: 'End session' }).click();
   expect(await ended()).toEqual({ status: 'ended', session: opened.session });

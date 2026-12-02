@@ -15,7 +15,7 @@ import {
 import { demoSource, EXAMPLES, MANIFEST } from '@/server/assets';
 import { connect } from '@/server/client';
 import { isHtml, isUrl } from '@/server/pages/sources';
-import { readRecord, stopLegacyServer } from '@/server/record';
+import { readRecord, stopLegacyServer, waitForRelease } from '@/server/record';
 import { createServer } from '@/server/server';
 import { runtimeName, runtimeVersion, version } from '@/server/version';
 import { ensure } from '@/shared/validate';
@@ -155,9 +155,12 @@ async function stop(_: Input<'stop'>, { directory }: Options) {
     await stopLegacyServer(directory, connection.record);
     return output({ stopped: true });
   }
-  await output(
-    await connection.client.stop({}, { signal: AbortSignal.timeout(5000) }),
+  const result = await connection.client.stop(
+    {},
+    { signal: AbortSignal.timeout(5000) },
   );
+  await waitForRelease(directory, connection.record.pid);
+  await output(result);
 }
 
 async function server({ flags, directory }: Options) {

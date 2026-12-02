@@ -7,12 +7,30 @@ export function submissions() {
   const pending = signal(0);
   const failures = new Map<string, string>();
   const latest = new Map<string, number>();
+  const discarded = new Map<string, number>();
   let tail = Promise.resolve();
   let sequence = 0;
 
   return {
     pending,
     failure: (key: string) => failures.get(key) ?? '',
+    /** Whether a refused save keeps answers that are not stored. */
+    failed: () => failures.size > 0,
+    exclusive(key: string, run: (discard: () => void) => Promise<boolean>) {
+      pending.set(pending() + 1);
+      const result = tail.then(() =>
+        run(() => {
+          discarded.set(key, sequence);
+          latest.delete(key);
+          failures.delete(key);
+        }),
+      );
+      tail = result.then(
+        () => pending.set(pending() - 1),
+        () => pending.set(pending() - 1),
+      );
+      return result;
+    },
     submit(key: string, capture: () => Promise<Save | undefined>) {
       const attempt = ++sequence;
       pending.set(pending() + 1);
@@ -23,7 +41,10 @@ export function submissions() {
           throw cause;
         })
         .then((save) => {
-          if (save && attempt > (latest.get(key) ?? 0))
+          if (
+            save &&
+            attempt > Math.max(latest.get(key) ?? 0, discarded.get(key) ?? 0)
+          )
             latest.set(key, attempt);
           return save;
         });

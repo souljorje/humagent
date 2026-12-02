@@ -5,7 +5,7 @@ import { build } from 'vite';
 
 import type { ChangeContext, ChangeType } from '../../src/plugin-api';
 import type { OpenOnlyResult } from '../../src/protocol';
-import { expect, test } from './fixtures';
+import { expect, markerFor, openComposer, test } from './fixtures';
 
 const clientPattern = '**/__humagent/assets/main-*.js';
 const fixtureUrl = 'http://humagent.test/fixture.js';
@@ -58,19 +58,12 @@ test('plain-object plugins use host Save and custom changes', async ({
   );
   await page.goto(opened.url);
   await humagent.ready();
-  const toolbar = page.getByRole('toolbar');
-  await expect(toolbar.getByRole('button')).toHaveText([
-    'Browse',
-    'Select',
-    'Comment',
-    'Review brief',
-    'Copy notes',
-    'Change title',
-  ]);
+  await openComposer(page);
+  const tools = page.getByRole('toolbar', { name: 'Humagent tools' });
   const controls = page.locator('#controls-title');
-  await toolbar.getByRole('button', { name: 'Copy notes' }).click();
   await controls.click();
-  const copyPanel = page.getByRole('dialog', { name: 'Copy notes' });
+  await tools.getByRole('button', { name: 'Copy notes' }).click();
+  const copyPanel = page.getByRole('dialog', { name: /^(Edit )?Copy notes$/ });
   await expect(copyPanel).toContainText(note);
   await expect(copyPanel).toContainText('Targets: 1');
   const notes = copyPanel.getByRole('textbox', { name: 'Review comment' });
@@ -115,14 +108,13 @@ test('plain-object plugins use host Save and custom changes', async ({
   await limit.fill('32');
   await saveCopy.click();
   const copyDraft = page
-    .locator('.drafts li')
+    .locator('.pending li')
     .filter({ hasText: 'Copy notes' });
   await expect(copyDraft).toContainText('Word limit: 32');
   await expect(copyDraft).toContainText('Purpose: Copy review');
   await expect(copyDraft).toContainText('Use a direct tone.');
-  const copyMarker = page.getByRole('button', { name: /Draft .*Copy notes/ });
-  const editCopy = copyPanel.getByRole('button', { name: 'Edit', exact: true });
-  const dock = page.locator('.dock');
+  const copyMarker = markerFor(page, 'Copy notes');
+  const dock = page.locator('.composer');
   await controls.evaluate(
     (el: HTMLElement, top) => {
       el.style.cssText = `position: fixed; margin: 0; right: 24px; top: ${top}px; height: 20px;`;
@@ -130,13 +122,12 @@ test('plain-object plugins use host Save and custom changes', async ({
     (await dock.boundingBox())!.y - panelHeight - 42,
   );
   await copyMarker.click();
-  await editCopy.click();
   await expect(limit).toHaveValue('32');
   await expect(notes).toHaveValue('Use a direct tone.');
   await copyPanel.evaluate((panel) => {
     const root = panel.getRootNode() as ShadowRoot;
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync('.panel .actions .primary { width: 72px; }');
+    sheet.replaceSync('.panel .pill-actions .primary { width: 72px; }');
     root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
   });
   const beforeLabel = (await copyPanel.boundingBox())!.height;
@@ -158,17 +149,16 @@ test('plain-object plugins use host Save and custom changes', async ({
   await expect(copyDraft).toContainText('Word limit: 40');
   await expect(copyDraft).toContainText('Purpose: Fixed limit');
   await copyMarker.click();
-  await editCopy.click();
   await expect(limit).toHaveValue('40');
   await limit.fill('13');
   await copyPanel.getByRole('button', { name: 'Submit fixed limit' }).click();
   await expect(copyDraft).toContainText('Word limit: 48');
   await expect(copyDraft).toContainText('Purpose: Direct submit');
 
-  await toolbar.getByRole('button', { name: 'Change title' }).click();
   const headline = page.locator('#headline');
   await headline.click({ modifiers: ['Shift'] });
-  const panel = page.getByRole('dialog', { name: 'Change title' });
+  await tools.getByRole('button', { name: 'Change title' }).click();
+  const panel = page.getByRole('dialog', { name: /^(Edit )?Change title$/ });
   const titleInput = panel.getByRole('textbox', { name: 'Title' });
   await expect(
     panel.getByRole('textbox', { name: 'Review comment' }),
@@ -181,7 +171,7 @@ test('plain-object plugins use host Save and custom changes', async ({
   await expect(titleInput).toHaveCSS('direction', 'ltr');
   await expect(saveTitle).not.toHaveCSS('color', purple);
   await expect(
-    toolbar.getByRole('button', { name: 'Change title' }),
+    tools.getByRole('button', { name: 'Change title' }),
   ).not.toHaveCSS('color', purple);
   await expect(page.locator('.mock-nav strong')).not.toHaveCSS('color', purple);
   await titleInput.fill(title);
@@ -195,12 +185,10 @@ test('plain-object plugins use host Save and custom changes', async ({
     'opacity',
     '0.9',
   );
-  const titleDraft = page.locator('.drafts li').filter({ hasText: title });
-  const summary = 'Title revision Page title: null → ' + title;
-  await expect(titleDraft).toContainText(summary);
-  await page.getByRole('button', { name: /Draft .*Title revision/ }).click();
-  await expect(panel).toContainText(summary);
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  const titleDraft = page.locator('.pending li').filter({ hasText: title });
+  await expect(titleDraft).toContainText('Title revision');
+  await expect(titleDraft).toContainText('Page title: null → ' + title);
+  await markerFor(page, 'Title revision').click();
   await expect(titleInput).toHaveValue(title);
   await expect(
     panel.getByRole('textbox', { name: 'Review comment' }),
@@ -211,25 +199,25 @@ test('plain-object plugins use host Save and custom changes', async ({
   await expect(headline).toHaveAttribute('title', revisedTitle);
   await page.reload();
   await humagent.ready();
+  await openComposer(page);
   await expect(headline).toHaveAttribute('title', revisedTitle);
   await page
-    .locator('.drafts li')
+    .locator('.pending li')
     .filter({ hasText: revisedTitle })
-    .getByRole('button', { name: 'Remove' })
+    .getByRole('button', { name: /Delete review/ })
     .click();
   await expect(headline).not.toHaveAttribute('title');
 
   // A view receives every selected element.
-  await toolbar.getByRole('button', { name: 'Select' }).click();
   await headline.click();
   await controls.click({ modifiers: ['Shift'] });
   await expect(
-    toolbar.getByRole('button', { name: 'Change title' }),
-  ).toBeDisabled();
+    tools.getByRole('button', { name: 'Change title' }),
+  ).toBeHidden();
   await expect(
-    toolbar.getByRole('button', { name: 'Comment', exact: true }),
+    tools.getByRole('button', { name: 'Comment', exact: true }),
   ).toBeEnabled();
-  await toolbar.getByRole('button', { name: 'Copy notes' }).click();
+  await tools.getByRole('button', { name: 'Copy notes' }).click();
   await expect(copyPanel).toContainText('Targets: 2');
   await copyPanel.getByRole('button', { name: 'Cancel' }).click();
   await expect(copyPanel).toBeHidden();

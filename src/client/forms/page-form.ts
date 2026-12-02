@@ -42,6 +42,7 @@ interface Binding {
   readonly route: PageRoute;
   readonly records: Map<string, FormRecord>;
   page: string;
+  resetting?: HTMLFormElement;
   saved?: ReadonlyMap<string, Answers>;
 }
 
@@ -256,7 +257,7 @@ function onFormEvent(binding: Binding, event: Event) {
     type === 'submit' || type === 'reset'
       ? target instanceof HTMLFormElement && target
       : control?.form;
-  if (!form) return;
+  if (!form || (type === 'reset' && binding.resetting === form)) return;
   const key = formKey(form);
   if (key === null) return;
   if (type === 'submit') {
@@ -337,6 +338,39 @@ function addedFields(records: readonly MutationRecord[]) {
   return fields;
 }
 
+function deleteDraft(binding: Binding, id: string) {
+  const { saves, route } = binding;
+  const draft = saves.session
+    .snapshot()
+    ?.session.pending.find((draft) => draft.id === id);
+  const key =
+    draft?.tool === FORM_TOOL && draft.context.page === route.address()
+      ? draft.key
+      : undefined;
+  if (!draft || key === undefined) return saves.session.removeDraft(id);
+  return saves.submissions.exclusive(key, async (discard) => {
+    const saved = await saves.session.removeDraft(id);
+    if (!saved) return false;
+    discard();
+    saves.inputs.delete(key);
+    binding.records.delete(key);
+    if (draft.context.page !== route.address()) return true;
+    const form = [...forms()].findLast(
+      (candidate) => formKey(candidate) === key,
+    );
+    if (form) {
+      binding.resetting = form;
+      try {
+        HTMLFormElement.prototype.reset.call(form);
+      } finally {
+        binding.resetting = undefined;
+      }
+      showStatus(form, '');
+    }
+    return true;
+  });
+}
+
 export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
   const binding: Binding = {
     saves,
@@ -379,6 +413,13 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
       binding.saved = readSnapshot(drafts, route.address());
       if (initial) restoreInitial(binding);
     },
+    deleteDraft: (id: string) => deleteDraft(binding, id),
+    unfinished: () =>
+      !saves.session.snapshot()?.session.ended &&
+      // A refused answer counts even after its form left the page.
+      (!!saves.submissions.pending() ||
+        saves.submissions.failed() ||
+        [...binding.records.values()].some(({ edited }) => edited.size > 0)),
     keys: () => new Set([...forms()].map((form) => formKey(form)!)),
   };
 }

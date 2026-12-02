@@ -1,28 +1,77 @@
 import type { DraftInput, Plugin, ViewContext } from 'humagent/plugin';
 
-function selectEditor(editor: HTMLElement) {
-  editor.focus({ preventScroll: true });
-  const range = document.createRange();
-  range.selectNodeContents(editor);
+function select(range: Range) {
   const selection = document.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
 }
 
+function selectEditor(editor: HTMLElement) {
+  editor.focus({ preventScroll: true });
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  select(range);
+}
+
+function plainText(node: Node): string {
+  if (node instanceof Text) return node.data;
+  if (node instanceof HTMLBRElement)
+    return node.hasAttribute('data-humagent-placeholder') ? '' : '\n';
+  return Array.from(node.childNodes, plainText).join('');
+}
+
+function insertText(editor: HTMLElement, text: string, range?: Range) {
+  if (editor.contentEditable === 'false' || !range ||
+      !editor.contains(range.commonAncestorContainer)) return;
+  const fragment = document.createDocumentFragment();
+  for (const [index, line] of text.replace(/\r\n?/g, '\n').split('\n').entries()) {
+    if (index) fragment.append(document.createElement('br'));
+    fragment.append(document.createTextNode(line));
+  }
+  const last = fragment.lastChild!;
+  range.deleteContents();
+  range.insertNode(fragment);
+  if (!editor.querySelector('[data-humagent-placeholder]')) {
+    const placeholder = document.createElement('br');
+    placeholder.dataset.humagentPlaceholder = '';
+    editor.append(placeholder);
+  }
+  range.setStart(last, last.textContent?.length ?? 0);
+  range.collapse(true);
+  select(range);
+  editor.dispatchEvent(new InputEvent('input', { bubbles: true }));
+}
+
+function selectionRange() {
+  const selection = document.getSelection();
+  return selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+}
+
+function dropRange({ clientX, clientY }: DragEvent) {
+  const point = document.caretPositionFromPoint?.(clientX, clientY);
+  if (!point) return document.caretRangeFromPoint?.(clientX, clientY) ?? undefined;
+  const range = document.createRange();
+  range.setStart(point.offsetNode, point.offset);
+  range.collapse(true);
+  return range;
+}
+
 function editorKey(
   event: KeyboardEvent,
+  editor: HTMLElement,
   context: ViewContext,
   save: () => void,
 ) {
   event.stopPropagation();
-  if (event.isComposing) return;
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     context.cancel();
   }
-  if (event.key === 'Enter' && !event.shiftKey) {
+  if (event.key === 'Enter') {
     event.preventDefault();
-    save();
+    if (event.shiftKey) insertText(editor, '\n', selectionRange());
+    else save();
   }
 }
 
@@ -38,10 +87,13 @@ function editText(context: ViewContext) {
   editor.contentEditable = 'plaintext-only';
   editor.role = 'textbox';
   editor.ariaLabel = 'Edit text';
+  editor.ariaMultiLine = 'true';
   editor.spellcheck = false;
   editor.textContent = visible;
+  editor.toggleAttribute('data-humagent-empty', !visible);
   const input = (): DraftInput | undefined => {
-    const value = editor.innerText.replace(/\r\n/g, '\n');
+    // Native deletion can leave a single line break to show the empty caret.
+    const value = (editor.innerHTML === '<br>' ? '' : plainText(editor)).replace(/\r\n?/g, '\n');
     if (
       value !== visible &&
       context.api.changes.text.validate(value) === undefined
@@ -64,15 +116,31 @@ function editText(context: ViewContext) {
   };
   editor.addEventListener('input', (event) => {
     event.stopPropagation();
+    editor.toggleAttribute('data-humagent-empty', !editor.textContent);
     context.setSave(input());
   });
   editor.addEventListener('keydown', (event) =>
-    editorKey(event, context, submit),
+    editorKey(event, editor, context, submit),
   );
   editor.addEventListener('beforeinput', (event) => {
-    if (event.inputType !== 'insertParagraph' || event.isComposing) return;
+    if (event.isComposing) return;
+    if (event.inputType === 'insertParagraph') {
+      event.preventDefault();
+      submit();
+    } else if (event.inputType === 'insertLineBreak') {
+      event.preventDefault();
+      insertText(editor, '\n', selectionRange());
+    }
+  });
+  editor.addEventListener('paste', (event) => {
     event.preventDefault();
-    submit();
+    event.stopPropagation();
+    insertText(editor, event.clipboardData?.getData('text/plain') ?? '', selectionRange());
+  });
+  editor.addEventListener('drop', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    insertText(editor, event.dataTransfer?.getData('text/plain') ?? '', dropRange(event));
   });
   context.setSave(undefined);
   context.inline(editor);
@@ -82,10 +150,10 @@ function editText(context: ViewContext) {
 export default {
   id: 'text-edit',
   label: 'Text edit',
+  icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7l-3-3L5 16l-1 4ZM14 7l3 3"/></svg>',
   trigger: 'dblclick',
   target: 'text',
   guidance:
     'Find the source text using oldValue and the anchor quote, prefix, and suffix. Replace it with the proposed value.',
-  comment: false,
   view: editText,
 } satisfies Plugin;

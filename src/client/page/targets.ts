@@ -195,7 +195,7 @@ export type Selection = {
 );
 
 function capture(
-  event: MouseEvent,
+  event: MouseEvent | undefined,
   element: Element,
   editors: ReadonlyMap<Node, Text>,
   textNode?: Text,
@@ -209,7 +209,7 @@ function capture(
   const id = element.id || element.getAttribute('data-humagent-id');
   const path = selector(element);
   const { left, top, width, height } = element.getBoundingClientRect();
-  const point = clickPoint(event) ?? {
+  const point = (event && clickPoint(event)) ?? {
     x: left + width / 2,
     y: top + height / 2,
   };
@@ -265,9 +265,12 @@ function caretText(event: MouseEvent, element: Element) {
     return node;
 }
 
-function onlyEditableChild(element: Element) {
-  const direct = Array.from(element.childNodes).filter(editableText);
-  if (direct.length === 1) return direct[0];
+export function keyboardTarget(element: Element) {
+  return capture(undefined, element, new Map());
+}
+
+export function allowsRange(event: MouseEvent) {
+  return isTarget(event.target) && !!caretText(event, event.target);
 }
 
 function selectsTarget(range: Range, element: Element) {
@@ -298,13 +301,11 @@ export function pickTarget(
   ranged: boolean,
   editors: ReadonlyMap<Node, Text>,
   withSource: <T>(read: () => T) => T,
+  rangeOnly = false,
 ) {
   if (event.button !== 0 || !isTarget(event.target)) return;
   const element = event.target;
-  const node =
-    kind === 'text'
-      ? (caretText(event, element) ?? onlyEditableChild(element))
-      : undefined;
+  const node = kind === 'text' ? caretText(event, element) : undefined;
   if (kind === 'text' && !node) return;
   const selection = document.getSelection();
   const range =
@@ -313,6 +314,7 @@ export function pickTarget(
       : undefined;
   const bounds =
     range && selectsTarget(range, element) ? snapshotRange(range) : undefined;
+  if (rangeOnly && !bounds) return;
   const target = withSource(() => {
     if (node)
       return editableText(node)

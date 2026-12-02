@@ -11,8 +11,10 @@ import { previewContent } from './plugin-styles';
 import { applyPreviews, type PreviewChange, undoPreviews } from './previews';
 import type { PageRoute } from './route';
 import {
+  allowsRange,
   findTarget,
   isTarget,
+  keyboardTarget,
   pickTarget,
   resolveTargetText,
   type Selection,
@@ -22,7 +24,12 @@ import css from './page.css?inline';
 
 // Bound each draft's contribution to Send independently of its target count.
 const LOOKUP_INDEX_LIMIT = 16;
+/** Every resolved text anchor of the drafts, unstyled. Browser tests read it to check anchor resolution. */
 const HIGHLIGHT = 'humagent-draft';
+/** The text of the draft that the owner points at, styled as 0.4.0 highlights its targets. */
+const ACTIVE_HIGHLIGHT = 'humagent-draft-active';
+const CANDIDATES =
+  'h1,h2,h3,h4,p,li,td,th,img,a,button,input,select,textarea,label,[data-humagent-id],[role]';
 // Later dirty passes in one frame wait for the frame callback.
 const MICROTASK_PASSES = 4;
 
@@ -93,6 +100,8 @@ interface PageState {
   dirty: boolean;
   /** The source lookup may match by position. */
   readonly positional: boolean;
+  /** The draft whose row or marker the owner points at. */
+  highlighted?: string;
 }
 
 export function mountOverlay(styles: readonly CSSStyleSheet[]) {
@@ -328,25 +337,37 @@ function highlightRange(
   return bounds && restoreAnchor(element, bounds);
 }
 
-function showHighlights(
-  reviews: readonly SavedReview[],
-  located: PageState['located'],
-) {
+/** The text ranges of one draft's anchored targets. */
+function draftRanges(state: PageState, review: SavedReview) {
+  const match = state.located.get(review.id);
+  if (!match) return [];
+  return review.targets.flatMap((target, index) => {
+    const located = target.anchor ? match.targets[index] : undefined;
+    const range =
+      located && highlightRange(located, match.textTargets.has(index));
+    return range ? [range] : [];
+  });
+}
+
+function showHighlights(state: PageState) {
   if (typeof Highlight === 'undefined' || !CSS.highlights) return;
-  const highlight = new Highlight();
-  for (const review of reviews) {
-    const match = located.get(review.id);
-    if (!match) continue;
-    for (const [index, target] of review.targets.entries()) {
-      if (!target.anchor) continue;
-      const locatedTarget = match.targets[index];
-      const range =
-        locatedTarget &&
-        highlightRange(locatedTarget, match.textTargets.has(index));
-      if (range) highlight.add(range);
-    }
-  }
-  CSS.highlights.set(HIGHLIGHT, highlight);
+  const all = [...state.pending, ...state.sent].flatMap((review) =>
+    draftRanges(state, review),
+  );
+  CSS.highlights.set(HIGHLIGHT, new Highlight(...all));
+  showActiveHighlight(state);
+}
+
+function showActiveHighlight(state: PageState) {
+  if (typeof Highlight === 'undefined' || !CSS.highlights) return;
+  const { highlighted } = state;
+  const review =
+    highlighted &&
+    [...state.pending, ...state.sent].find(({ id }) => id === highlighted);
+  const ranges = review ? draftRanges(state, review) : [];
+  if (ranges.length)
+    CSS.highlights.set(ACTIVE_HIGHLIGHT, new Highlight(...ranges));
+  else CSS.highlights.delete(ACTIVE_HIGHLIGHT);
 }
 
 function selectionOnPage(
@@ -415,7 +436,7 @@ function drawSource(state: PageState) {
   state.elements = elements;
   state.locators = locators;
   state.undos = applyPreviews(previews);
-  showHighlights(reviews, located);
+  showHighlights(state);
 }
 
 function withSource<T>(state: PageState, read: () => T, notify = false) {
@@ -642,37 +663,53 @@ export type PageClick =
       readonly plugin: Plugin;
       readonly block: boolean;
     }
-  | { readonly action: 'select'; readonly add: boolean }
-  | { readonly action: 'stop' };
+  | {
+      readonly action: 'select';
+      readonly add: boolean;
+      readonly rangeOnly?: boolean;
+    }
+  | { readonly action: 'range' }
+  | { readonly action: 'stop'; readonly allowDefault?: boolean };
 
-function stopPageEvent(event: MouseEvent) {
-  event.preventDefault();
+function stopPageEvent(event: MouseEvent, allowDefault = false) {
+  if (!allowDefault) event.preventDefault();
   event.stopImmediatePropagation();
 }
 
 function onPageClick(
   state: PageState,
   event: MouseEvent,
-  clickFor: (event: MouseEvent, targetable: boolean) => PageClick | undefined,
+  clickFor: (
+    event: MouseEvent,
+    targetable: boolean,
+    ui: Element | null,
+  ) => PageClick | undefined,
   pick: (click: PageClick, selection: Selection, context: Context) => void,
   refuse: () => void,
 ) {
-  const click = clickFor(event, isTarget(event.target));
+  const ui =
+    event.target instanceof Element
+      ? Element.prototype.closest.call(event.target, '[data-humagent-ui]')
+      : null;
+  const click = clickFor(event, !ui && isTarget(event.target), ui);
   if (!click) return;
-  if (click.action === 'stop') return stopPageEvent(event);
+  if (click.action === 'stop') return stopPageEvent(event, click.allowDefault);
+  if (click.action === 'range') return stopPageEvent(event, allowsRange(event));
   const open = click.action === 'open';
   const context = state.route.context();
   // Shift with a click extends the page selection, which is not a text target.
+  const rangeOnly = click.action === 'select' && click.rangeOnly;
   const selection = pickTarget(
     event,
     open ? click.plugin.target : 'element',
     open || !click.add,
     state.editors,
     (read) => withSource(state, read, true),
+    rangeOnly,
   );
   if (selection === 'unavailable') refuse();
   else if (selection) pick(click, selection, context);
-  else if (open && click.block) stopPageEvent(event);
+  else if (!open || click.block) stopPageEvent(event);
 }
 
 function listenForPageEvents(
@@ -685,11 +722,6 @@ function listenForPageEvents(
   window.__humagentCapture!((event) => {
     if (event instanceof PopStateEvent) return state.route.sync();
     if (event instanceof KeyboardEvent) return keyCommand(event);
-    if (
-      event.target instanceof Element &&
-      Element.prototype.closest.call(event.target, '[data-humagent-ui]')
-    )
-      return;
     onPageClick(state, event, clickFor, pick, refuse);
   });
 }
@@ -754,7 +786,77 @@ export function createPage(
   window.addEventListener('scroll', schedule, true);
   window.addEventListener('resize', schedule);
   if (document.body) new ResizeObserver(schedule).observe(document.body);
+  let pointer: MarkerPosition | undefined;
   return {
+    viewport: () => ({
+      width: document.documentElement.clientWidth || innerWidth,
+      height: document.documentElement.clientHeight || innerHeight,
+    }),
+    trackPointer(move: () => void) {
+      const redraw = coalesce(requestAnimationFrame, move);
+      window.addEventListener(
+        'pointermove',
+        ({ clientX, clientY }) => {
+          pointer = { x: clientX, y: clientY };
+          redraw();
+        },
+        true,
+      );
+      document.documentElement.addEventListener('pointerleave', () => {
+        pointer = undefined;
+        redraw();
+      });
+    },
+    clearHover() {
+      pointer = undefined;
+    },
+    hovered() {
+      if (!pointer) return;
+      const element = document.elementFromPoint(pointer.x, pointer.y);
+      if (isTarget(element)) return element;
+    },
+    candidates() {
+      return [...document.querySelectorAll(CANDIDATES)]
+        .filter((element) => {
+          // Arrow keys skip elements that the owner cannot see or point at.
+          const { width, height } = element.getBoundingClientRect();
+          return (
+            isTarget(element) && isVisible(element) && width > 0 && height > 0
+          );
+        })
+        .slice(0, 2000);
+    },
+    keyboardPick(element: Element) {
+      return withSource(
+        state,
+        () => (isTarget(element) ? keyboardTarget(element) : undefined),
+        true,
+      );
+    },
+    pillPoint(element: Element, { target, textNode }: Selection) {
+      const rect = element.getBoundingClientRect();
+      const { x, y } = pointInRect(rect, target.point);
+      return {
+        x,
+        y: Math.min(innerHeight, textNode && target.point ? y : rect.bottom),
+      };
+    },
+    /** Highlight the text of one draft, or of none. */
+    highlight(id: string | undefined) {
+      if (state.highlighted === id) return;
+      state.highlighted = id;
+      showActiveHighlight(state);
+    },
+    reviewElements(id: string) {
+      const review = state.located.get(id);
+      return (
+        review?.targets.map((target, index) =>
+          target && targetState(state, review, index) === 'found'
+            ? target.element
+            : undefined,
+        ) ?? []
+      );
+    },
     route,
     inspect: (
       pending: readonly SavedReview[],

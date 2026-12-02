@@ -138,9 +138,9 @@ export interface Plugin {
   readonly trigger?: 'dblclick';
   /**
    * What the tool works on.
-   * - `element` (the default): one element. Available with zero or one selected element.
-   * - `elements`: one or more elements. Available with any selection.
-   * - `text`: one text position. Available with no selected elements.
+   * - `element` (the default): exactly one element.
+   * - `elements`: one or more elements.
+   * - `text`: one text position supplied by the tool trigger.
    */
   readonly target?: 'element' | 'elements' | 'text';
   readonly guidance?: string;

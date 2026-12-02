@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { LIVE_PATH, type OpenOnlyResult, RPC_PATH } from '../../src/protocol';
 import { ownerClient } from '../fixtures';
-import { expect, test } from './fixtures';
+import { expect, openComposer, test, toggle } from './fixtures';
 
 const fixture = fileURLToPath(
   new URL('../../examples/app/server.ts', import.meta.url),
@@ -74,35 +74,30 @@ test('a running app keeps its previews, route, transports, and latest answers th
     const markers = page.locator('.marker');
     const composer = page.getByRole('region', { name: 'Feedback composer' });
     const draft = (text: string) =>
-      composer.getByRole('listitem').filter({ hasText: text });
+      composer
+        .getByRole('listitem')
+        .filter({ hasText: text })
+        .or(
+          composer.getByRole('listitem').filter({
+            has: page.locator(
+              '.text-diff[aria-label*=' + JSON.stringify(text) + ']',
+            ),
+          }),
+        );
     const form = page.getByRole('form', { name: 'Release notes' });
     const note = form.getByRole('textbox', { name: 'Release note' });
     const section = page.locator('main section');
-    const commentTool = page.getByRole('button', {
-      name: 'Comment',
-      exact: true,
-    });
-    const select = page.getByRole('button', { name: 'Select', exact: true });
-    const browse = page.getByRole('button', { name: 'Browse', exact: true });
     const boxes = page.locator('.selection-box:visible');
     const saveAnswers = form.getByRole('button', { name: 'Save answers' });
 
-    const toolbar = page.getByRole('toolbar', { name: 'Humagent tools' });
-    const rows = await toolbar
-      .getByRole('button')
-      .evaluateAll((buttons) =>
-        buttons.map((button) => button.getBoundingClientRect().top),
-      );
-    expect(new Set(rows).size).toBe(1);
     await expect(updates).toHaveText('Pause updates');
-    await select.click();
-    await headline.click({ position: { x: 150, y: 12 } });
+    await openComposer(page);
+    await headline.click({ position: { x: 510, y: 12 } });
     await saveAnswers.click({ modifiers: ['Shift'] });
     await expect(boxes).toHaveCount(2);
     const selectedAt = await section.getAttribute('data-tick');
     await expect(section).not.toHaveAttribute('data-tick', selectedAt!);
     await expect(boxes).toHaveCount(2);
-    await commentTool.click();
     const field = page
       .getByRole('dialog')
       .getByRole('textbox', { name: 'Comment' });
@@ -119,7 +114,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
       'Save answers',
     ]);
 
-    await browse.click();
+    await toggle(page).click();
     await updates.click();
     await expect(updates).toHaveText('Resume updates');
     await headline.dblclick({ position: { x: 20, y: 12 } });
@@ -237,19 +232,21 @@ test('a running app keeps its previews, route, transports, and latest answers th
     const revision = previousDrafts[0].context.revision;
 
     // Matching content on a new hash route cannot inherit the selection.
-    await select.click();
+    await openComposer(page);
     await headline.click({ position: { x: 85, y: 12 } });
     await expect(boxes).toHaveCount(1);
     await page.evaluate(() => history.pushState(null, '', '#/selection'));
     await expect(headline).toHaveText(original);
     await expect(boxes).toHaveCount(0);
-    await commentTool.click();
-    await expect(commentTool).toHaveAttribute('aria-pressed', 'true');
-    await expect(field).toHaveCount(0);
+    await expect(field).toHaveValue('');
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: 'Save' }),
+    ).toBeDisabled();
+    await field.press('Escape');
     await page.goBack();
     await expect(markers).toHaveCount(2);
     await expect(boxes).toHaveCount(0);
-    await browse.click();
+    await toggle(page).click();
 
     // Both hashchange events arrive after the app returns to the original page.
     const hashRoundTrip = (target?: string) =>
@@ -269,17 +266,16 @@ test('a running app keeps its previews, route, transports, and latest answers th
         { transientRoute, target },
       );
 
-    await commentTool.click();
+    await openComposer(page);
     await page.getByRole('heading', { name: 'Local app review' }).click();
     await field.fill('An editor opened on the earlier route.');
     await expect(boxes).toHaveCount(1);
     await hashRoundTrip();
     await expect(markers).toHaveCount(2);
     await expect(field).toHaveValue('An editor opened on the earlier route.');
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Save' })
-      .click();
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: 'Save' }),
+    ).toBeDisabled();
     await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
       'Target unavailable. Cancel this edit and inspect the page.',
     );
@@ -287,13 +283,12 @@ test('a running app keeps its previews, route, transports, and latest answers th
     expect((await client.view({})).session.pending).toHaveLength(2);
     await field.press('Escape');
 
-    await select.click();
+    await openComposer(page);
     await hashRoundTrip('[data-headline]');
     await expect(boxes).toHaveCount(1);
-    await commentTool.click();
     await expect(field).toBeVisible();
     await field.press('Escape');
-    await browse.click();
+    await toggle(page).click();
     await page.evaluate(() =>
       history.replaceState(null, '', location.pathname + location.search),
     );
@@ -305,6 +300,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(page).toHaveURL(proxy + details);
     await expect(page.locator('#details-heading')).toHaveText('Live details');
     await expect(markers).toHaveCount(0);
+    await openComposer(page);
     await expect(composer.getByText('Other page', { exact: true })).toHaveCount(
       2,
     );
@@ -313,10 +309,11 @@ test('a running app keeps its previews, route, transports, and latest answers th
       await expect(draft(text).getByRole('checkbox')).toBeChecked();
     const sourceEvent = await page.locator('#events').textContent();
     await expect(page.locator('#events')).not.toHaveText(sourceEvent!);
+    await toggle(page).click();
     await page.getByRole('button', { name: 'Ping' }).click();
     await expect(page.locator('#socket')).toHaveText('Echo: ping');
 
-    await commentTool.click();
+    await openComposer(page);
     await page.locator('#details-heading').click();
     await field.fill('Note from the details route.');
     await field.press('Enter');
@@ -329,6 +326,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     });
     await page.reload();
     await humagent.ready();
+    await openComposer(page);
     await expect(page).toHaveURL(proxy + details);
     await expect(markers).toHaveCount(1);
     await draft('Note from the details route.').getByRole('checkbox').uncheck();
@@ -336,12 +334,14 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(page).toHaveURL(proxy + entry);
     await expect(markers).toHaveCount(2);
     await expect(headline).toHaveText(preview);
+    await openComposer(page);
     await expect(
       draft('Note from the details route.').getByText('Other page'),
     ).toBeVisible();
     await expect(
       draft('Note from the details route.').getByRole('checkbox'),
     ).not.toBeChecked();
+    await toggle(page).click();
     if ((await updates.textContent()) === 'Pause updates')
       await updates.click();
 
@@ -350,6 +350,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(page).toHaveURL(proxy + entry + '#events');
     await expect(markers).toHaveCount(2);
     await expect(headline).toHaveText(preview);
+    await openComposer(page);
     await expect(composer.getByText('Other page', { exact: true })).toHaveCount(
       1,
     );
@@ -360,11 +361,52 @@ test('a running app keeps its previews, route, transports, and latest answers th
       tool: 'form',
       context: { page: source },
     });
+    await toggle(page).click();
     const before = await section.getAttribute('data-tick');
     await updates.click();
     await expect(section).not.toHaveAttribute('data-tick', before!);
     await expect(note).toHaveValue('First answer');
     await updates.click();
+
+    await openComposer(page);
+    const deleting = Promise.withResolvers<void>();
+    const allowDelete = Promise.withResolvers<void>();
+    await page.route(
+      `**${RPC_PATH}/removeDraft`,
+      async (route) => {
+        deleting.resolve();
+        await allowDelete.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await draft('First answer')
+      .getByRole('button', { name: /Delete review/ })
+      .click();
+    await deleting.promise;
+    try {
+      await note.fill('Typed while deleting');
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, transientRoute);
+      await expect(page).toHaveURL(proxy + entry + transientRoute);
+    } finally {
+      allowDelete.resolve();
+    }
+    const probe = await page.evaluate(() =>
+      window.humagent!.submit({ data: { check: true } }),
+    );
+    expect(
+      (await client.view({})).session.pending.filter(
+        ({ tool }) => tool === 'form',
+      ),
+    ).toEqual([expect.objectContaining({ id: probe })]);
+    await client.removeDraft({ id: probe });
+    await expect(note).toHaveValue('Typed while deleting');
+    await page.evaluate(() => {
+      location.hash = 'events';
+    });
+    await toggle(page).click();
 
     await page.route(
       `**${RPC_PATH}/saveDraft`,
@@ -390,6 +432,7 @@ test('a running app keeps its previews, route, transports, and latest answers th
     await expect(failure).toBeVisible();
     await saveAnswers.click();
     await expect(failure).toBeHidden();
+    await openComposer(page);
     await expect(draft('Latest answer')).toBeVisible();
 
     const receive = await humagent.wait(source);

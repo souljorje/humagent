@@ -11,8 +11,8 @@ Change the glossary first when a name changes.
 | source | The HTML file or local app that the owner reviews. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
-| toolbar | The in-page control that shows the available tools. |
-| composer | The in-page control that shows drafts, instruction, and Send. |
+| toolbar | The tool controls inside the compact selection editor. |
+| composer | The glass panel that shows agent activity, pending drafts, the instruction, and Send. |
 | session | One source with its saved reviews, instruction, and feedback. |
 | feedback | The instruction and reviews that one Send delivers to the agent. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |
@@ -25,7 +25,7 @@ Change the glossary first when a name changes.
 | draft | A saved review that the owner can send. |
 | instruction | The human's text for the whole feedback. |
 | receipt | The agent's hold on delivered feedback. The agent completes the receipt after it applies the feedback. |
-| Browse mode | The default mode. Page links, buttons, and other controls act normally. An armed tool takes the next click. |
+| Browse mode | The default mode. Page controls act normally. A tool can open through its trigger. |
 | Select mode | The mode in which a click on the page selects an element. Page clicks, presses, and releases do not reach the page. |
 | selection | The ordered list of targets the owner selected. Each target can resolve to an element after the page changes. |
 | marker | The numbered pin of a saved review on the page. |

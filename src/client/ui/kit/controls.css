@@ -17,14 +17,21 @@ button {
   color: inherit;
   font: inherit;
   cursor: pointer;
+  transition:
+    background var(--ha-control-duration),
+    transform var(--ha-control-duration);
 }
-button:hover,
+button:not(.glass-surface, .primary):hover,
 button[aria-pressed='true'] {
   background: var(--ha-bg-hover);
+}
+button:active {
+  transform: scale(0.97);
 }
 button:disabled {
   opacity: var(--ha-opacity-42);
   cursor: default;
+  transform: none;
 }
 button:focus-visible {
   outline: 2px solid var(--ha-focus-ring);

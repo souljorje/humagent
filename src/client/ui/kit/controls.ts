@@ -33,11 +33,14 @@ export function tooltipAnchor(control: HTMLButtonElement) {
   control.id ||= `control-${crypto.randomUUID()}`;
   const anchor = createElement('span', {
     className: 'tooltip-anchor',
-    tabIndex: 0,
+    tabIndex: control.disabled ? 0 : -1,
   });
   anchor.setAttribute('aria-labelledby', control.id);
   control.before(anchor);
   anchor.append(control);
+  new MutationObserver(() => {
+    anchor.tabIndex = control.disabled ? 0 : -1;
+  }).observe(control, { attributes: true, attributeFilter: ['disabled'] });
   return anchor;
 }
 
