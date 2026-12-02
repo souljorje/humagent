@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/errors';
 import { cloneJson } from '@/shared/json';
 import { LIMITS } from '@/shared/limits';
 
@@ -11,13 +12,13 @@ import {
   type Session,
   type Target,
 } from './types';
-import { ensure, text } from './validate';
+import { ensure, Failure, text } from './validate';
 
 export function readJson<T>(value: T): T {
   try {
     return cloneJson(value);
   } catch (error) {
-    ensure(false, (error as Error).message);
+    throw new Failure('INVALID_INPUT', errorMessage(error));
   }
 }
 

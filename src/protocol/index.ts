@@ -1,4 +1,37 @@
 export { createClient, type Client } from './client';
-export * from './contracts';
+export {
+  AGENT_STATES,
+  type AgentView,
+  type ErrorBody,
+  type JoinBootstrap,
+  LIVE_HEARTBEAT_MS,
+  LIVE_KEY_PREFIX,
+  LIVE_PATH,
+  LIVE_PROTOCOL,
+  type LiveMessage,
+  type LiveSnapshot,
+  OPEN_PATH,
+  type OpenedSession,
+  type OpenOnlyResult,
+  OWNER_KEY_HEADER,
+  OWNER_KEY_STORAGE,
+  type OwnerActivity,
+  type OwnerBootstrap,
+  type OwnerSnapshot,
+  RESERVED_PATH,
+  RPC_PATH,
+  RPC_ROUTE,
+  type StatusResult,
+  type WaitEvent,
+  type WaitFrame,
+  type WaitResult,
+} from './contracts';
 export { encodeWaitFrame, RpcError, WAIT_CONTENT_TYPE } from './http';
-export * from './operations';
+export {
+  type Input,
+  isOperation,
+  type Name,
+  type Operation,
+  operations,
+  type Output,
+} from './operations';

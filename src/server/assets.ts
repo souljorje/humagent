@@ -8,13 +8,6 @@ import { ensure } from '@/shared/validate';
 
 import { version } from './version';
 
-export const noStore = (type: string, extra: Record<string, string> = {}) => ({
-  'content-type': type,
-  'cache-control': 'no-store',
-  'x-content-type-options': 'nosniff',
-  ...extra,
-});
-
 export const ASSET_PREFIX = `${RESERVED_PATH}/assets/`;
 const CLIENT = fileURLToPath(new URL('../client/', import.meta.url));
 export const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));

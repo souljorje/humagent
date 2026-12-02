@@ -15,6 +15,7 @@
                 "group": [
                   "*",
                   "!./*",
+                  "!@/shared/errors",
                   "!@/shared/json",
                   "!@/shared/limits",
                   "!@/shared/marker"

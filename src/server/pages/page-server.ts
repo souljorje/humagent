@@ -12,9 +12,10 @@ import {
   type LiveSnapshot,
   OPEN_PATH,
 } from '@/protocol';
-import { ASSET_PREFIX, type Assets, noStore } from '@/server/assets';
+import { ASSET_PREFIX, type Assets } from '@/server/assets';
 import { authorizeLive } from '@/server/bridge/access';
 import { fail, notFound } from '@/server/bridge/http';
+import { noStore } from '@/server/http-headers';
 import { closeListener, type Env, listen } from '@/server/listener';
 import { checkEntryPath, isReserved, requestPath } from '@/server/paths';
 import { version } from '@/server/version';
@@ -53,7 +54,7 @@ async function checkRevision(
   if (
     revision &&
     revision !== watch.revision &&
-    watch.socket.readyState === 1
+    watch.socket.readyState === WebSocket.OPEN
   ) {
     watch.revision = revision;
     watch.socket.send(
@@ -107,7 +108,8 @@ function routeUpgrade(
 }
 
 function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
-  for (const socket of sockets) if (socket.readyState === 1) socket.send(value);
+  for (const socket of sockets)
+    if (socket.readyState === WebSocket.OPEN) socket.send(value);
 }
 
 export interface PageServer {
@@ -215,7 +217,9 @@ export async function startPageServer(
   return {
     origin,
     viewing: () =>
-      Array.from(sockets).some((socket) => socket.readyState === 1),
+      Array.from(sockets).some(
+        (socket) => socket.readyState === WebSocket.OPEN,
+      ),
     publish: (view) => broadcast(sockets, snapshotMessage(view)),
     close() {
       if (closing) return closing;

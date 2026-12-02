@@ -1,4 +1,4 @@
-import { checkEntryPath } from '@/server/paths';
+import { checkEntryPath, hasControlCharacter } from '@/server/paths';
 import { ensure } from '@/shared/validate';
 
 const LOOPBACK =
@@ -9,9 +9,7 @@ function parseAppUrl(value: string) {
   const authority = LOOPBACK.exec(value)?.[0];
   const url = URL.parse(value);
   ensure(
-    authority &&
-      url &&
-      !Array.from(value).some((char) => char < ' ' || char === '\x7f'),
+    authority && url && !hasControlCharacter(value),
     'Specify an HTTP address on localhost, 127.0.0.1, or [::1] without credentials',
   );
   const route = value.slice(authority.length).split('#')[0]!;

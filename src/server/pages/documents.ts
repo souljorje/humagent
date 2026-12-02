@@ -4,7 +4,10 @@ import type { JoinBootstrap, OwnerBootstrap } from '@/protocol';
 import type { DocumentAssets } from '@/server/assets';
 import { version } from '@/server/version';
 
-export const DOCUMENT_LIMIT = 8 * 1024 * 1024;
+const MIB = 1024 * 1024;
+export const DOCUMENT_LIMIT = 8 * MIB;
+export const documentLimitMessage = (subject: string) =>
+  `${subject} exceeds ${DOCUMENT_LIMIT / MIB} MiB`;
 export const digest = (value: Uint8Array) =>
   createHash('sha256').update(value).digest('hex');
 

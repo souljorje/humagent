@@ -8,7 +8,7 @@ import {
   type WaitResult,
 } from '@/protocol';
 import { appTarget } from '@/server/app-url';
-import { noStore } from '@/server/assets';
+import { noStore } from '@/server/http-headers';
 import { fileSourceOf, isUrl } from '@/server/pages/sources';
 import {
   agentStatus,

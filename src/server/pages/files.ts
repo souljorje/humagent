@@ -3,8 +3,9 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import { type DocumentAssets, noStore } from '@/server/assets';
+import type { DocumentAssets } from '@/server/assets';
 import { notFound } from '@/server/bridge/http';
+import { noStore } from '@/server/http-headers';
 import { checkSegments } from '@/server/paths';
 import type { Session } from '@/session';
 import { ensure } from '@/shared/validate';
@@ -13,6 +14,7 @@ import {
   attachesDocument,
   digest,
   DOCUMENT_LIMIT,
+  documentLimitMessage,
   inject,
   sourcePolicy,
 } from './documents';
@@ -24,6 +26,7 @@ import {
   within,
 } from './sources';
 
+const TOO_LARGE = documentLimitMessage('Asset');
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
@@ -92,17 +95,12 @@ async function serveFile(
   ensure(type, 'This file type is not shared', 'FORBIDDEN', 403);
   const stat = await fs.stat(file).catch(sourceFileError);
   ensure(stat.isFile(), 'Not a file', 'FORBIDDEN', 403);
-  ensure(stat.size <= DOCUMENT_LIMIT, 'Asset exceeds 8 MiB', 'TOO_LARGE', 413);
+  ensure(stat.size <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE', 413);
   const bytes =
     req.method === 'HEAD'
       ? null
       : await fs.readFile(file).catch(sourceFileError);
-  ensure(
-    !bytes || bytes.length <= DOCUMENT_LIMIT,
-    'Asset exceeds 8 MiB',
-    'TOO_LARGE',
-    413,
-  );
+  ensure(!bytes || bytes.length <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE', 413);
   const body =
     bytes && attachesDocument(req.headers['sec-fetch-dest']) && isHtml(file)
       ? inject(

@@ -4,6 +4,11 @@ import type { IncomingMessage } from 'node:http';
 import { RESERVED_PATH } from '@/protocol';
 import { ensure, Failure } from '@/shared/validate';
 
+export function hasControlCharacter(value: string) {
+  for (const char of value) if (char < ' ' || char === '\x7f') return true;
+  return false;
+}
+
 /** Check the original target before the adapter or URL parser normalizes it. */
 export function requestPath(req: IncomingMessage, origin: string): RequestPath {
   ensure(
@@ -34,7 +39,7 @@ export function checkSegments({ route, decoded }: RequestPath) {
   ensure(
     !/%(?:2f|5c)/i.test(route.split('?')[0]!) &&
       !decoded.includes('\\') &&
-      !Array.from(decoded).some((char) => char < ' ' || char === '\x7f') &&
+      !hasControlCharacter(decoded) &&
       !decoded.split('/').some((part) => part === '.' || part === '..'),
     'Invalid path segment',
     'FORBIDDEN',

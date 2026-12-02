@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 
-import { noStore } from '@/server/assets';
+import { noStore } from '@/server/http-headers';
 import { cloneJson } from '@/shared/json';
 import { ensure, Failure } from '@/shared/validate';
 
