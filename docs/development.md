@@ -83,7 +83,7 @@ Cover a new workflow in a browser test in `test/browser/`.
 
 ## Test coverage
 
-Follow the test policy in [AGENTS](../AGENTS.md#checks). The suite has three parts:
+Follow the test policy in [AGENTS](../AGENTS.md#tests). The suite has three parts:
 
 | Files | Coverage |
 | --- | --- |
