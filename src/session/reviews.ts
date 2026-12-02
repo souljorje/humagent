@@ -36,17 +36,13 @@ function validateTarget(target: Target) {
   }
 }
 
-function validateReview(
-  review: ReviewData,
-  recordedTargets?: ReviewData['targets'],
-) {
+function validateReview(review: ReviewData) {
   ensure(
     review.tool.length <= LIMITS.key && /^[a-z][a-z0-9-]*$/.test(review.tool),
     'Invalid tool',
   );
   const { targets, changes, summary, context, data } = review;
-  // A retained target can contain locator data from a legacy tool.
-  if (targets !== recordedTargets) targets.forEach(validateTarget);
+  targets.forEach(validateTarget);
   const ids = new Set<string>();
   for (const change of changes) {
     text(change.id, 'Change ID', LIMITS.key);
@@ -96,7 +92,7 @@ export function readReviewEdit(
   const patch = readJson(input);
   ensure(Object.keys(patch).length, 'Draft edit requires a field');
   const review = { ...previous, ...patch };
-  validateReview(review, previous.targets);
+  validateReview(review);
   return review;
 }
 

@@ -1,8 +1,7 @@
 import * as z from 'zod/mini';
 
 import { jsonValue, marker, review } from '@/protocol/schemas';
-import { appOrigin, tryAppUrl } from '@/server/app-url';
-import { migrateSession, type Session } from '@/session';
+import type { Session } from '@/session';
 import { cloneJson } from '@/shared/json';
 import { ensure, object } from '@/shared/validate';
 
@@ -25,11 +24,9 @@ const storedSession = z.strictObject({
   source: z.strictObject({
     kind: z.enum(['file', 'url']),
     value: z.string(),
-    root: z.optional(z.string()),
     network: z.boolean(),
   }),
   sessionKey: z.string().check(z.regex(/^[\w-]+$/)),
-  pagePath: z.optional(z.string()),
   createdAt: z.int(),
   ended: z.boolean(),
   version: count,
@@ -68,40 +65,10 @@ function validateReferences({ reviews, feedback, receipt }: Session) {
   );
 }
 
-function canonicalAppSession(session: Session, upstream: URL): Session {
-  const reviews = session.reviews.map((review) => {
-    const savedPage = review.context.page;
-    const page = tryAppUrl(savedPage);
-    if (page?.origin !== upstream.origin) return review;
-    const fragment = savedPage.indexOf('#');
-    if (fragment !== -1) page.hash = savedPage.slice(fragment);
-    return page.href !== savedPage
-      ? { ...review, context: { ...review.context, page: page.href } }
-      : review;
-  });
-  return {
-    ...session,
-    source: { kind: 'url', value: appOrigin(upstream.href), network: true },
-    reviews,
-  };
-}
-
-/** Older formats predate one session for each app origin. Current files are canonical. */
-function migrateFile(file: unknown, modified: number) {
-  const session = migrateSession(file, modified);
-  const upstream =
-    session.source.kind === 'url' && tryAppUrl(session.source.value);
-  return upstream ? canonicalAppSession(session, upstream) : session;
-}
-
-export function readSession(
-  file: unknown,
-  id: string,
-  modified: number,
-): Session {
+export function readSession(file: unknown, id: string): Session {
   object(file, 'Session file');
-  const value =
-    file.format === FORMAT ? file.session : migrateFile(file, modified);
+  ensure(file.format === FORMAT, 'Unsupported session format');
+  const value = file.session;
   object(value, 'Stored session');
   ensure(
     value.id === id && Array.isArray(value.reviews),
@@ -112,10 +79,5 @@ export function readSession(
   const parsed = storedSession.safeParse(value);
   ensure(parsed.success, 'Invalid stored session');
   validateReferences(parsed.data);
-  const {
-    pagePath: _,
-    source: { root: __, ...source },
-    ...session
-  } = parsed.data;
-  return { ...session, source };
+  return parsed.data;
 }

@@ -31,7 +31,7 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `src/server/bridge/` | Authorizes requests, validates RPC input, and runs the agent's `wait` stream. |
 | `src/server/runtime.ts` | Coordinates page servers, waiting agents, and updates after writes. |
 | `src/server/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
-| `src/server/sessions/` | Loads and migrates sessions. Applies writes through the session model and persists the result. |
+| `src/server/sessions/` | Loads sessions. Applies writes through the session model and persists the result. |
 | `src/session/` | Defines the session state, write rules, change order, and views for each role. |
 | `src/client/start.ts` | Connects the browser session, page, forms, and controls. |
 | `src/client/dom.ts`, `src/client/signal.ts` | Provide DOM helpers and reactive values for the client. |

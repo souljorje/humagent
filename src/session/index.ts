@@ -1,5 +1,4 @@
 export { apply, createSession, IDLE_LIMIT, isIdleExpired } from './model';
-export { migrateSession } from './migration';
 export {
   AGENT_STATES,
   type AgentState,

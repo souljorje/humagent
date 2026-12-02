@@ -9,7 +9,6 @@ import {
   anchorFromRange,
   captureAnchor,
   resolveAnchor,
-  resolveIndexedAnchor,
   restoreSelection,
   snapshotRange,
   textRuns,
@@ -137,26 +136,9 @@ export function resolveTargetText(
     element.childNodes,
     (node) => editors.get(node) ?? node,
   );
-  const index = target.textNode;
   const anchor = target.anchor;
-  const legacy = typeof index === 'number' && anchor?.start === undefined;
 
-  if (anchor?.quote) {
-    if (legacy) {
-      const node = direct[index];
-      if (node instanceof Text) {
-        const range = resolveIndexedAnchor(node, anchor);
-        if (range)
-          return node.data === anchor.quote
-            ? { text: { node, index }, range }
-            : { range };
-      }
-      // A shifted legacy index can still show a uniquely located excerpt.
-      const unique = resolveAnchor(textRuns(element, editors), {
-        quote: anchor.quote,
-      });
-      return unique && { range: unique };
-    }
+  if (anchor) {
     const range = resolveAnchor(textRuns(element, editors), anchor);
     if (!range) return;
     const { node, offset } = range.start;
@@ -171,17 +153,11 @@ export function resolveTargetText(
     }
     return { range };
   }
-  if (legacy) {
-    const node = direct[index];
-    if (node instanceof Text) return { text: { node, index } };
-    return;
-  }
 
   const candidates = direct.filter(
     (node): node is Text => node instanceof Text && !!node.data.trim(),
   );
   const node = candidates.length === 1 ? candidates[0] : undefined;
-  if (anchor && !node) return;
   return { text: node && { node, index: direct.indexOf(node) } };
 }
 

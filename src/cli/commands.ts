@@ -15,7 +15,7 @@ import {
 import { demoSource, EXAMPLES, MANIFEST } from '@/server/assets';
 import { connect } from '@/server/client';
 import { isHtml, isUrl } from '@/server/pages/sources';
-import { readRecord, stopLegacyServer, waitForRelease } from '@/server/record';
+import { readRecord, waitForRelease } from '@/server/record';
 import { createServer } from '@/server/server';
 import { runtimeName, runtimeVersion, version } from '@/server/version';
 import { ensure } from '@/shared/validate';
@@ -140,8 +140,7 @@ async function status(input: Input<'status'>, { directory }: Options) {
     dataDirectory: directory,
     filesPresent: fs.existsSync(MANIFEST),
     serverRunning: !!connection,
-    serverVersion:
-      record?.origin === undefined ? null : (record.version ?? null),
+    serverVersion: record?.origin === undefined ? null : record.version,
     ...(online ?? {
       note: 'The server is stopped. Use wait to resume a saved source.',
     }),
@@ -151,10 +150,6 @@ async function status(input: Input<'status'>, { directory }: Options) {
 async function stop(_: Input<'stop'>, { directory }: Options) {
   const connection = await connect(directory);
   if (!connection) return output({ stopped: true, alreadyStopped: true });
-  if (connection.version !== version || !connection.rpcStop) {
-    await stopLegacyServer(directory, connection.record);
-    return output({ stopped: true });
-  }
   const result = await connection.client.stop(
     {},
     { signal: AbortSignal.timeout(5000) },

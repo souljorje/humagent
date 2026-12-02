@@ -1,4 +1,4 @@
-import type { Json, ObjectValue } from '@/shared/json';
+import type { Json } from '@/shared/json';
 import type { MarkerPosition } from '@/shared/marker';
 
 export type Role = 'owner' | 'agent';
@@ -20,18 +20,11 @@ type TargetLocator = {
   readonly found?: false;
 };
 
-export type TargetInput = TargetLocator & {
-  readonly anchor?: TextAnchor & { readonly quote: string };
-  readonly elementKey?: never;
-  readonly uniqueText?: never;
-  readonly textNode?: never;
-};
-
 export interface Target extends TargetLocator {
-  readonly anchor?: TextAnchor & ObjectValue;
-  /** Keep locator details such as a migrated text-node index. */
-  readonly [field: string]: Json | undefined;
+  readonly anchor?: TextAnchor & { readonly quote: string };
 }
+
+export type TargetInput = Target;
 
 export interface Context {
   readonly page: string;
@@ -119,8 +112,7 @@ export interface SessionDetails {
   readonly id: string;
   readonly title: string;
   readonly source: Source;
-  /** Retained when migrating an owner's existing link. */
-  readonly sessionKey?: string;
+  readonly sessionKey: string;
   /** Milliseconds since the Unix epoch. */
   readonly createdAt: number;
 }

@@ -51,7 +51,7 @@ export function createSession({
     id,
     title,
     source: { kind, value, network },
-    ...(sessionKey === undefined ? {} : { sessionKey }),
+    sessionKey,
     createdAt,
     ended: false,
     version: 0,

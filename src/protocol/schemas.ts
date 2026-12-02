@@ -1,51 +1,27 @@
 import * as z from 'zod/mini';
 
-import {
-  AGENT_STATES,
-  type Review,
-  type ReviewInput,
-  type Target,
-} from '@/session';
+import { AGENT_STATES, type Review, type ReviewInput } from '@/session';
 
 export const jsonValue = z.json();
 
-const coordinates = { x: z.number(), y: z.number() };
-export const marker = z.strictObject(coordinates);
+export const marker = z.strictObject({ x: z.number(), y: z.number() });
 
-const anchorFields = {
-  start: z.optional(z.int().check(z.nonnegative())),
-  end: z.optional(z.int().check(z.nonnegative())),
-  quote: z.optional(z.string()),
-  prefix: z.optional(z.string()),
-  suffix: z.optional(z.string()),
-};
-const locatorFields = {
+const target = z.strictObject({
   id: z.optional(z.string()),
   selector: z.optional(z.string()),
   text: z.optional(z.string()),
   found: z.optional(z.literal(false)),
-};
-const targetInput = z.strictObject({
-  ...locatorFields,
-  anchor: z.optional(z.strictObject({ ...anchorFields, quote: z.string() })),
+  anchor: z.optional(
+    z.strictObject({
+      start: z.optional(z.int().check(z.nonnegative())),
+      end: z.optional(z.int().check(z.nonnegative())),
+      quote: z.string(),
+      prefix: z.optional(z.string()),
+      suffix: z.optional(z.string()),
+    }),
+  ),
   point: z.optional(marker),
 });
-
-// Preserve opaque locator fields, including fields restored by legacy migration.
-const target: z.ZodMiniType<Target> = z.pipe(
-  z.catchall(
-    z.object({
-      ...locatorFields,
-      anchor: z.optional(z.catchall(z.object(anchorFields), jsonValue)),
-      point: z.optional(z.catchall(z.object(coordinates), jsonValue)),
-    }),
-    jsonValue,
-  ),
-  z.transform((target) => {
-    const { elementKey: _, uniqueText: __, ...locator } = target;
-    return locator;
-  }),
-);
 
 const values = { value: jsonValue, oldValue: z.optional(jsonValue) };
 const changeFields = {
@@ -82,7 +58,6 @@ const reviewFields = {
 export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> =
   z.strictObject({
     ...reviewFields,
-    targets: z.array(targetInput),
     changes,
   });
 

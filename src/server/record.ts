@@ -16,7 +16,7 @@ const serverRecord = z.object({
   pid,
   origin: z.string().check(z.regex(/^http:\/\/127\.0\.0\.1:[0-9]+$/)),
   token: z.string().check(z.minLength(1)),
-  version: z.optional(z.string()),
+  version: z.string(),
 });
 const record = z.union([serverRecord, claimRecord]);
 
@@ -51,30 +51,6 @@ function processExists(pid: number) {
     if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
     throw error;
   }
-}
-
-/** Stop the process identified by the health check if it still owns the record. */
-export async function stopLegacyServer(
-  directory: string,
-  record: ServerRecord,
-) {
-  const { pid, origin, token, version } = record;
-  if (!processExists(pid)) return;
-  const current = readRecord(directory);
-  ensure(
-    current?.origin === origin &&
-      current.pid === pid &&
-      current.token === token &&
-      current.version === version,
-    'The server record changed during stop. Run humagent stop again.',
-  );
-  try {
-    process.kill(pid, 'SIGTERM');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
-    throw error;
-  }
-  await waitWhile(() => processExists(pid), 'The older server did not stop.');
 }
 
 /** Check every 50 ms while `condition` holds, for at most 5 s. */

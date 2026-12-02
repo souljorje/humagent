@@ -130,7 +130,6 @@ async function startPage(
 export function pageServer(runtime: Runtime, session: Session, host?: string) {
   const running = runtime.pages.get(session.id);
   if (running) return running;
-  ensure(session.sessionKey, 'Missing stored session key');
   let source: PageSource;
   if (session.source.kind === 'url') {
     ensure(host, 'Missing app host');

@@ -52,11 +52,7 @@ export function openStore(home: string): Store {
     try {
       const stat = fs.lstatSync(name);
       ensure(stat.isFile(), 'Expected a session file');
-      session = readSession(
-        JSON.parse(fs.readFileSync(name, 'utf8')),
-        id,
-        Math.trunc(stat.mtimeMs),
-      );
+      session = readSession(JSON.parse(fs.readFileSync(name, 'utf8')), id);
     } catch {
       store.errors.push({
         id,

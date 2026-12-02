@@ -26,7 +26,6 @@ export async function connect(directory: string) {
     return {
       version: info.version,
       record,
-      rpcStop: info.rpcStop === true,
       client: createClient({
         origin: record.origin,
         auth: { role: 'agent', token: record.token },

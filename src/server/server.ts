@@ -27,7 +27,7 @@ export async function createServer(options: ServerOptions) {
     const app = new Hono<Env>().onError(fail).notFound(notFound);
     app.get('/health', () =>
       Response.json(
-        { app: 'humagent', pid: process.pid, version, rpcStop: true },
+        { app: 'humagent', pid: process.pid, version },
         { headers: JSON_HEADERS },
       ),
     );
