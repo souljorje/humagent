@@ -9,6 +9,7 @@ export type {
   Role,
   SavedReview,
   Session,
+  SessionErrorCode,
   Summary,
   Target,
   TargetInput,

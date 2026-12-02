@@ -178,6 +178,18 @@ export interface Delivery {
   })[];
 }
 
+export type SessionErrorCode =
+  | 'DISCARD_REQUIRED'
+  | 'DRAFT_NOT_FOUND'
+  | 'EMPTY_SEND'
+  | 'ENDED'
+  | 'FORBIDDEN'
+  | 'INVALID_INPUT'
+  | 'INVALID_SELECTION'
+  | 'SESSION_FULL'
+  | 'STALE_DRAFT'
+  | 'STALE_RECEIPT';
+
 export type Result =
   | {
       readonly ok: true;
@@ -185,4 +197,8 @@ export type Result =
       readonly reviewId?: string;
       readonly delivery?: Delivery;
     }
-  | { readonly ok: false; readonly code: string; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly code: SessionErrorCode;
+      readonly message: string;
+    };

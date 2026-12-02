@@ -57,7 +57,7 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
     return { stopped: true };
   },
   saveDraft(input, runtime, access) {
-    const { session, reviewId } = change(
+    const { snapshot, reviewId } = change(
       runtime,
       ownerSession(runtime, access),
       {
@@ -67,7 +67,7 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
         id: randomUUID(),
       },
     );
-    return { ...ownerSnapshot(session!), reviewId: reviewId! };
+    return { ...ownerSnapshot(snapshot), reviewId: reviewId! };
   },
   editDraft(input, runtime, access) {
     const { snapshot } = change(runtime, ownerSession(runtime, access), {
@@ -102,15 +102,15 @@ export const handlers: { [K in UnaryName]: Handler<K> } = {
       'AGENT_UNAVAILABLE',
       409,
     );
-    const { session: sent } = change(runtime, session, {
+    const { snapshot: sent } = change(runtime, session, {
       ...input,
       type: 'send',
       role: 'owner',
       id: randomUUID(),
     });
-    const feedback = sent!.feedback.at(-1)!;
-    deliver(runtime, sent!);
-    return { ...ownerSnapshot(sent!), feedback };
+    const feedback = sent.feedback.at(-1)!;
+    deliver(runtime, sent);
+    return { ...ownerSnapshot(sent), feedback };
   },
   endSession({ discard }, runtime, access) {
     const { id } = ownerSession(runtime, access);

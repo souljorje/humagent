@@ -8,6 +8,7 @@ import {
   createSession,
   isIdleExpired,
   type Session,
+  type SessionErrorCode,
   type Write,
 } from '@/session';
 import { ensure, Failure } from '@/shared/validate';
@@ -17,11 +18,14 @@ import { FORMAT, readSession } from './record';
 type Source = Session['source'];
 
 const ALPHABET = /^[\w-]+$/;
-const MODEL_STATUS: Record<string, number> = {
+const MODEL_STATUS: Record<SessionErrorCode, number> = {
   DISCARD_REQUIRED: 409,
+  DRAFT_NOT_FOUND: 404,
+  EMPTY_SEND: 400,
   ENDED: 410,
   FORBIDDEN: 403,
-  DRAFT_NOT_FOUND: 404,
+  INVALID_INPUT: 400,
+  INVALID_SELECTION: 400,
   SESSION_FULL: 413,
   STALE_DRAFT: 409,
   STALE_RECEIPT: 409,
@@ -117,11 +121,7 @@ export function openSession(
 export function write(store: Store, session: Session, input: Write) {
   const result = apply(session, input);
   if (!result.ok)
-    throw new Failure(
-      MODEL_STATUS[result.code] ?? 400,
-      result.code,
-      result.message,
-    );
+    throw new Failure(MODEL_STATUS[result.code], result.code, result.message);
   if (result.session && result.session !== session)
     commit(store, result.session, session.id);
   return result;

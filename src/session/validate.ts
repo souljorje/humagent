@@ -1,6 +1,8 @@
+import type { SessionErrorCode } from './types';
+
 export class Failure extends Error {
   constructor(
-    readonly code: string,
+    readonly code: SessionErrorCode,
     message: string,
   ) {
     super(message);
@@ -11,7 +13,7 @@ export class Failure extends Error {
 export function ensure(
   value: unknown,
   message: string,
-  code = 'INVALID_INPUT',
+  code: SessionErrorCode = 'INVALID_INPUT',
 ): asserts value {
   if (!value) throw new Failure(code, message);
 }
