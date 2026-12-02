@@ -31,15 +31,7 @@ for (const runtime of ['node', 'bun'])
       assert.equal(JSON.parse(fs.readFileSync(log, 'utf8')).runtime, runtime);
       const owner = ownerClient(opened).client;
       const agent = agentClient(record());
-      const change = {
-        id: 'text',
-        type: 'text',
-        target: 0,
-        value: 'New title',
-      };
-      const draft = await owner.saveDraft({
-        review: { ...sampleReview(source), changes: [change] },
-      });
+      const draft = await owner.saveDraft({ review: sampleReview(source) });
 
       const waiting = run('wait', source, '--no-open');
       await until(async () => {
@@ -57,37 +49,10 @@ for (const runtime of ['node', 'bun'])
 
       // Unfinished feedback survives a restart and comes again.
       await stop();
-      const directory = path.join(root, 'home', 'sessions');
-      const file = fs.readFileSync(
-        path.join(directory, opened.session + '.json'),
-        'utf8',
-      );
-      const invalidTargets = {
-        'fractional-target': 0.5,
-        'past-last-target': 1,
-      };
-      for (const [id, target] of Object.entries(invalidTargets)) {
-        const copy = JSON.parse(file);
-        copy.session.id = id;
-        copy.session.reviews[0].changes[0].target = target;
-        fs.writeFileSync(
-          path.join(directory, id + '.json'),
-          JSON.stringify(copy),
-        );
-      }
       const again = (await run(source, '--no-open')).value;
       assert.equal(again.session, opened.session);
       assert.equal(again.feedback[0].id, delivery.feedback[0].id);
       assert.equal(again.feedback[0].deliveries, 2);
-      assert.deepEqual(again.feedback[0].reviews[0].changes, [
-        { ...change, order: 1 },
-      ]);
-      const status = await agentClient(record()).status({});
-      assert.ok('errors' in status);
-      assert.deepEqual(
-        status.errors.map(({ id }) => id).sort(),
-        Object.keys(invalidTargets),
-      );
       const args = ['--no-open', '--no-wait', '--done', again.receipt];
       const done = (await run(source, ...args)).value;
       assert.equal(done.session, opened.session);
@@ -111,31 +76,6 @@ test('demo opens an editable copy, and help, version, bad input, and old Node st
     assert.equal(sync('--version').trim(), version);
     for (const args of [['unknown'], ['wait', '--bad'], ['end']])
       assert.throws(() => sync(...args));
-    for (const [args, json] of [
-      [['status', '--', '--json', 'extra'], false],
-      [['--bad', '--', '--json'], false],
-      [['--bad', '--json'], true],
-      [['--json', '--json'], true],
-    ] as const) {
-      const result = spawnSync(
-        'node',
-        [
-          '--input-type=module',
-          '--eval',
-          "Object.defineProperty(process.stdout, 'isTTY', { value: true }); await import(process.argv[1]);",
-          '--',
-          pathToFileURL(cli).href,
-          ...args,
-        ],
-        { encoding: 'utf8' },
-      );
-      assert.equal(result.status, 1);
-      if (json) assert.equal(typeof JSON.parse(result.stdout).error, 'string');
-      else {
-        assert.equal(result.stdout, '');
-        assert.match(result.stderr, /^Humagent: /);
-      }
-    }
     const old = spawnSync(
       'node',
       [

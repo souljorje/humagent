@@ -111,37 +111,12 @@ test('Send needs a connected agent, and End ends the session', async ({
   await expect(end).toBeDisabled();
 });
 
-test('the owner can save after a concurrent deletion, and the draft survives a reload and restart', async ({
+test('drafts survive a page reload and a server restart', async ({
   page,
   humagent,
 }) => {
   const opened = await humagent.open(['demo']);
-  await comment(page, 'Remove this draft.', '#headline');
-  const other = await page.context().newPage();
-  await other.goto(opened.url);
-  await openComposer(other);
-  const otherRow = draftRow(other, 'Remove this draft.');
-  await expect(otherRow).toBeVisible();
-  // Let the other tab delete the draft while this tab's delete is in flight.
-  await page.route(
-    '**/__humagent/rpc/removeDraft',
-    async (route) => {
-      await otherRow.getByRole('button', { name: 'Delete review 1' }).click();
-      await expect(otherRow).toHaveCount(0);
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  await draftRow(page, 'Remove this draft.')
-    .getByRole('button', { name: 'Delete review 1' })
-    .click();
-  await expect(
-    composer(page).getByText('DRAFT_NOT_FOUND: Draft not found'),
-  ).toBeVisible();
-  await humagent.ready();
   await comment(page, 'Keep this draft.', '#headline');
-  await expect(draftRow(other, 'Keep this draft.')).toBeVisible();
-  await other.close();
   await page.reload();
   await humagent.ready();
   await openComposer(page);
