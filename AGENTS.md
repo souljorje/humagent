@@ -37,7 +37,9 @@ See the [source map](docs/architecture.md#source-map).
 - Run `bun run check` after each increment.
 - Run `bun run test:browser:built` for browser, SDK, or test changes.
 - Keep the suite a smoke suite. Test each workflow once, through the browser or the CLI.
-- Extend a test before you add a test. Keep coverage for permissions, revisions, receipts, persistence, and runtime.
+- Extend an existing test before you add a test. Remove duplicate or obsolete coverage.
+- Do not add a unit test for behavior that a workflow test covers.
+- Keep coverage for permissions, revisions, receipts, persistence, and runtime.
 - Report the checks that you ran. Do not claim unexecuted checks passed.
 - See [Development](docs/development.md#checks) for browser setup, caching, and CI.
 

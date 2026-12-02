@@ -76,14 +76,22 @@ Import from another directory with `@`, which is `src/`: `import { ensure } from
 A plugin is a plain object that satisfies `Plugin` from `humagent/plugin` (`src/plugin-api.ts`). One plugin is one tool. The client injects its API through the context of `fields`, `view`, `prepare`, and `describe`, so a plugin has no runtime import from Humagent.
 
 - `plugins/text-edit/index.ts` is the built-in example with a trigger and an inline editor.
-- `examples/plugins/` holds the example plugins that the browser tests load (`test/browser/plugin-fixture.ts`). The demo loads only the built-in tools.
+- The demo loads only the built-in tools.
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
 
 Cover a new workflow in a browser test in `test/browser/`.
 
 ## Test coverage
 
-Follow the test policy in [AGENTS](../AGENTS.md#checks). Cover each user workflow once through the browser or the CLI. Preserve coverage for permissions, revisions, receipts, persistence, and runtimes.
+Follow the test policy in [AGENTS](../AGENTS.md#checks). The suite has three parts:
+
+| Files | Coverage |
+| --- | --- |
+| `test/browser/review.playwright.ts` | The owner's workflows on a copy of the built demo and on a local app. |
+| `test/cli.test.ts` | The agent loop on Node.js and Bun, `demo`, help, version, and the Node.js version check. |
+| `test/server.test.ts`, `test/text-diff.test.ts`, `test/browser/targets.playwright.ts` | Access, file serving, request limits, the app proxy, receipts, the word diff, and target resolution. |
+
+`.oxlintrc.json` limits the imports of `src/session/` to itself and runtime-neutral shared modules.
 
 ## CI
 
