@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { expect, type Page, test as base } from '@playwright/test';
+import { build } from 'vite';
 
 import type { OpenOnlyResult, WaitResult } from '../../src/protocol';
 import { fixture } from '../fixtures';
@@ -86,6 +87,8 @@ function harness(page: Page, home: string) {
   };
 }
 
+export type Humagent = ReturnType<typeof harness>;
+
 export const test = base.extend<{
   humagent: ReturnType<typeof harness>;
   pageErrors: void;
@@ -128,3 +131,30 @@ export async function openComposer(page: Page) {
 
 export const markerFor = (page: Page, text: string) =>
   page.locator('.marker[aria-description*=' + JSON.stringify(text) + ']');
+
+/** The built client script that tests replace with the plugin fixture. */
+export const clientPattern = '**/__humagent/assets/main-*.js';
+
+/** Build the client with the example plugins (`plugin-fixture.ts`), which only tests load. */
+export async function buildPluginFixture() {
+  const result = await build({
+    configFile: false,
+    logLevel: 'warn',
+    resolve: {
+      alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
+    },
+    build: {
+      write: false,
+      lib: {
+        entry: fileURLToPath(new URL('./plugin-fixture.ts', import.meta.url)),
+        formats: ['es'],
+      },
+    },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  const module = outputs
+    .flatMap((item) => ('output' in item ? item.output : []))
+    .find((item) => item.type === 'chunk');
+  if (!module) throw new Error('Missing fixture module');
+  return module.code;
+}

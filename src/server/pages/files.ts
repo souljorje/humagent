@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import { demoSource, type DocumentAssets, noStore } from '@/server/assets';
+import { type DocumentAssets, noStore } from '@/server/assets';
 import { notFound } from '@/server/bridge/http';
 import { checkSegments } from '@/server/paths';
 import type { Session } from '@/session';
@@ -67,7 +67,6 @@ async function serveFile(
   decoded: string,
   network: boolean,
   assets: DocumentAssets,
-  demo: string | undefined,
   origin: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -103,7 +102,6 @@ async function serveFile(
             origin,
             page: file,
             revision: digest(bytes),
-            ...(file === demo ? { demo: true } : {}),
           },
           assets,
         )
@@ -129,7 +127,6 @@ export function bindFileSource(
   const root = sourceRoot(value, directory);
   const name = path.basename(value);
   const entry = '/' + name;
-  const demo = value === demoSource(directory) ? value : undefined;
   return {
     entryPath: '/' + encodeURIComponent(name),
     fallback: (target, origin, req, res) => {
@@ -139,7 +136,6 @@ export function bindFileSource(
         target.decoded === '/' ? entry : target.decoded,
         network,
         assets,
-        demo,
         origin,
         req,
         res,

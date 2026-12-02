@@ -700,8 +700,11 @@ test('the built demo previews text, preserves checked drafts across source chang
     name: 'Comment',
     exact: true,
   });
-  const briefIcon = panel(page).getByRole('button', { name: 'Review brief' });
-  await expect(briefIcon).toBeVisible();
+  // The demo shows only the built-in tools.
+  await expect(commentIcon).toBeVisible();
+  await expect(
+    panel(page).getByRole('button', { name: 'Review brief' }),
+  ).toHaveCount(0);
   await expect(
     panel(page).getByRole('button', { name: /^(Edit )?Text edit$/ }),
   ).toBeHidden();

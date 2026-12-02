@@ -55,16 +55,8 @@ export function keyedSaves(
   return { session, submissions, inputs: new Map() };
 }
 
-export function formSummary(answers: KeyedAnswers, comment?: string): Summary {
-  return {
-    title: answers.title,
-    items: answers.items,
-    ...(comment ? { comment } : {}),
-  };
-}
-
 /** Save the answers of a key. Resolve to the review ID, or to nothing when a later save replaced this one. */
-export async function saveDraft(
+async function saveDraft(
   session: OwnerSession,
   key: string,
   answers: KeyedAnswers,
@@ -98,7 +90,11 @@ function keyedSave(
   key: string,
   { type, target, answers, comment, context }: KeyedCapture,
 ): Save | undefined {
-  const summary = formSummary(answers, comment);
+  const summary: Summary = {
+    title: answers.title,
+    items: answers.items,
+    ...(comment ? { comment } : {}),
+  };
   const fingerprint = JSON.stringify([
     answers.values,
     answers.partitions,

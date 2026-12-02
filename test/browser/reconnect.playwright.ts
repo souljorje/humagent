@@ -9,7 +9,6 @@ import {
   type WaitResult,
 } from '../../src/protocol';
 import { version } from '../../src/server/version';
-import { ownerClient } from '../fixtures';
 import {
   expect,
   feedbackComposer,
@@ -41,34 +40,9 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   const opened = await humagent
     .run('demo', '--no-open')
     .result<OpenOnlyResult>();
-  const long = 'x'.repeat(501);
-  const data = {
-    [long]: [long],
-    ...Object.fromEntries(
-      Array.from({ length: 100 }, (_, index) => ['field' + index, index]),
-    ),
-  };
-  await page.addInitScript((data) => {
+  await page.addInitScript(() => {
     Math.random = () => 0.25;
-    document.addEventListener('DOMContentLoaded', () => {
-      const result = document.querySelector('[data-submit-result]');
-      if (!result || sessionStorage.getItem('early-submission')) return;
-      sessionStorage.setItem('early-submission', 'started');
-      if (!window.humagent) {
-        result.textContent = 'Page API unavailable.';
-        return;
-      }
-      result.textContent = 'Waiting to save';
-      window.humagent.submit({ data }).then(
-        (id) => {
-          result.textContent = 'Saved draft ' + id;
-        },
-        (error: Error) => {
-          result.textContent = error.message;
-        },
-      );
-    });
-  }, data);
+  });
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 5000));
 
@@ -110,41 +84,14 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     },
   };
 
-  const brief = Promise.withResolvers<void>();
-  await page.route(
-    /\/assets\/brief-.*\.js$/,
-    async (route) => {
-      await brief.promise;
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  const early = page.locator('[data-submit-result]');
-  try {
-    await page.goto(opened.url, { waitUntil: 'domcontentloaded' });
-    await expect(early).toHaveText('Waiting to save');
-    expect(sockets).toHaveLength(0);
-  } finally {
-    brief.resolve();
-  }
+  await page.goto(opened.url, { waitUntil: 'domcontentloaded' });
   await expect.poll(() => sockets.length).toBe(1);
   await openComposer(page);
   await expect(page.getByText('Connecting…', { exact: true })).toBeVisible();
   sockets[0].send(JSON.stringify({ event: 'heartbeat' }));
   await expect(page.getByText('Connecting…', { exact: true })).toBeVisible();
-  await expect(early).toHaveText('Waiting to save');
-  expect(draftRequests).toBe(0);
   sockets[0].send(JSON.stringify(snapshot));
   await humagent.ready();
-  await expect(early).toHaveText(/^Saved draft \S+$/);
-  const { client } = ownerClient(opened);
-  const saved = (await client.view({})).session.pending;
-  expect(saved).toHaveLength(1);
-  expect(await early.textContent()).toBe('Saved draft ' + saved[0].id);
-  expect(saved[0].data).toEqual(data);
-  expect(saved[0].summary.items).toHaveLength(100);
-  expect(saved[0].summary.items[0].label).toHaveLength(500);
-  expect(saved[0].summary.items[0].value).toHaveLength(500);
   await page.clock.runFor(LIVE_HEARTBEAT_MS);
   sockets[0].send(JSON.stringify({ event: 'heartbeat' }));
   await page.clock.runFor(2 * LIVE_HEARTBEAT_MS - 1);
@@ -170,13 +117,6 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   await expect(panel.getByRole('alert')).toHaveText(
     'Reconnect before trying again.',
   );
-  const refused = await page.evaluate(() =>
-    window.humagent!.submit({ data: { reason: 'Offline' } }).then(
-      () => '',
-      (error: Error) => error.message,
-    ),
-  );
-  expect(refused).toBe('Reconnect before trying again.');
   await instruction.press('Control+Enter');
   await expect(panel.getByRole('alert')).toHaveText(
     'Reconnect before trying again.',
@@ -184,7 +124,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   await editor.press('Enter');
   await expect(editor).toHaveText('A new headline');
   await expect(save).toBeDisabled();
-  expect(draftRequests).toBe(1);
+  expect(draftRequests).toBe(0);
 
   const delays = [1000, 2000, 5000, 10000, 15000];
   for (const [index, delay] of delays.entries()) {
@@ -197,7 +137,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
     await expect.poll(() => sockets.length).toBe(index + 2);
   }
 
-  // The early submission already returned a newer version than this frame.
+  // A frame that is not newer than the current snapshot changes no drafts.
   sockets.at(-1)!.send(
     JSON.stringify({
       ...snapshot,
@@ -206,9 +146,6 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   );
   await humagent.ready();
   await expect(banner).toBeHidden();
-  await expect(
-    page.getByRole('checkbox', { name: /Page submission/ }),
-  ).toBeVisible();
   await expect(save).toBeEnabled();
   await expect(instruction).toHaveValue('Recheck the demo.');
   await expect(page.getByText('Not saved', { exact: true })).toHaveText(
@@ -274,26 +211,7 @@ test('the live client backs off, retries, reconnects on a snapshot, and stops on
   sockets.at(-1)!.close({ code: 1012 });
   await expectStopped(page, sockets, 'This session no longer exists.');
 
-  // A failed demo import also settles an early submission.
-  await page.evaluate(() => sessionStorage.removeItem('early-submission'));
-  const failedImport = Promise.withResolvers<void>();
-  await page.route(
-    /\/assets\/brief-.*\.js$/,
-    async (route) => {
-      await failedImport.promise;
-      await route.abort();
-    },
-    { times: 1 },
-  );
-  try {
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(early).toHaveText('Waiting to save');
-  } finally {
-    failedImport.resolve();
-  }
-  await expect(early).toHaveText('Humagent could not start. Reload the page.');
-  expect(sockets).toHaveLength(delays.length + 5);
-  expect(draftRequests).toBe(1);
+  expect(draftRequests).toBe(0);
 });
 
 test('End keeps the owner connected until feedback completes and stops even if the final frame is lost', async ({

@@ -11,13 +11,62 @@ import {
 } from '../../src/protocol';
 import { fixture, ownerClient } from '../fixtures';
 import {
+  buildPluginFixture,
+  clientPattern,
   expect,
   feedbackComposer,
+  type Humagent,
   markerFor,
   openComposer,
   test,
   toggle,
 } from './fixtures';
+
+/** A page form that only these tests add to the demo page. */
+const QUESTIONNAIRE = `
+      <section aria-labelledby="answers-title">
+        <h2 id="answers-title">Answer a page form</h2>
+        <form
+          aria-label="Launch questionnaire"
+          data-humagent-form="launch"
+          data-humagent-form-comment="Use these answers to revise the launch page."
+        >
+          <label>Launch goal <input name="goal" required /></label>
+          <label>Team size <input name="team" type="number" min="1" /></label>
+          <label>
+            Launch channel
+            <select name="channel">
+              <option value="email">Email newsletter</option>
+              <option value="web">Website</option>
+            </select>
+          </label>
+          <button type="submit">Save answers</button>
+        </form>
+      </section>
+`;
+const withQuestionnaire = (html: string) =>
+  html.replace(
+    '<section class="receive"',
+    QUESTIONNAIRE + '<section class="receive"',
+  );
+
+/** Open the demo with the test questionnaire. */
+async function formsDemo(page: Page, humagent: Humagent) {
+  const opened = await humagent
+    .run('demo', '--no-open')
+    .result<OpenOnlyResult>();
+  const source = opened.source.value;
+  fs.writeFileSync(source, withQuestionnaire(fs.readFileSync(source, 'utf8')));
+  await page.goto(opened.url);
+  await humagent.ready();
+  return opened;
+}
+
+let pluginClient: string;
+
+test.beforeAll(async () => {
+  pluginClient = await buildPluginFixture();
+});
 
 const formOnPage = (page: Page) =>
   page.getByRole('form', { name: 'Launch questionnaire' });
@@ -27,11 +76,15 @@ const statusForForm = (form: ReturnType<typeof formOnPage>) =>
 const sendButton = (page: Page) =>
   page.getByRole('button', { name: 'Send', exact: true });
 
-test('the demo validates and reopens a brief and sends the latest keyed answers after a pending save', async ({
+test('a plugin form validates and reopens, and Send carries the latest keyed answers after a pending save', async ({
   page,
   humagent,
 }) => {
-  const opened = await humagent.demo();
+  // The example plugin Review brief loads only in tests.
+  await page.route(clientPattern, (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: pluginClient }),
+  );
+  const opened = await formsDemo(page, humagent);
   await openComposer(page);
   const source = opened.source.value;
   const { client } = ownerClient(opened);
@@ -290,7 +343,7 @@ test('invalid and refused page form answers block Send until an explicit retry s
   page,
   humagent,
 }) => {
-  const opened = await humagent.demo();
+  const opened = await formsDemo(page, humagent);
   await openComposer(page);
   const { client } = ownerClient(opened);
   const receive = await humagent.wait(opened.source.value);
@@ -420,8 +473,7 @@ test('a normal copy of the demo restores named answers across source revisions',
       recursive: true,
     });
     const source = path.join(directory, 'index.html');
-    const html = fs
-      .readFileSync(source, 'utf8')
+    const html = withQuestionnaire(fs.readFileSync(source, 'utf8'))
       .replace(
         'aria-label="Launch questionnaire"',
         'id="questions" aria-label="Launch questionnaire"',
@@ -476,21 +528,9 @@ test('a normal copy of the demo restores named answers across source revisions',
     const opened = await humagent
       .run('wait', source, '--no-open', '--no-wait')
       .result<OpenOnlyResult>();
-    const briefRequests: string[] = [];
-    page.on('request', (request) => {
-      if (/\/assets\/brief-/.test(request.url()))
-        briefRequests.push(request.url());
-    });
     await page.goto(opened.url);
     await humagent.ready();
     await openComposer(page);
-    await openComposer(page);
-    await page.locator('#headline').click();
-    await expect(
-      page.getByRole('button', { name: 'Review brief' }),
-    ).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    expect(briefRequests).toEqual([]);
 
     const goal = formOnPage(page).getByRole('textbox', { name: 'Launch goal' });
     const matches = formOnPage(page).locator('input[name=matches]');
@@ -704,7 +744,7 @@ test('a native reset before the first snapshot keeps the reset answers', async (
   page,
   humagent,
 }) => {
-  await humagent.demo();
+  await formsDemo(page, humagent);
   await openComposer(page);
   const form = formOnPage(page);
   const goal = form.getByRole('textbox', { name: 'Launch goal' });

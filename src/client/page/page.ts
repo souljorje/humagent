@@ -103,6 +103,8 @@ interface PageState {
   readonly positional: boolean;
   /** The draft whose row or marker the owner points at. */
   highlighted?: string;
+  /** The selection of the last inspection that the overlay received. */
+  inspected?: SelectionContext;
 }
 
 export function mountOverlay(styles: readonly CSSStyleSheet[]) {
@@ -532,7 +534,10 @@ function inspectPage(
   measure: boolean,
 ) {
   select(state, selection);
-  if (!refresh(state, pending, sent) && !measure) return;
+  // `elements()` can resolve a new selection first, so compare with the last inspection.
+  const reselected = state.inspected !== selection;
+  state.inspected = selection;
+  if (!refresh(state, pending, sent) && !measure && !reselected) return;
   const points = new Map<string, MarkerPosition>();
   for (const review of [...pending, ...sent]) {
     const located = state.located.get(review.id);

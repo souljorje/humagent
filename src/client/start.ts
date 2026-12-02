@@ -3,7 +3,6 @@ import { OWNER_KEY_STORAGE, type OwnerBootstrap } from '@/protocol/contracts';
 import type { SavedReview } from '@/session';
 
 import { keyedSaves } from './core/keyed';
-import { definePageApi } from './core/page-api';
 import { sendFlow } from './core/send';
 import { type OwnerSession, ownerSession } from './core/session';
 import { submissions } from './core/submissions';
@@ -85,12 +84,8 @@ function saveDraft(
     .then(() => true);
 }
 
-/** Start the client. `connectPageApi` connects `window.humagent` to it. */
-export function start(
-  bootstrap: OwnerBootstrap,
-  tools: readonly Plugin[],
-  connectPageApi = definePageApi(),
-) {
+/** Start the client. */
+export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   const plugins = pluginRegistry(tools);
   const ingress = reviewIngress(plugins);
   const queue = submissions();
@@ -155,5 +150,4 @@ export function start(
     event.preventDefault();
     event.returnValue = true;
   });
-  connectPageApi({ session, submissions: queue, context: route.context });
 }

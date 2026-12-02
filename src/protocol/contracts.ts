@@ -31,7 +31,6 @@ export interface OwnerBootstrap {
   readonly revision: string;
   /** The package version of the server that served this page. */
   readonly serverVersion: string;
-  readonly demo?: true;
 }
 
 export interface JoinBootstrap {

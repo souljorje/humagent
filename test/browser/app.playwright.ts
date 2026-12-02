@@ -393,15 +393,14 @@ test('a running app keeps its previews, route, transports, and latest answers th
     } finally {
       allowDelete.resolve();
     }
-    const probe = await page.evaluate(() =>
-      window.humagent!.submit({ data: { check: true } }),
-    );
+    // The answer typed while deleting does not bring the deleted draft back.
+    await expect(draft('First answer')).toHaveCount(0);
+    await page.waitForTimeout(500);
     expect(
       (await client.view({})).session.pending.filter(
         ({ tool }) => tool === 'form',
       ),
-    ).toEqual([expect.objectContaining({ id: probe })]);
-    await client.removeDraft({ id: probe });
+    ).toEqual([]);
     await expect(note).toHaveValue('Typed while deleting');
     await page.evaluate(() => {
       location.hash = 'events';

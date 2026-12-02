@@ -1,13 +1,16 @@
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-import { build } from 'vite';
 
 import type { ChangeContext, ChangeType } from '../../src/plugin-api';
 import type { OpenOnlyResult } from '../../src/protocol';
-import { expect, markerFor, openComposer, test } from './fixtures';
+import {
+  buildPluginFixture,
+  clientPattern,
+  expect,
+  markerFor,
+  openComposer,
+  test,
+} from './fixtures';
 
-const clientPattern = '**/__humagent/assets/main-*.js';
 const fixtureUrl = 'http://humagent.test/fixture.js';
 
 type Fixture = typeof import('./plugin-fixture');
@@ -15,25 +18,7 @@ type Fixture = typeof import('./plugin-fixture');
 let script: string;
 
 test.beforeAll(async () => {
-  const result = await build({
-    configFile: false,
-    resolve: {
-      alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
-    },
-    build: {
-      write: false,
-      lib: {
-        entry: fileURLToPath(new URL('./plugin-fixture.ts', import.meta.url)),
-        formats: ['es'],
-      },
-    },
-  });
-  const outputs = Array.isArray(result) ? result : [result];
-  const module = outputs
-    .flatMap((item) => ('output' in item ? item.output : []))
-    .find((item) => item.type === 'chunk');
-  if (!module) throw new Error('Missing fixture module');
-  script = module.code;
+  script = await buildPluginFixture();
 });
 
 test('plain-object plugins use host Save and custom changes', async ({

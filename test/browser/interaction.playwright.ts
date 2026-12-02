@@ -3,15 +3,10 @@ import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
 
 import type { OpenOnlyResult } from '../../src/protocol';
-import { LIMITS } from '../../src/shared/limits';
 import { ownerClient } from '../fixtures';
 import { expect, feedbackComposer, markerFor, test, toggle } from './fixtures';
 
 test.use({ deviceScaleFactor: 2 });
-
-interface PageApi {
-  submit(input: unknown): Promise<string>;
-}
 
 async function box(locator: Locator) {
   const rect = await locator.boundingBox();
@@ -26,7 +21,7 @@ async function saveComment(panel: Locator, text: string) {
   await expect(panel).toBeHidden();
 }
 
-test('the demo browses, selects several elements, submits from page code, sends, and ends', async ({
+test('the demo browses, selects several elements, sends, and ends', async ({
   page,
   humagent,
 }) => {
@@ -39,7 +34,12 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const html = fs.readFileSync(source, 'utf8');
   fs.writeFileSync(
     source,
-    html.replace('<head>', '<head><script src="/observe-events.js"></script>'),
+    html
+      .replace('<head>', '<head><script src="/observe-events.js"></script>')
+      .replace(
+        '<h2 id="controls-title">Controls</h2>',
+        '<h2 id="controls-title">Controls</h2><p><a href="#receive-title">Go to the feedback example</a></p>',
+      ),
   );
   await page.route('**/observe-events.js', (route) =>
     route.fulfill({
@@ -47,7 +47,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
       body: `
         for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'keydown']) {
           window.addEventListener(type, (event) => {
-            if (event.target.matches?.('a[href="#answers-title"]') ||
+            if (event.target.matches?.('a[href="#receive-title"]') ||
                 event.target.closest?.('[data-humagent-inline]') ||
                 event.target.id === 'closest-form' ||
                 event.key === 'Escape')
@@ -71,11 +71,9 @@ test('the demo browses, selects several elements, submits from page code, sends,
   const working = composer.getByText('Agent working');
   const boxes = page.locator('[data-humagent-ui] .selection-box');
   const markers = page.locator('[data-humagent-ui] .marker');
-  const link = page.getByRole('link', { name: 'Go to the page form' });
-  const submit = page.getByRole('button', { name: 'Submit from page code' });
-  const result = page.locator('[data-submit-result]');
+  const link = page.getByRole('link', { name: 'Go to the feedback example' });
 
-  // Browse mode lets the page act and submits from page code.
+  // Browse mode lets the page act.
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await expect(composer.getByRole('textbox')).toBeHidden();
   const collapsed = await box(composer);
@@ -125,42 +123,15 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await expect(copy).not.toHaveAttribute('data-copied');
   await expect(hint).toBeHidden();
   await link.click();
-  await expect.poll(() => new URL(page.url()).hash).toBe('#answers-title');
+  await expect.poll(() => new URL(page.url()).hash).toBe('#receive-title');
   await expect(page.locator('body')).toHaveAttribute(
     'data-window-event',
     'click',
   );
-  await submit.click();
-  await expect(result).toHaveText(/^Saved draft \S+$/);
-  const submitted = (await result.textContent())!.replace('Saved draft ', '');
   await expect(boxes).toHaveCount(0);
-  await expect(page.locator('.toggle-count')).toHaveText('1');
+  await expect(page.locator('.toggle-count')).toBeHidden();
   await expect(drafts).toHaveCount(0);
   await expect(markers).toHaveCount(0);
-  const blankKeys = { '': 'Empty key', '  ': 'Space key' };
-  const blankSubmission = await page.evaluate(
-    (data) =>
-      (window as unknown as { humagent: PageApi }).humagent.submit({ data }),
-    blankKeys,
-  );
-  await expect(page.locator('.toggle-count')).toHaveText('2');
-  const refusals = await page.evaluate(async (limit) => {
-    const api = (window as unknown as { humagent: PageApi }).humagent;
-    const refusal = (input: unknown) =>
-      api.submit(input).then(
-        () => '',
-        (error: Error) => error.message,
-      );
-    return [
-      await refusal({ data: ['not', 'an', 'object'] }),
-      await refusal({ data: {}, comment: 'x'.repeat(limit + 1) }),
-    ];
-  }, LIMITS.comment);
-  expect(refusals[0]).toBe('The data must be a JSON object.');
-  expect(refusals[1]).toContain(
-    `Comment must be 0–${LIMITS.comment} characters`,
-  );
-  await expect(page.locator('.toggle-count')).toHaveText('2');
   await page.evaluate(() => {
     history.replaceState(null, '', location.pathname);
     delete document.body.dataset.windowEvent;
@@ -191,7 +162,6 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(idle).toBeVisible();
   await expect(composer.locator('.agent-hint code')).toHaveText('/humagent');
-  await expect(drafts.first()).toContainText('Page submission');
 
   await page.keyboard.press('ArrowUp');
   await expect(hint).toHaveText(/^Element (\d+) of \1\./);
@@ -266,14 +236,14 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await expect(instruction).not.toBeFocused();
   await link.click();
   await field.fill('Keep this until the second press.');
-  await submit.click();
+  const outside = page.locator('#controls-title');
+  await outside.click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Keep this until the second press.');
   await expect(panel).toHaveClass(/shake/);
-  await submit.click();
+  await outside.click();
   await expect(panel).toBeHidden();
-  await expect(result).toHaveText('Saved draft ' + submitted);
-  await expect(drafts).toHaveCount(2);
+  await expect(drafts).toHaveCount(0);
   await page.locator('body').dispatchEvent('keydown', { key: 'Escape' });
   await expect(button).toBeFocused();
   await expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -291,7 +261,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   });
   await button.click();
 
-  const form = page.getByRole('form', { name: 'Launch questionnaire' });
+  const form = page.getByRole('form', { name: 'Build interactive plan' });
   await form.scrollIntoViewIfNeeded();
   const formPoint = await form.evaluate((element: HTMLFormElement) => {
     element.id = 'closest-form';
@@ -426,7 +396,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
 
   // The current file position cannot resolve an ambiguous target from an older revision.
   const { pending } = (await client.view({})).session;
-  const { context } = pending.find((draft) => draft.id === submitted)!;
+  const { context } = pending[0]!;
   await page.evaluate(() => {
     const group = document.createElement('div');
     group.id = 'revision-targets';
@@ -490,7 +460,7 @@ test('the demo browses, selects several elements, submits from page code, sends,
   await panel.getByRole('button', { name: 'Close' }).click();
   if (!('receipt' in delivery)) throw new Error('Missing receipt');
   const reviews = delivery.feedback.flatMap((feedback) => feedback.reviews);
-  expect(reviews).toHaveLength(4);
+  expect(reviews).toHaveLength(2);
   for (const review of reviews)
     expect(review.context.viewport?.pixelRatio).toBe(2);
   const byComment = (text: string) =>
@@ -505,25 +475,6 @@ test('the demo browses, selects several elements, submits from page code, sends,
     'Ship your next idea faster.',
     'Plan',
     'Release notes in one click.',
-  ]);
-  expect(reviews.find(({ id }) => id === submitted)).toMatchObject({
-    tool: 'form',
-    targets: [],
-    data: { plan: 'pilot-first', channels: ['email', 'web'] },
-    summary: {
-      title: 'Page submission',
-      items: [
-        { label: 'plan', value: 'pilot-first' },
-        { label: 'channels', value: ['email', 'web'] },
-      ],
-      comment: 'Revise the launch plan. Do not execute it.',
-    },
-  });
-  const blankReview = reviews.find(({ id }) => id === blankSubmission);
-  expect(blankReview?.data).toEqual(blankKeys);
-  expect(blankReview?.summary.items).toEqual([
-    { label: 'Field', value: 'Empty key' },
-    { label: 'Field', value: 'Space key' },
   ]);
 
   // A stopped server shows the banner. Retry opens a socket at once.
