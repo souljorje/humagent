@@ -99,12 +99,21 @@ function savedShape(
   return { editable: changes.every(Boolean), changes };
 }
 
-/** The tools of a session: the core comment, then the plugins. */
+/** The tools of a session: the core comment, then the plugins. Each ID and each trigger belongs to one tool. */
 export function pluginRegistry(plugins: readonly Plugin[]) {
   const registry = new Map<string, Plugin>([[COMMENT_TOOL, comment]]);
+  const triggers = new Map<string, string>();
   for (const plugin of plugins) {
     if (plugin.id === FORM_TOOL || plugin.id === COMMENT_TOOL)
       throw new Error(`The tool ID "${plugin.id}" is reserved for the core.`);
+    if (registry.has(plugin.id))
+      throw new Error(`Two tools use the ID "${plugin.id}".`);
+    const other = plugin.trigger && triggers.get(plugin.trigger);
+    if (other)
+      throw new Error(
+        `The tools "${other}" and "${plugin.id}" use the same trigger.`,
+      );
+    if (plugin.trigger) triggers.set(plugin.trigger, plugin.id);
     registry.set(plugin.id, plugin);
   }
   return registry;
