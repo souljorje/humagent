@@ -23,5 +23,5 @@ Humagent 0.5.0 redesigns the page overlay and the feedback format.
 - The delivery format changed. Each review has `tool`, `targets`, `changes`, `summary`, and `context`, and `kind` is gone. Read [Feedback format](https://github.com/souljorje/humagent/blob/main/docs/reference.md#feedback-format). Update the agent skill with `npx skills update humagent`.
 - `window.humagent.submit()` is gone. Use a page form with `data-humagent-form` for structured answers.
 - `humagent end` refuses to end a session with pending drafts. Add `--discard` to remove them. Unfinished sent feedback stays for the agent.
-- `humagent/feedback` is now `humagent/protocol`. Change your imports.
+- `humagent/feedback` is now `humagent/protocol`. It exports the delivery types and the schemas that validate a delivery. Change your imports.
 - The root `humagent` import is gone. It exported the server. Start the server with the `humagent` command.

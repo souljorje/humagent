@@ -26,7 +26,7 @@ The agent uses the main server origin and a control token. The owner uses the se
 | Path | Responsibility |
 | --- | --- |
 | `src/cli/` | Starts or finds the server. Opens the owner's page and reports results to the agent. |
-| `src/protocol/` | Defines operation schemas, roles, and CLI metadata. The typed client, server routes, and agent commands use this registry. |
+| `src/protocol/` | Defines operation schemas, roles, and CLI metadata. The typed client, server routes, and agent commands use this registry. `public.ts` is the public `humagent/protocol` entry. |
 | `src/server/server.ts` | Starts the main listener for agent operations. |
 | `src/server/bridge/` | Authorizes requests, validates RPC input, and runs the agent's `wait` stream. |
 | `src/server/runtime.ts` | Coordinates page servers, waiting agents, and updates after writes. |
@@ -75,4 +75,4 @@ flowchart LR
 
 ## Agent integrations
 
-The CLI uses the same typed client that `humagent/protocol` exports. Evaluate Code Mode first for future agent integrations. Revisit a dedicated MCP adapter if an integration needs native MCP tools.
+`humagent/protocol` exports the agent operation types, the wait results, the delivery types, and the schemas that validate a delivery. The typed client stays internal. The CLI uses it. Evaluate Code Mode first for future agent integrations. Revisit a dedicated MCP adapter if an integration needs native MCP tools.

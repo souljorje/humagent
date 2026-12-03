@@ -183,8 +183,16 @@ export const operations = defineOperations({
 });
 
 export type Name = keyof typeof operations;
+/** The operations that the agent can call. */
+export type AgentName = {
+  [K in Name]: 'agent' extends (typeof operations)[K]['roles'][number]
+    ? K
+    : never;
+}[Name];
 export type Input<K extends Name> = z.input<(typeof operations)[K]['input']>;
 export type Output<K extends Name> = (typeof operations)[K]['output'];
+export type AgentInput<K extends AgentName> = Input<K>;
+export type AgentOutput<K extends AgentName> = Output<K>;
 
 /** Check membership before using an operation name from a request. */
 export function isOperation(name: string): name is Name {

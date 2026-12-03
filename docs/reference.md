@@ -123,7 +123,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Feedback format
 
-Each **Send** delivers one feedback. A `feedback` result holds `session`, `source`, `receipt`, and `feedback[]`. The schema is in `src/protocol/schemas.ts`.
+Each **Send** delivers one feedback. A `feedback` result holds `session`, `source`, `receipt`, and `feedback[]`. TypeScript code can import the types and `deliverySchema` from `humagent/protocol`.
 
 ```json
 {

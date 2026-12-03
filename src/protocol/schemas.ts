@@ -50,7 +50,6 @@ const reviewFields = {
         pixelRatio: z.optional(z.number()),
       }),
     ),
-    sourceHints: z.optional(jsonValue),
   }),
   data: z.optional(jsonValue),
 };
@@ -128,14 +127,17 @@ export const openOnlyResult = z.object({
   status: z.optional(z.never()),
 });
 
+/** What a wait returns when the owner sends feedback. */
+export const delivery = z.object({
+  ...waitSession,
+  status: z.literal('feedback'),
+  source,
+  receipt: z.string(),
+  feedback: z.readonly(z.array(feedbackBatch)),
+});
+
 export const waitResult = z.union([
-  z.object({
-    ...waitSession,
-    status: z.literal('feedback'),
-    source,
-    receipt: z.string(),
-    feedback: z.readonly(z.array(feedbackBatch)),
-  }),
+  delivery,
   z.object({
     ...waitSession,
     status: z.enum(['ended', 'interrupted']),

@@ -6,6 +6,7 @@ import type { AgentState, agentView, ownerView } from '@/session';
 export { AGENT_STATES } from '@/session';
 
 import type {
+  delivery,
   errorBody,
   opened,
   openOnlyResult,
@@ -80,5 +81,8 @@ export type OpenedSession = Readonly<z.infer<typeof opened>>;
 /** An open-only wait can also carry the view after receipt completion. */
 export type OpenOnlyResult = Readonly<z.infer<typeof openOnlyResult>>;
 export type WaitResult = Readonly<z.infer<typeof waitResult>>;
+export type Delivery = Readonly<z.infer<typeof delivery>>;
+/** One Send as the agent receives it. */
+export type DeliveredFeedback = Delivery['feedback'][number];
 export type WaitFrame = Readonly<z.infer<typeof waitFrame>>;
 export type WaitEvent = Exclude<WaitFrame, { event: 'error' }>;

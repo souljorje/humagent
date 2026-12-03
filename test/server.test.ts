@@ -13,7 +13,7 @@ import {
   OWNER_KEY_HEADER,
   RPC_PATH,
   RpcError,
-} from '../dist/node/protocol.js';
+} from '../src/protocol';
 import {
   agentClient,
   cli,

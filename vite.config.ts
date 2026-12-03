@@ -29,9 +29,11 @@ export default defineConfig({
         rolldownOptions: {
           input: {
             cli: '/cli/index.ts',
-            protocol: '/protocol/index.ts',
+            protocol: '/protocol/public.ts',
           },
-          plugins: [dts({ generator: 'tsrs' })],
+          plugins: [
+            dts({ generator: 'tsrs', entry: 'src/protocol/public.ts' }),
+          ],
           preserveEntrySignatures: 'strict',
           output: { chunkFileNames: '[name]-[hash].js' },
         },

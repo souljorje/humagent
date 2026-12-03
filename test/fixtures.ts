@@ -13,7 +13,7 @@ import {
   type OpenedSession,
   type OpenOnlyResult,
   type WaitEvent,
-} from '../dist/node/protocol.js';
+} from '../src/protocol';
 
 const local = fileURLToPath(new URL('../.local/', import.meta.url));
 export const cli = fileURLToPath(

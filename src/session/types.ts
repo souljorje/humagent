@@ -34,7 +34,6 @@ export interface Context {
     /** The `devicePixelRatio` of the page window. */
     readonly pixelRatio?: number;
   };
-  readonly sourceHints?: Json;
 }
 
 export interface ChangeInput {

@@ -1,6 +1,7 @@
 export { apply, createSession, isIdleExpired } from './model';
 export { AGENT_STATES, type AgentState, agentView, ownerView } from './views';
 export type {
+  Change,
   ChangeInput,
   Context,
   Feedback,
