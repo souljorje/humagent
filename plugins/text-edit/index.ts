@@ -1,6 +1,6 @@
 import type { DraftInput, Plugin, ViewContext } from 'humagent/plugin';
 
-import manifest from './humagent.json';
+import manifest from '@/shared/text-edit.json';
 
 function select(range: Range) {
   const selection = document.getSelection();

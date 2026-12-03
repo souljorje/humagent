@@ -1,17 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type {
-  Client,
-  Input,
-  Name,
-  OpenedSession,
-  operations,
-  WaitResult,
-} from '@/protocol';
+import type { Client } from '@/protocol/client';
+import type { OpenedSession, WaitResult } from '@/protocol/contracts';
+import type { AgentName, Input } from '@/protocol/operations';
 import { MANIFEST } from '@/server/assets';
-import { connect } from '@/server/client';
-import { isHtml, isUrl } from '@/server/pages/sources';
+import { connect, isHtml, isUrl } from '@/server/client';
 import { readRecord, waitForRelease } from '@/server/record';
 import { runtimeName, runtimeVersion, version } from '@/server/version';
 import { ensure } from '@/shared/validate';
@@ -21,13 +15,7 @@ import type { Options } from './options';
 import { output } from './output';
 import { service } from './service';
 
-export type AgentCommand = {
-  [K in Name]: 'agent' extends (typeof operations)[K]['roles'][number]
-    ? K
-    : never;
-}[Name];
-
-type Runner<K extends AgentCommand> = (
+type Runner<K extends AgentName> = (
   input: Input<K>,
   options: Options,
 ) => Promise<void>;
@@ -114,7 +102,7 @@ async function stop(_: Input<'stop'>, { directory }: Options) {
   await output(result);
 }
 
-export const agentRunners: { [K in AgentCommand]: Runner<K> } = {
+export const agentRunners: { [K in AgentName]: Runner<K> } = {
   wait: runWait,
   status,
   async end(input, { directory }) {

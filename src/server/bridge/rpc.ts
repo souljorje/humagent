@@ -1,11 +1,11 @@
-import type { Hono } from 'hono';
+import type { Env, Hono } from 'hono';
 
-import { isOperation, type Operation, operations, RPC_ROUTE } from '@/protocol';
-import type { Env } from '@/server/listener';
-import type { Runtime } from '@/server/runtime';
+import { type Actor, authorize } from '@/application/access';
+import type { ApplicationPorts } from '@/application/ports';
+import { RPC_ROUTE } from '@/protocol/contracts';
+import { isOperation, type Operation, operations } from '@/protocol/operations';
 import { ensure } from '@/shared/validate';
 
-import { type Access, authorize } from './access';
 import { handlers } from './handlers';
 import { JSON_HEADERS, jsonBody, notFound } from './http';
 import { waitResponse } from './wait';
@@ -16,41 +16,33 @@ function parseInput<S extends Operation['input']>(schema: S, body: unknown) {
   return input.data;
 }
 
-export function registerRpc(
-  app: Hono<Env>,
-  runtime: Runtime,
-  access: Access,
-  origin: () => string,
+export function registerRpc<E extends Env>(
+  app: Hono<E>,
+  ports: ApplicationPorts,
+  authenticate: (request: Request) => Actor,
 ) {
   app.post(RPC_ROUTE, async ({ req }) => {
-    authorize(req.raw, origin(), access);
+    const actor = authenticate(req.raw);
     const name = req.param('operation');
     if (!isOperation(name)) notFound();
     const operation: Operation = operations[name];
-    ensure(
-      operation.roles.includes(access.role),
-      'Operation is forbidden on this origin',
-      'FORBIDDEN',
-      403,
-    );
+    authorize(name, actor);
     const body = await jsonBody(req.raw);
     if (name === 'wait')
       return waitResponse(
         parseInput(operations.wait.input, body),
-        runtime,
+        ports,
+        actor,
         req.raw,
       );
     // The handlers and schemas have the same key. This is the dynamic dispatch boundary.
     const run = handlers[name] as (
+      ports: ApplicationPorts,
+      actor: Actor,
       input: unknown,
-      runtime: Runtime,
-      access: Access,
     ) => unknown;
-    return Response.json(
-      run(parseInput(operation.input, body), runtime, access),
-      {
-        headers: JSON_HEADERS,
-      },
-    );
+    return Response.json(run(ports, actor, parseInput(operation.input, body)), {
+      headers: JSON_HEADERS,
+    });
   });
 }

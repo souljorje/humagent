@@ -1,6 +1,6 @@
-/** Save the answers of a keyed form as one draft for each key. */
-import type { Context, Summary } from '@/session';
 import { cloneJson, type ObjectValue } from '@/shared/json';
+/** Save the answers of a keyed form as one draft for each key. */
+import type { Context, Summary } from '@/shared/reviews';
 import { formTool } from '@/shared/tools';
 
 import type { OwnerSession } from './session';
@@ -126,5 +126,28 @@ export function submitKeyed(
   return saves.submissions.submit(key, async () => {
     const captured = await capture();
     return captured && keyedSave(saves, key, captured);
+  });
+}
+
+export function removeKeyed(
+  saves: KeyedSaves,
+  id: string,
+  page: string,
+  reset: (key: string, page: string) => void,
+) {
+  const draft = saves.session
+    .snapshot()
+    ?.session.pending.find((item) => item.id === id);
+  const key =
+    draft?.tool === FORM_TOOL && draft.context.page === page
+      ? draft.key
+      : undefined;
+  if (key === undefined) return saves.session.removeDraft(id);
+  return saves.submissions.exclusive(key, async (discard) => {
+    if (!(await saves.session.removeDraft(id))) return false;
+    discard();
+    saves.inputs.delete(key);
+    reset(key, page);
+    return true;
   });
 }

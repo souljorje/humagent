@@ -1,4 +1,5 @@
 import { LIMITS } from '@/shared/limits';
+import type { Feedback, ReviewData, SavedReview } from '@/shared/reviews';
 
 import {
   orderChanges,
@@ -7,16 +8,7 @@ import {
   readReview,
   readReviewEdit,
 } from './reviews';
-import type {
-  Feedback,
-  Result,
-  ReviewData,
-  Role,
-  SavedReview,
-  Session,
-  SessionDetails,
-  Write,
-} from './types';
+import type { Result, Session, SessionDetails, Write } from './types';
 import { ensure, Failure, text } from './validate';
 import { deliveryView } from './views';
 
@@ -24,18 +16,6 @@ type Commit = Partial<Session>;
 type Operation<T extends Write['type']> = Extract<Write, { type: T }>;
 type DraftInput = ReviewData &
   Pick<SavedReview, 'id' | 'key' | 'marker' | 'local'>;
-
-const permissions: Record<Write['type'], Role | 'both'> = {
-  saveDraft: 'owner',
-  editDraft: 'owner',
-  removeDraft: 'owner',
-  setInstruction: 'owner',
-  send: 'owner',
-  take: 'agent',
-  complete: 'agent',
-  end: 'both',
-  clean: 'agent',
-};
 
 const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
 
@@ -301,13 +281,6 @@ function end(session: Session, write: Operation<'end'>): Session | null {
 /** Apply one write. A null session means the caller must delete the stored record. */
 export function apply(session: Session, write: Write): Result {
   try {
-    const role = permissions[write.type];
-    ensure(
-      (write.role === 'owner' || write.role === 'agent') &&
-        (role === 'both' || role === write.role),
-      'This role cannot apply the write',
-      'FORBIDDEN',
-    );
     ensure(Number.isSafeInteger(write.at), 'Invalid write time');
     if (write.type === 'clean')
       return { ok: true, session: session.ended ? null : session };

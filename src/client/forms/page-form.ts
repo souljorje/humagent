@@ -1,8 +1,8 @@
 import { FORM_TOOL, type KeyedSaves, submitKeyed } from '@/client/core/keyed';
 import { containsMatch, watchPage } from '@/client/page/mutations';
 import type { PageRoute } from '@/client/page/route';
-import type { SavedReview } from '@/session';
 import type { Json, ObjectValue } from '@/shared/json';
+import type { SavedReview } from '@/shared/reviews';
 
 import {
   type Answers,
@@ -338,37 +338,18 @@ function addedFields(records: readonly MutationRecord[]) {
   return fields;
 }
 
-function deleteDraft(binding: Binding, id: string) {
-  const { saves, route } = binding;
-  const draft = saves.session
-    .snapshot()
-    ?.session.pending.find((draft) => draft.id === id);
-  const key =
-    draft?.tool === FORM_TOOL && draft.context.page === route.address()
-      ? draft.key
-      : undefined;
-  if (!draft || key === undefined) return saves.session.removeDraft(id);
-  return saves.submissions.exclusive(key, async (discard) => {
-    const saved = await saves.session.removeDraft(id);
-    if (!saved) return false;
-    discard();
-    saves.inputs.delete(key);
-    binding.records.delete(key);
-    if (draft.context.page !== route.address()) return true;
-    const form = [...forms()].findLast(
-      (candidate) => formKey(candidate) === key,
-    );
-    if (form) {
-      binding.resetting = form;
-      try {
-        HTMLFormElement.prototype.reset.call(form);
-      } finally {
-        binding.resetting = undefined;
-      }
-      showStatus(form, '');
-    }
-    return true;
-  });
+function discardForm(binding: Binding, key: string, page: string) {
+  binding.records.delete(key);
+  if (page !== binding.route.address()) return;
+  const form = [...forms()].findLast((candidate) => formKey(candidate) === key);
+  if (!form) return;
+  binding.resetting = form;
+  try {
+    HTMLFormElement.prototype.reset.call(form);
+  } finally {
+    binding.resetting = undefined;
+  }
+  showStatus(form, '');
 }
 
 export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
@@ -413,7 +394,7 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
       binding.saved = readSnapshot(drafts, route.address());
       if (initial) restoreInitial(binding);
     },
-    deleteDraft: (id: string) => deleteDraft(binding, id),
+    discard: (key: string, page: string) => discardForm(binding, key, page),
     unfinished: () =>
       !saves.session.snapshot()?.session.ended &&
       // A refused answer counts even after its form left the page.

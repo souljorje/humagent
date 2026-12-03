@@ -5,9 +5,9 @@ import path from 'node:path';
 
 import type { DocumentAssets } from '@/server/assets';
 import { notFound } from '@/server/bridge/http';
-import { noStore } from '@/server/http-headers';
 import { checkSegments } from '@/server/paths';
 import type { Session } from '@/session';
+import { noStore } from '@/shared/http-headers';
 import { ensure } from '@/shared/validate';
 
 import {

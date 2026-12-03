@@ -10,20 +10,21 @@ import { createNodeWebSocket } from '@hono/node-ws';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 
+import type { Owner } from '@/application/access';
 import {
   LIVE_HEARTBEAT_MS,
   LIVE_PATH,
   type LiveMessage,
   type LiveSnapshot,
   OPEN_PATH,
-} from '@/protocol';
+} from '@/protocol/contracts';
 import { ASSET_PREFIX, type Assets } from '@/server/assets';
-import { authorizeLive } from '@/server/bridge/access';
+import { authenticateLive } from '@/server/auth';
 import { fail, notFound } from '@/server/bridge/http';
-import { noStore } from '@/server/http-headers';
 import { closeListener, type Env, listen } from '@/server/listener';
 import { checkEntryPath, isReserved, requestPath } from '@/server/paths';
 import { version } from '@/server/version';
+import { noStore } from '@/shared/http-headers';
 import { ensure, Failure } from '@/shared/validate';
 
 import { JOIN_POLICY, joinDocument } from './documents';
@@ -141,17 +142,20 @@ export interface PageServer {
   close(): Promise<void>;
 }
 
+type LiveEnv = Env & { Variables: { actor: Owner } };
+
 export async function startPageServer(
   { entryPath, fallback, upgrade, revision: read }: PageSource,
+  session: string,
   key: string,
   { assets, join }: Assets,
-  snapshot: () => LiveSnapshot | undefined,
-  register: (app: Hono<Env>, origin: () => string) => void,
+  snapshot: (actor: Owner) => LiveSnapshot | undefined,
+  register: (app: Hono<LiveEnv>, origin: () => string) => void,
   port = 0,
 ): Promise<PageServer> {
   let origin = '';
   let closing: Promise<void> | undefined;
-  const app = new Hono<Env>().onError(fail).notFound(notFound);
+  const app = new Hono<LiveEnv>().onError(fail).notFound(notFound);
   register(app, () => origin);
 
   const sockets = new Set<WSContext>();
@@ -172,16 +176,16 @@ export async function startPageServer(
         'UPGRADE_REQUIRED',
         426,
       );
-      authorizeLive(c.req.raw, origin, key);
+      c.set('actor', authenticateLive(c.req.raw, origin, key, session));
       await next();
     },
-    upgradeWebSocket(({ req }) => ({
+    upgradeWebSocket(({ req, var: { actor } }) => ({
       onOpen(_, socket) {
         if (closing) {
           socket.close(1001);
           return;
         }
-        const value = snapshot();
+        const value = snapshot(actor);
         if (!value) {
           socket.close(1008);
           return;

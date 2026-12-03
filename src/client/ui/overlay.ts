@@ -2,12 +2,21 @@ import { comment } from '@/client/comment';
 import { createElement, isComposing, setText } from '@/client/dom';
 import { effect, type Signal, signal } from '@/client/signal';
 import type { DraftInput, Plugin, ViewContext } from '@/plugin-api';
-import type { Context, SavedReview } from '@/session';
 import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
+import type { Context, SavedReview } from '@/shared/reviews';
 import { formTool } from '@/shared/tools';
 
+import {
+  busy,
+  confirmBlock,
+  confirmDraft,
+  type DraftController,
+  type DraftEditor,
+  draftIsPending,
+  removeDraft,
+} from '../core/drafts';
 import type { DraftAvailability, SendFlowView } from '../core/send';
 import { type OwnerState, writeBlock } from '../core/session';
 import { type FieldEntries, type FormModel, formModel } from '../forms/model';
@@ -40,18 +49,13 @@ const GAP = 10;
 const EDITABLE = 'input,textarea,select';
 
 /** An open tool editor. Its targets are the selection. */
-interface Editor {
-  readonly plugin: Plugin;
-  readonly draft?: SavedReview;
-  readonly error: Signal<string>;
+interface Editor extends DraftEditor {
   form?: FormModel;
   /** Aborts when the view closes. */
   controller?: AbortController;
   cleanup?: () => void;
   inline?: HTMLElement;
-  submitting?: boolean;
   baseline?: string;
-  deleting?: boolean;
   save?: { readonly input: DraftInput | undefined; readonly label: string };
 }
 
@@ -63,8 +67,6 @@ function editorOf(view: { readonly open: () => OpenPanel | undefined }) {
   return current && 'plugin' in current ? current : undefined;
 }
 
-/** A save or delete of the editor is in flight. */
-const busy = (editor: Editor) => !!(editor.submitting || editor.deleting);
 /** Marker points, the element of each selected target, and the status of each draft. */
 type PageInspection = NonNullable<ReturnType<Page['inspect']>>;
 const NO_DRAFTS: ReadonlySet<string> = new Set();
@@ -79,14 +81,7 @@ const NO_FIELDS: FieldEntries = new Map();
 interface Actions {
   readonly feedback: SendFlowView;
   readonly retry: () => void;
-  readonly delete: (id: string) => Promise<boolean>;
-
-  readonly save: (
-    plugin: Plugin,
-    selection: SelectionContext | undefined,
-    input: DraftInput,
-    draft?: SavedReview,
-  ) => Promise<boolean>;
+  readonly drafts: DraftController;
 }
 
 interface Overlay {
@@ -164,7 +159,9 @@ function closePanel(view: Overlay, focus = true) {
   const current = open();
   if (
     !current ||
-    ('plugin' in current && current.submitting && draftIsPending(view, current))
+    ('plugin' in current &&
+      current.submitting &&
+      draftIsPending(view.session, current))
   )
     return false;
   if ('plugin' in current) {
@@ -210,13 +207,6 @@ function dirty(view: Overlay, current: Editor) {
   return current.baseline !== editorValues(view, current);
 }
 
-function draftIsPending(view: Overlay, { draft }: Editor) {
-  return (
-    !draft ||
-    view.session.snapshot()?.session.pending.some(({ id }) => id === draft.id)
-  );
-}
-
 function selecting(view: Overlay) {
   return (
     view.expanded() &&
@@ -241,62 +231,27 @@ function protectInput(view: Overlay) {
   return true;
 }
 
-async function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
-  if (
-    view.open() !== current ||
-    current.submitting ||
-    current.deleting ||
-    !draftIsPending(view, current)
-  )
-    return false;
-  const blocked = writeBlock(view.session);
-  if (blocked || view.selection()?.invalidated) {
-    current.error.set(blocked ?? TARGET_UNAVAILABLE);
-    return false;
-  }
-  current.error.set('');
-  const comment =
-    current.plugin.comment === false
-      ? current.draft?.summary.comment
-      : view.field.value.trim();
-  current.submitting = true;
+function freezeEditor(view: Overlay, current: Editor) {
   updateEditorSave(view, current);
   const editable = current.inline?.getAttribute('contenteditable');
   if (editable != null)
     current.inline?.setAttribute('contenteditable', 'false');
-  let saved: boolean;
-  try {
-    const data = input.data === undefined ? current.form?.values() : input.data;
-    saved = await view.actions.save(
-      current.plugin,
-      view.selection(),
-      {
-        ...input,
-        data,
-        comment,
-      },
-      current.draft,
-    );
-    if (!saved) {
-      const message = view.session.error();
-      current.error.set(message || 'The draft could not be saved.');
-      if (
-        view.session.connection() === 'connected' &&
-        !view.session.snapshot()?.session.ended
-      )
-        view.session.error.set('');
-    }
-  } catch (cause) {
-    current.error.set(errorMessage(cause) || 'The draft could not be saved.');
-    return false;
-  } finally {
-    current.submitting = false;
+  return () => {
     updateEditorSave(view, current);
     if (editable != null)
       current.inline?.setAttribute('contenteditable', editable);
-  }
-  if (saved && view.open() === current) closePanel(view);
-  return saved;
+  };
+}
+
+function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
+  return confirmDraft(view.actions.drafts, current, input, {
+    active: () => editorOf(view),
+    selection: view.selection,
+    comment: () => view.field.value,
+    data: () => current.form?.values(),
+    freeze: () => freezeEditor(view, current),
+    close: () => closePanel(view),
+  });
 }
 
 function editorSaveState(view: Overlay, current: Editor) {
@@ -305,11 +260,9 @@ function editorSaveState(view: Overlay, current: Editor) {
   const label = current.save?.label ?? 'Save';
   let input: DraftInput | undefined;
   if (
-    !current.submitting &&
-    !current.deleting &&
-    draftIsPending(view, current) &&
-    !writeBlock(view.session) &&
-    !view.selection()?.invalidated &&
+    !busy(current) &&
+    draftIsPending(view.session, current) &&
+    !confirmBlock(view.session, view.selection()) &&
     (!current.draft || dirty(view, current))
   ) {
     if (current.save) input = current.save.input;
@@ -854,7 +807,9 @@ function updatePanel(view: Overlay) {
       : 'Add a comment…';
     field.hidden = plugin.comment === false;
     field.readOnly =
-      !!blocked || !!selection?.invalidated || !draftIsPending(view, current);
+      !!blocked ||
+      !!selection?.invalidated ||
+      !draftIsPending(view.session, current);
     updateEditorSave(view, current);
     const message = selection?.invalidated
       ? TARGET_UNAVAILABLE
@@ -1088,18 +1043,13 @@ function updateComment(view: Overlay) {
   placeOpenPanel(view);
 }
 
-async function deleteReview(view: Overlay, id: string) {
-  const current = editorOf(view);
-  if (current && busy(current)) return;
-  const editor = current?.draft?.id === id ? current : undefined;
-  if (editor) editor.deleting = true;
-  let saved: boolean;
-  try {
-    saved = await view.actions.delete(id);
-  } finally {
-    if (editor) editor.deleting = false;
-  }
-  if (saved && editor && view.open() === editor) closePanel(view);
+function deleteReview(view: Overlay, id: string) {
+  removeDraft(
+    view.actions.drafts,
+    id,
+    () => editorOf(view),
+    () => closePanel(view),
+  );
 }
 
 /** A tool without an icon shows the first letter of its label, so it never looks like another tool. */

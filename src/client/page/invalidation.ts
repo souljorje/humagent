@@ -1,4 +1,4 @@
-import type { Target } from '@/session';
+import type { Target } from '@/shared/reviews';
 
 import { containsMatch } from './mutations';
 

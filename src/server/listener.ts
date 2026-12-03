@@ -6,13 +6,14 @@ import type { Hono } from 'hono';
 
 import { Failure } from '@/shared/validate';
 
-import { fail, sendFailure } from './bridge/http';
+import { fail } from './bridge/http';
 import {
   checkSegments,
   isReserved,
   type RequestPath,
   requestPath,
 } from './paths';
+import { sendFailure } from './response';
 
 export interface Env {
   Bindings: { incoming: IncomingMessage };
@@ -44,7 +45,11 @@ async function respond(
   await handle(req, res);
 }
 
-export async function listen(app: Hono<Env>, port = 0, fallback?: Fallback) {
+export async function listen<E extends Env>(
+  app: Hono<E>,
+  port = 0,
+  fallback?: Fallback,
+) {
   let origin = '';
   const handle = getRequestListener(
     (request, env) => {

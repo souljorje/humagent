@@ -1,14 +1,14 @@
 import { createElement } from '@/client/dom';
 import { textDiff } from '@/client/text-diff';
 import type { Plugin } from '@/plugin-api';
-import type { Context, SavedReview, Target } from '@/session';
 import type { MarkerPosition } from '@/shared/marker';
+import type { Context, SavedReview, Target } from '@/shared/reviews';
 
 import { pluginFailure, type ReviewIngress } from '../reviews';
 import { restoreAnchor, textRuns } from './anchors';
 import { invalidates, watchLocator } from './invalidation';
 import { readPageMutations, watchPage, writePage } from './mutations';
-import { previewContent } from './plugin-styles';
+import { wrapPreview } from './plugin-styles';
 import { applyPreviews, type PreviewChange, undoPreviews } from './previews';
 import type { PageRoute } from './route';
 import {
@@ -337,7 +337,7 @@ function prepareChanges(
       element,
       textNode: content?.text?.node,
       textNodeIndex: content?.text?.index,
-      preview: (node) => previewContent(sheet, node),
+      preview: (node) => wrapPreview(sheet, node),
     });
     if (!prepared) return [];
     const wasVisible = change.type === 'remove' && isVisible(element);

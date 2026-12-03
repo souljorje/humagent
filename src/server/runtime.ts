@@ -1,46 +1,42 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
+import path from 'node:path';
 
-import type { Hono } from 'hono';
+import { OperationError } from '@/application/errors';
+import type {
+  ApplicationPorts,
+  OpenPage,
+  SourceTarget,
+  Waiter,
+} from '@/application/ports';
+import { liveView, sweepIdle } from '@/application/sessions';
+import { OPEN_PATH } from '@/protocol/contracts';
+import type { Session } from '@/session';
+import type {
+  LiveSnapshot,
+  OpenedSession,
+  WaitResult,
+} from '@/shared/snapshots';
+import { ensure, Failure } from '@/shared/validate';
 
-import {
-  type LiveSnapshot,
-  OPEN_PATH,
-  type OpenedSession,
-  type OwnerSnapshot,
-  type WaitResult,
-} from '@/protocol';
-import {
-  agentView,
-  isIdleExpired,
-  ownerView,
-  type Role,
-  type Session,
-  type Write,
-} from '@/session';
-import { agentState, canSend } from '@/session/views';
-import { ensure } from '@/shared/validate';
-
+import { appTarget } from './app-url';
 import { type Assets, loadAssets } from './assets';
-import { closeListener, type Env } from './listener';
+import { authenticate } from './auth';
+import { registerRpc } from './bridge/rpc';
+import { closeListener } from './listener';
 import { bindFileSource } from './pages/files';
 import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
-import type { PageSource } from './pages/sources';
+import { fileSourceOf, isUrl, type PageSource } from './pages/sources';
 import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
-import {
-  commit,
-  getSession,
-  openStore,
-  type Store,
-  write,
-} from './sessions/store';
+import { commit, openStore, type Store } from './sessions/store';
 
 const SWEEP_INTERVAL = 60_000;
 
-export type Waiter = PromiseWithResolvers<WaitResult> & {
-  readonly signal: AbortSignal;
+type BoundPage = PageServer & OpenPage;
+
+type Registration = Waiter & {
   readonly onAbort: () => void;
 };
 
@@ -50,44 +46,16 @@ export interface Runtime {
   readonly claim: Claim;
   readonly store: Store;
   readonly assets: Assets;
-  readonly registerOwnerRoutes: (
-    app: Hono<Env>,
-    session: Session,
-    origin: () => string,
-  ) => void;
-  readonly pages: Map<string, Promise<PageServer>>;
+  readonly pages: Map<string, Promise<BoundPage>>;
   /** The last port of each session origin. */
   readonly ports: Map<string, number>;
   readonly retired: Set<Promise<void>>;
-  readonly waiting: Map<string, Waiter>;
+  readonly waiting: Map<string, Registration>;
   readonly working: Set<string>;
   origin: string;
   listener?: Server;
   sweep?: ReturnType<typeof setInterval>;
   closing?: Promise<void>;
-}
-
-export function ownerSnapshot(session: Session): OwnerSnapshot {
-  return { version: session.version, session: ownerView(session) };
-}
-
-/** Whether an agent waits on the session, and whether it works on its feedback. */
-function presence(runtime: Runtime, id: string) {
-  return { waiting: runtime.waiting.has(id), working: runtime.working.has(id) };
-}
-
-function liveSnapshot(runtime: Runtime, session: Session): LiveSnapshot {
-  const { waiting, working } = presence(runtime, session.id);
-  return {
-    ...ownerSnapshot(session),
-    agent: agentState(session, waiting, working),
-    canSend: canSend(session, waiting),
-  };
-}
-
-export function agentStatus(runtime: Runtime, session: Session) {
-  const { waiting, working } = presence(runtime, session.id);
-  return agentView(session, waiting, working);
 }
 
 /** Save the port of a session origin, and forget the ports of removed sessions. */
@@ -102,6 +70,7 @@ function rememberPort(runtime: Runtime, id: string, origin: string) {
 
 async function startPage(
   runtime: Runtime,
+  ports: ApplicationPorts,
   session: Session,
   source: PageSource,
 ) {
@@ -109,17 +78,25 @@ async function startPage(
   try {
     const page = await startPageServer(
       source,
+      id,
       sessionKey,
       runtime.assets,
-      () => {
-        const current = runtime.store.sessions.get(id);
-        return current && liveSnapshot(runtime, current);
-      },
-      (app, origin) => runtime.registerOwnerRoutes(app, session, origin),
+      (actor) => liveView(ports, actor),
+      (app, origin) =>
+        registerRpc(app, ports, (request) =>
+          authenticate(request, origin(), {
+            role: 'owner',
+            session: id,
+            key: sessionKey,
+          }),
+        ),
       runtime.ports.get(id),
     );
     rememberPort(runtime, id, page.origin);
-    return page;
+    return {
+      ...page,
+      opened: (entry?: string) => openedSession(session, page, entry),
+    };
   } catch (error) {
     runtime.pages.delete(id);
     throw error;
@@ -127,17 +104,22 @@ async function startPage(
 }
 
 /** Start the page server of a session. The wait that starts it sets the app's `Host`. */
-export function pageServer(runtime: Runtime, session: Session, host?: string) {
+async function pageServer(
+  runtime: Runtime,
+  ports: ApplicationPorts,
+  session: Session,
+  target: SourceTarget,
+) {
   const running = runtime.pages.get(session.id);
   if (running) return running;
   let source: PageSource;
   if (session.source.kind === 'url') {
-    ensure(host, 'Missing app host');
+    ensure(target.kind === 'url', 'Missing app host');
     source = bindAppSource(
       session.source.value,
       runtime.assets.page,
       [runtime.token, session.sessionKey],
-      host,
+      target.host,
     );
   } else
     source = bindFileSource(
@@ -145,13 +127,13 @@ export function pageServer(runtime: Runtime, session: Session, host?: string) {
       runtime.directory,
       runtime.assets.page,
     );
-  const started = startPage(runtime, session, source);
+  const started = startPage(runtime, ports, session, source);
   runtime.pages.set(session.id, started);
   return started;
 }
 
 /** The join page opens `entry` when it differs from the source entry page. */
-export function openedSession(
+function openedSession(
   session: Session,
   page: PageServer,
   entry?: string,
@@ -170,15 +152,20 @@ export function openedSession(
   };
 }
 
-function publish(runtime: Runtime, session: Session, removed = false) {
-  const page = runtime.pages.get(session.id);
+function publish(
+  runtime: Runtime,
+  id: string,
+  snapshot: () => LiveSnapshot,
+  removed: boolean,
+) {
+  const page = runtime.pages.get(id);
   if (!page) return;
-  const view = liveSnapshot(runtime, session);
+  const view = snapshot();
   if (!removed) {
     page.then((server) => server.publish(view)).catch(() => {});
     return;
   }
-  runtime.pages.delete(session.id);
+  runtime.pages.delete(id);
   const retired = page.then((server) => {
     server.publish(view);
     return server.close();
@@ -187,152 +174,104 @@ function publish(runtime: Runtime, session: Session, removed = false) {
   retired.finally(() => runtime.retired.delete(retired)).catch(() => {});
 }
 
-function publishCurrent(runtime: Runtime, id: string) {
-  const session = runtime.store.sessions.get(id);
-  if (session) publish(runtime, session);
-}
-
-function endedSnapshot(session: Session): Session {
-  return {
-    ...session,
-    ended: true,
-    version: session.version + 1,
-    reviews: [],
-    feedback: [],
-    instruction: '',
-  };
-}
-
-function settleEnded(runtime: Runtime, id: string) {
-  const waiter = runtime.waiting.get(id);
-  if (waiter) settle(runtime, id, waiter, { status: 'ended', session: id });
-}
-
-/** Delete the stored session, close its page, and settle its waiter as ended. */
-function removeSession(runtime: Runtime, session: Session) {
-  commit(runtime.store, null, session.id);
-  runtime.working.delete(session.id);
-  const snapshot = endedSnapshot(session);
-  settleEnded(runtime, session.id);
-  publish(runtime, snapshot, true);
-  return snapshot;
-}
-
-function sweepIdle(runtime: Runtime) {
-  const at = Date.now();
-  for (const session of runtime.store.sessions.values()) {
-    if (!isIdleExpired(session, at)) continue;
-    try {
-      removeSession(runtime, session);
-    } catch {
-      // Keep the session intact and retry at the next sweep.
-    }
-  }
-}
-
-type RuntimeWrite = Write extends infer T
-  ? T extends Write
-    ? Omit<T, 'at'>
-    : never
-  : never;
-
-export function change(
-  runtime: Runtime,
-  session: Session,
-  input: RuntimeWrite,
-) {
-  const result = write(runtime.store, session, { ...input, at: Date.now() });
-  if (!result.session)
-    return { ...result, snapshot: removeSession(runtime, session) };
-  if (!result.session.receipt) runtime.working.delete(session.id);
-  if (input.type === 'end') settleEnded(runtime, session.id);
-  if (result.session !== session) publish(runtime, result.session);
-  return { ...result, snapshot: result.session };
-}
-
-/** End a session for the agent or the owner. Return the ended session. */
-export function endSession(
+function release(
   runtime: Runtime,
   id: string,
-  role: Role,
-  discard?: boolean,
+  waiter: Registration,
+  signal: AbortSignal,
 ) {
-  const { snapshot } = change(runtime, getSession(runtime.store, id), {
-    type: 'end',
-    role,
-    discard,
-  });
-  return snapshot;
-}
-
-function release(runtime: Runtime, id: string, waiter: Waiter) {
   if (runtime.waiting.get(id) !== waiter) return false;
   runtime.waiting.delete(id);
-  waiter.signal.removeEventListener('abort', waiter.onAbort);
+  signal.removeEventListener('abort', waiter.onAbort);
   return true;
 }
 
-function settle(
+function reserve(
   runtime: Runtime,
   id: string,
-  waiter: Waiter,
-  result: WaitResult,
+  signal: AbortSignal,
+  onAbort: (waiter: Waiter) => void,
 ) {
-  if (!release(runtime, id, waiter)) return false;
-  waiter.resolve(result);
-  return true;
-}
-
-function interrupt(runtime: Runtime, id: string, waiter: Waiter) {
-  if (settle(runtime, id, waiter, { status: 'interrupted', session: id }))
-    publishCurrent(runtime, id);
-}
-
-export function reserve(runtime: Runtime, id: string, signal: AbortSignal) {
-  const waiter: Waiter = {
-    ...Promise.withResolvers<WaitResult>(),
-    signal,
-    onAbort: () => interrupt(runtime, id, waiter),
+  const pending = Promise.withResolvers<WaitResult>();
+  const waiter: Registration = {
+    result: pending.promise,
+    onAbort: () => onAbort(waiter),
+    resolve(result) {
+      if (!release(runtime, id, waiter, signal)) return false;
+      pending.resolve(result);
+      return true;
+    },
+    reject(error) {
+      if (!release(runtime, id, waiter, signal)) return false;
+      pending.reject(error);
+      return true;
+    },
   };
   runtime.waiting.set(id, waiter);
   signal.addEventListener('abort', waiter.onAbort, { once: true });
   if (signal.aborted) waiter.onAbort();
-  else publishCurrent(runtime, id);
   return waiter;
 }
 
-export function deliver(runtime: Runtime, session: Session) {
-  const { id } = session;
-  const waiter = runtime.waiting.get(id);
-  if (!waiter) return;
-  try {
-    const { delivery, session: taken } = write(runtime.store, session, {
-      type: 'take',
-      role: 'agent',
-      receipt: randomUUID(),
-      at: Date.now(),
-    });
-    if (delivery && taken) {
-      runtime.working.add(id);
-      settle(runtime, id, waiter, { ...delivery, session: id });
-      publish(runtime, taken);
+function sourceFailure(error: unknown): never {
+  if (error instanceof Failure) {
+    switch (error.code) {
+      case 'FORBIDDEN':
+      case 'INVALID_INPUT':
+      case 'INVALID_PATH':
+      case 'NOT_FOUND':
+        throw new OperationError(error.code, error.message);
     }
+  }
+  throw error;
+}
+
+function identifySource(input: string): SourceTarget {
+  if (!isUrl(input)) return { kind: 'file', value: path.resolve(input) };
+  try {
+    const { source, entry, host } = appTarget(input);
+    return { kind: 'url', value: source, entry, host };
   } catch (error) {
-    if (!release(runtime, id, waiter)) return;
-    waiter.reject(error);
-    publishCurrent(runtime, id);
+    return sourceFailure(error);
   }
 }
 
-export function createRuntime(
-  directory: string,
-  claim: Claim,
-  registerOwnerRoutes: Runtime['registerOwnerRoutes'],
-): Runtime {
+function applicationPorts(runtime: Runtime): ApplicationPorts {
+  const ports: ApplicationPorts = {
+    sessions: runtime.store.sessions,
+    readErrors: runtime.store.errors,
+    persist: (id, session) => commit(runtime.store, session, id),
+    now: Date.now,
+    newId: randomUUID,
+    newSessionKey: () => randomBytes(32).toString('hex'),
+    sourceTitle: (source) => path.basename(source.value),
+    identifySource,
+    resolveFile: (value, network) =>
+      fileSourceOf(value, runtime.directory, network).catch(sourceFailure),
+    openPage: (session, target) =>
+      pageServer(runtime, ports, session, target).catch(sourceFailure),
+    presence: (id) => ({
+      waiting: runtime.waiting.has(id),
+      working: runtime.working.has(id),
+    }),
+    setWorking: (id, working) =>
+      working ? runtime.working.add(id) : runtime.working.delete(id),
+    waiter: (id) => runtime.waiting.get(id),
+    reserve: (id, signal, onAbort) => reserve(runtime, id, signal, onAbort),
+    publish: (id, view, removed) => publish(runtime, id, view, removed),
+    closing: () => !!runtime.closing,
+    stop: () => {
+      // Let the stop reply leave before closing the listener.
+      setTimeout(() => closeRuntime(runtime), 25);
+    },
+  };
+  return ports;
+}
+
+export function createRuntime(directory: string, claim: Claim) {
   const runtime: Runtime = {
     directory,
     claim,
-    registerOwnerRoutes,
     assets: loadAssets(),
     token: randomBytes(32).toString('hex'),
     store: openStore(directory),
@@ -343,13 +282,15 @@ export function createRuntime(
     working: new Set(),
     origin: '',
   };
-  runtime.sweep = setInterval(sweepIdle, SWEEP_INTERVAL, runtime).unref();
-  return runtime;
+  const ports = applicationPorts(runtime);
+  sweepIdle(ports, true);
+  runtime.sweep = setInterval(sweepIdle, SWEEP_INTERVAL, ports).unref();
+  return { runtime, ports };
 }
 
 async function shutDown(runtime: Runtime) {
   clearInterval(runtime.sweep);
-  for (const [id, waiter] of runtime.waiting) interrupt(runtime, id, waiter);
+  for (const waiter of runtime.waiting.values()) waiter.onAbort();
   try {
     const pages = Array.from(runtime.pages.values(), async (page) =>
       (await page).close(),

@@ -1,6 +1,6 @@
-import type { ServerResponse } from 'node:http';
-
-import { noStore } from '@/server/http-headers';
+import { type ErrorCode, OperationError } from '@/application/errors';
+import type { SessionErrorCode } from '@/session';
+import { noStore } from '@/shared/http-headers';
 import { cloneJson } from '@/shared/json';
 import { ensure, Failure } from '@/shared/validate';
 
@@ -64,30 +64,47 @@ export async function jsonBody(req: Request): Promise<unknown> {
   }
 }
 
+const MODEL_STATUS = {
+  DISCARD_REQUIRED: 409,
+  DRAFT_NOT_FOUND: 404,
+  EMPTY_SEND: 400,
+  ENDED: 410,
+  INVALID_INPUT: 400,
+  INVALID_SELECTION: 400,
+  SESSION_FULL: 413,
+  STALE_DRAFT: 409,
+  STALE_RECEIPT: 409,
+} satisfies Record<SessionErrorCode, number>;
+
+const OPERATION_STATUS: Record<ErrorCode, number> = {
+  ...MODEL_STATUS,
+  AGENT_UNAVAILABLE: 409,
+  CORRUPT_SESSION: 500,
+  FORBIDDEN: 403,
+  INTERNAL_ERROR: 500,
+  INTERRUPTED: 503,
+  INVALID_PATH: 400,
+  LISTENER_ACTIVE: 409,
+  NOT_FOUND: 404,
+};
+
 export function failure(error: unknown) {
-  return error instanceof Failure
+  return error instanceof Failure || error instanceof OperationError
     ? { error: error.code, message: error.message }
     : { error: 'ERROR', message: 'Request failed' };
 }
 
-export function fail(error: unknown) {
-  return Response.json(failure(error), {
-    status: error instanceof Failure ? error.status : 500,
-    headers: JSON_HEADERS,
-  });
+export function failureStatus(error: unknown) {
+  if (error instanceof Failure) return error.status;
+  if (error instanceof OperationError) return OPERATION_STATUS[error.code];
+  return 500;
 }
 
-export function sendFailure(response: ServerResponse, error: unknown) {
-  if (response.destroyed || response.writableEnded) return;
-  if (response.headersSent) {
-    response.destroy();
-    return;
-  }
-  response.writeHead(
-    error instanceof Failure ? error.status : 500,
-    JSON_HEADERS,
-  );
-  response.end(JSON.stringify(failure(error)));
+export function fail(error: unknown) {
+  return Response.json(failure(error), {
+    status: failureStatus(error),
+    headers: JSON_HEADERS,
+  });
 }
 
 export function notFound(): never {

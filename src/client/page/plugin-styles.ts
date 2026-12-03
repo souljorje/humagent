@@ -12,10 +12,7 @@ export function pluginStyles(plugins: Iterable<Plugin>) {
   return sheets;
 }
 
-export function previewContent(
-  sheet: CSSStyleSheet | undefined,
-  content: Node,
-) {
+export function wrapPreview(sheet: CSSStyleSheet | undefined, content: Node) {
   const host = createElement('span', { dataset: { humagentUi: '' } });
   const root = host.attachShadow({ mode: 'open' });
   if (sheet) root.adoptedStyleSheets = [sheet];

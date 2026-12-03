@@ -1,9 +1,14 @@
 import { toJSONSchema, type ZodMiniType } from 'zod/mini';
 
-import { type Input, type Operation, operations } from '@/protocol';
+import {
+  type AgentName,
+  type Input,
+  type Operation,
+  operations,
+} from '@/protocol/operations';
 import { ensure } from '@/shared/validate';
 
-import { type AgentCommand, agentRunners } from './agent';
+import { agentRunners } from './agent';
 import { local } from './local';
 import { type Flag, noOpen, type Options } from './options';
 
@@ -21,13 +26,13 @@ interface Command {
 }
 
 type AgentOperations = {
-  [K in AgentCommand]: Omit<Operation, 'input'> & {
+  [K in AgentName]: Omit<Operation, 'input'> & {
     input: ZodMiniType<Input<K>>;
   };
 };
 const agentOperations: AgentOperations = operations;
 
-function agentEntry<K extends AgentCommand>(name: K): Command {
+function agentEntry<K extends AgentName>(name: K): Command {
   const operation = agentOperations[name];
   const { properties, required } = toJSONSchema(operation.input);
   const field = operation.cli?.positional?.field;
@@ -78,7 +83,7 @@ function agentEntry<K extends AgentCommand>(name: K): Command {
 }
 
 export const commands = new Map<string, Command>([
-  ...(Object.keys(agentRunners) as AgentCommand[]).map(
+  ...(Object.keys(agentRunners) as AgentName[]).map(
     (name) => [name, agentEntry(name)] as const,
   ),
   ...Object.entries(local),

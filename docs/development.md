@@ -77,7 +77,7 @@ A built-in plugin lives in `plugins/<id>/index.ts`. It is a plain object that sa
 
 - `plugins/text-edit/index.ts` is the built-in example with a trigger and an inline editor.
 - `src/client/main.ts` registers the built-in plugins. The demo loads only these.
-- `plugins/<id>/humagent.json` is the manifest. It holds only the `id`, `label`, and `guidance`. `index.ts` and `src/cli/local.ts` import it for `humagent tools`.
+- `src/shared/text-edit.json` holds the Text Edit manifest. The plugin and `humagent tools` read its `id`, `label`, and `guidance`.
 - The guidance says all that an agent needs to read and apply the reviews of the tool.
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
 - Each tool ID and each trigger belongs to one tool. The client refuses a second one.
@@ -132,7 +132,7 @@ The suite has three parts:
 | `test/cli.test.ts` | The agent loop on Node.js and Bun, `demo`, `tools`, help, version, and the Node.js version check. |
 | `test/server.test.ts`, `test/text-diff.test.ts`, `test/browser/targets.playwright.ts` | Access, file serving, request limits, the app proxy, receipts, the word diff, and target resolution. |
 
-`.oxlintrc.json` limits the imports of `src/session/` to itself and runtime-neutral shared modules.
+See [Architecture](architecture.md#boundaries) for the lint rules that enforce core imports.
 
 ## CI
 

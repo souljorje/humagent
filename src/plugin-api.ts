@@ -1,6 +1,6 @@
-/** Public types for plugins. Humagent supplies the runtime API in context. */
-import type { ChangeInput, Summary } from '@/session';
 import type { Json } from '@/shared/json';
+/** Public types for plugins. Humagent supplies the runtime API in context. */
+import type { ChangeInput, Summary } from '@/shared/reviews';
 
 export type { ChangeInput, Json, Summary };
 

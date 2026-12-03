@@ -1,6 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 
-import { LIVE_KEY_PREFIX, LIVE_PROTOCOL, OWNER_KEY_HEADER } from '@/protocol';
+import type { Actor, Owner } from '@/application/access';
+import {
+  LIVE_KEY_PREFIX,
+  LIVE_PROTOCOL,
+  OWNER_KEY_HEADER,
+} from '@/protocol/contracts';
 import { ensure } from '@/shared/validate';
 
 function equal(a: string | null, b: string) {
@@ -15,7 +20,11 @@ export type Access =
   | { role: 'agent'; token: string }
   | { role: 'owner'; session: string; key: string };
 
-export function authorize(request: Request, origin: string, access: Access) {
+export function authenticate(
+  request: Request,
+  origin: string,
+  access: Access,
+): Actor {
   const from = request.headers.get('origin');
   ensure(from === null || from === origin, 'Invalid origin', 'FORBIDDEN', 403);
   const authorized =
@@ -23,9 +32,17 @@ export function authorize(request: Request, origin: string, access: Access) {
       ? equal(request.headers.get('authorization'), `Bearer ${access.token}`)
       : equal(request.headers.get(OWNER_KEY_HEADER), access.key);
   ensure(authorized, 'Unauthorized', 'UNAUTHORIZED', 401);
+  return access.role === 'agent'
+    ? { role: 'agent' }
+    : { role: 'owner', session: access.session };
 }
 
-export function authorizeLive(request: Request, origin: string, key: string) {
+export function authenticateLive(
+  request: Request,
+  origin: string,
+  key: string,
+  session: string,
+): Owner {
   ensure(
     request.headers.get('origin') === origin,
     'Invalid origin',
@@ -45,4 +62,5 @@ export function authorizeLive(request: Request, origin: string, key: string) {
     'UNAUTHORIZED',
     401,
   );
+  return { role: 'owner', session };
 }

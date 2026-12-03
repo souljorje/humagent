@@ -1,5 +1,5 @@
-import type { Target } from '@/session';
 import { LIMITS } from '@/shared/limits';
+import type { Target } from '@/shared/reviews';
 
 type Anchor = NonNullable<Target['anchor']>;
 const CONTEXT = 32;

@@ -1,8 +1,8 @@
-/** The inputs, results, and allowed callers for each RPC operation. */
+/** The inputs and results for each RPC operation. */
 import * as z from 'zod/mini';
 
-import type { Feedback, Role } from '@/session';
 import { LIMITS } from '@/shared/limits';
+import type { Feedback } from '@/shared/reviews';
 
 import type {
   AgentView,
@@ -23,7 +23,6 @@ interface CliOptions<Field extends string = string> {
 export interface Operation {
   readonly description: string;
   readonly input: z.ZodMiniObject;
-  readonly roles: readonly Role[];
   readonly cli?: CliOptions;
   /** Carries the output type for the client and handler table. */
   readonly output: unknown;
@@ -68,7 +67,6 @@ export const operations = defineOperations({
         }),
       ),
     }),
-    roles: ['agent'],
     cli: {
       positional: { field: 'source' },
       flags: [
@@ -86,7 +84,6 @@ export const operations = defineOperations({
         .optional(sessionId())
         .check(z.meta({ description: 'Session ID' })),
     }),
-    roles: ['agent'],
     cli: { positional: { field: 'session' } },
     output: output<StatusResult>(),
   },
@@ -98,7 +95,6 @@ export const operations = defineOperations({
         .optional(z.boolean())
         .check(z.meta({ description: 'Discard pending drafts.' })),
     }),
-    roles: ['agent'],
     cli: {
       positional: { field: 'session' },
       flags: [{ name: 'discard', field: 'discard' }],
@@ -108,14 +104,12 @@ export const operations = defineOperations({
   clean: {
     description: 'Remove ended sessions.',
     input: z.strictObject({}),
-    roles: ['agent'],
     cli: {},
     output: output<{ readonly removed: number }>(),
   },
   stop: {
     description: 'Stop the server and retain saved sessions.',
     input: z.strictObject({}),
-    roles: ['agent'],
     cli: {},
     output: output<{ readonly stopped: true }>(),
   },
@@ -127,7 +121,6 @@ export const operations = defineOperations({
       marker: z.optional(marker),
       local: z.optional(jsonValue),
     }),
-    roles: ['owner'],
     output: output<OwnerSnapshot & { readonly reviewId: string }>(),
   },
   editDraft: {
@@ -137,19 +130,16 @@ export const operations = defineOperations({
       draftVersion: z.int().check(z.gt(0)),
       patch: draftPatch,
     }),
-    roles: ['owner'],
     output: output<OwnerSnapshot>(),
   },
   removeDraft: {
     description: 'Remove a pending draft from the current session.',
     input: z.strictObject({ id: nonempty() }),
-    roles: ['owner'],
     output: output<OwnerSnapshot>(),
   },
   setInstruction: {
     description: 'Set the instruction for the next Send.',
     input: z.strictObject({ instruction: z.string() }),
-    roles: ['owner'],
     output: output<OwnerSnapshot>(),
   },
   send: {
@@ -160,7 +150,6 @@ export const operations = defineOperations({
         z.array(nonempty()).check(z.maxLength(LIMITS.pending)),
       ),
     }),
-    roles: ['owner'],
     output: output<OwnerSnapshot & { readonly feedback: Feedback }>(),
   },
   endSession: {
@@ -171,23 +160,19 @@ export const operations = defineOperations({
         .optional(z.boolean())
         .check(z.meta({ description: 'Discard pending drafts.' })),
     }),
-    roles: ['owner'],
     output: output<OwnerSnapshot>(),
   },
   view: {
     description: 'Read the current owner view.',
     input: z.strictObject({}),
-    roles: ['owner'],
     output: output<OwnerSnapshot>(),
   },
 });
 
 export type Name = keyof typeof operations;
-/** The operations that the agent can call. */
+/** The operations exposed by the agent CLI. */
 export type AgentName = {
-  [K in Name]: 'agent' extends (typeof operations)[K]['roles'][number]
-    ? K
-    : never;
+  [K in Name]: 'cli' extends keyof (typeof operations)[K] ? K : never;
 }[Name];
 export type Input<K extends Name> = z.input<(typeof operations)[K]['input']>;
 export type Output<K extends Name> = (typeof operations)[K]['output'];

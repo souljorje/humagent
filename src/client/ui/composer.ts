@@ -1,6 +1,6 @@
 import { createElement, isComposing, setText } from '@/client/dom';
-import type { SavedReview } from '@/session';
 import { LIMITS } from '@/shared/limits';
+import type { SavedReview } from '@/shared/reviews';
 
 import type { DraftAvailability, SendFlowView } from '../core/send';
 import { type OwnerState, writeBlock } from '../core/session';

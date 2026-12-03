@@ -1,5 +1,5 @@
-import type { OwnerBootstrap } from '@/protocol';
-import type { Context } from '@/session';
+import type { OwnerBootstrap } from '@/protocol/contracts';
+import type { Context } from '@/shared/reviews';
 
 /** A fragment names a page only in a hash route. */
 function isHashRoute(hash: string) {

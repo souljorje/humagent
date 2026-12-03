@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RESERVED_PATH } from '@/protocol';
+import { RESERVED_PATH } from '@/protocol/contracts';
 import { ensure } from '@/shared/validate';
 
 import { version } from './version';

@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
+import { RpcError } from '../src/protocol/client-http';
 import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
   OWNER_KEY_HEADER,
   RPC_PATH,
-  RpcError,
-} from '../src/protocol';
+} from '../src/protocol/contracts';
 import {
   agentClient,
   cli,

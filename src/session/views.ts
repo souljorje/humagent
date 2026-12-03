@@ -1,5 +1,13 @@
+import type { Review, SavedReview } from '@/shared/reviews';
+import type {
+  AgentState,
+  AgentView,
+  FeedbackDelivery,
+  OwnerView,
+} from '@/shared/snapshots';
+
 import { pendingReviews, sentReviewIds } from './reviews';
-import type { Delivery, Review, SavedReview, Session } from './types';
+import type { Session } from './types';
 
 function sourceOf({ source }: Session) {
   return { kind: source.kind, value: source.value };
@@ -37,7 +45,7 @@ function reviewContent({
   };
 }
 
-export function ownerView(session: Session) {
+export function ownerView(session: Session): OwnerView {
   const sentIds = sentReviewIds(session);
   const pending: SavedReview[] = [];
   const sent: SavedReview[] = [];
@@ -53,10 +61,6 @@ export function ownerView(session: Session) {
   };
 }
 
-/** What the owner sees of the agent: no agent, waiting, holding unfinished feedback, or working on it. */
-export const AGENT_STATES = ['idle', 'connected', 'sent', 'working'] as const;
-export type AgentState = (typeof AGENT_STATES)[number];
-
 export function agentState(
   session: Session,
   waiting: boolean,
@@ -71,7 +75,11 @@ export function canSend(session: Session, waiting: boolean) {
   return !session.ended && (waiting || session.feedback.length > 0);
 }
 
-export function agentView(session: Session, waiting = false, working = false) {
+export function agentView(
+  session: Session,
+  waiting = false,
+  working = false,
+): AgentView {
   return {
     ...detailsOf(session),
     pending: pendingReviews(session).map(reviewContent),
@@ -94,7 +102,7 @@ function deliveredReview(saved: SavedReview): Review {
   };
 }
 
-export function deliveryView(session: Session): Delivery | undefined {
+export function deliveryView(session: Session): FeedbackDelivery | undefined {
   if (!session.receipt) return undefined;
   const batches = new Map(session.feedback.map((item) => [item.id, item]));
   const reviews = new Map(session.reviews.map((item) => [item.id, item]));

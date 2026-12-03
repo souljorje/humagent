@@ -4,10 +4,10 @@ import path from 'node:path';
 import { demoSource, EXAMPLES } from '@/server/assets';
 import { createServer } from '@/server/server';
 import { runtimeName, runtimeVersion, version } from '@/server/version';
+import textEdit from '@/shared/text-edit.json';
 import { commentTool, formTool, type ToolInfo } from '@/shared/tools';
 import { ensure } from '@/shared/validate';
 
-import textEdit from '../../plugins/text-edit/humagent.json';
 import { wait } from './agent';
 import { noOpen, type Options } from './options';
 import { output } from './output';

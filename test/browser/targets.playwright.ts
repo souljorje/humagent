@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { build } from 'vite';
 
-import type { Target } from '../../src/session';
+import type { Target } from '../../src/shared/reviews';
 
 type Targets = typeof import('../../src/client/page/targets');
 

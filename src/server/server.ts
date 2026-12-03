@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { Hono } from 'hono';
 
+import { authenticate } from './auth';
 import { fail, JSON_HEADERS, notFound } from './bridge/http';
 import { registerRpc } from './bridge/rpc';
 import { type Env, listen } from './listener';
@@ -22,17 +23,7 @@ export async function createServer(options: ServerOptions) {
   const claim = claimDirectory(directory);
   let runtime: Runtime | undefined;
   try {
-    const state = createRuntime(
-      directory,
-      claim,
-      (app, { id, sessionKey }, origin) =>
-        registerRpc(
-          app,
-          state,
-          { role: 'owner', session: id, key: sessionKey },
-          origin,
-        ),
-    );
+    const { runtime: state, ports } = createRuntime(directory, claim);
     runtime = state;
     const app = new Hono<Env>().onError(fail).notFound(notFound);
     app.get('/health', () =>
@@ -41,11 +32,11 @@ export async function createServer(options: ServerOptions) {
         { headers: JSON_HEADERS },
       ),
     );
-    registerRpc(
-      app,
-      state,
-      { role: 'agent', token: state.token },
-      () => state.origin,
+    registerRpc(app, ports, (request) =>
+      authenticate(request, state.origin, {
+        role: 'agent',
+        token: state.token,
+      }),
     );
     const { server, origin } = await listen(app, options.port);
     state.origin = origin;

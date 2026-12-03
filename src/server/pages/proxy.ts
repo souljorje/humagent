@@ -7,10 +7,14 @@ import net from 'node:net';
 import { type Duplex, pipeline } from 'node:stream';
 import { MIMEType } from 'node:util';
 
-import { LIVE_KEY_PREFIX, LIVE_PROTOCOL, OWNER_KEY_HEADER } from '@/protocol';
+import {
+  LIVE_KEY_PREFIX,
+  LIVE_PROTOCOL,
+  OWNER_KEY_HEADER,
+} from '@/protocol/contracts';
 import { appUrl, tryAppUrl } from '@/server/app-url';
 import type { DocumentAssets } from '@/server/assets';
-import { sendFailure } from '@/server/bridge/http';
+import { sendFailure } from '@/server/response';
 import { ensure, Failure } from '@/shared/validate';
 
 import { attachesDocument, digest, inject } from './documents';

@@ -1,9 +1,9 @@
 /** Capture and find a locator on the source page. */
 import { clickPoint } from '@/client/dom';
 import type { Plugin } from '@/plugin-api';
-import type { Target, TargetInput } from '@/session';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
+import type { Target, TargetInput } from '@/shared/reviews';
 
 import {
   anchorFromRange,

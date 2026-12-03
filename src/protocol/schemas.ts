@@ -1,8 +1,13 @@
 import * as z from 'zod/mini';
 
-import { AGENT_STATES, type Review, type ReviewInput } from '@/session';
-import { hasValidChangeTargets } from '@/session/reviews';
-import { DRAFT_EDIT_FIELDS, type DraftPatch } from '@/session/types';
+import {
+  DRAFT_EDIT_FIELDS,
+  type DraftPatch,
+  hasValidChangeTargets,
+  type Review,
+  type ReviewInput,
+} from '@/shared/reviews';
+import { AGENT_STATES } from '@/shared/snapshots';
 
 export const jsonValue = z.json();
 

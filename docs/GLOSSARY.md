@@ -11,6 +11,10 @@ Change the glossary first when a name changes.
 | source | The HTML file or local app that the owner reviews. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
+| actor | The authenticated agent or the authenticated owner of one session. |
+| application operation | A function that checks actor access and coordinates a use case through ports. |
+| port | An interface that gives an application operation access to an effect. |
+| client controller | The client code that executes owner actions and prevents conflicting commands. |
 | toolbar | The tool controls inside the compact selection editor. |
 | composer | The glass panel that shows agent activity, pending drafts, the instruction, and Send. |
 | session | One source with its saved reviews, instruction, and feedback. |
@@ -30,6 +34,7 @@ Change the glossary first when a name changes.
 | selection | The ordered list of targets the owner selected. Each target can resolve to an element after the page changes. |
 | marker | The numbered pin of a saved review on the page. |
 | preview | A text edit that the page shows in place before the agent applies it. |
+| preview wrapper | The element that applies plugin styles to a preview. |
 | revision | The version of the page's HTML. A review belongs to one revision. A stale review belongs to an older one. |
 | plugin | A module that supplies a tool. |
 | session key | The credential of one session. The join page saves it in local storage on the session origin. |

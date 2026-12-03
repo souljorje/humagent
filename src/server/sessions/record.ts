@@ -1,8 +1,9 @@
 import * as z from 'zod/mini';
 
 import { jsonValue, marker, review } from '@/protocol/schemas';
-import type { Feedback, Session } from '@/session';
+import type { Session } from '@/session';
 import { cloneJson } from '@/shared/json';
+import type { Feedback } from '@/shared/reviews';
 import { ensure, object } from '@/shared/validate';
 
 export const FORMAT = 6;

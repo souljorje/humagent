@@ -3,7 +3,7 @@ import fs from 'node:fs';
 
 import { expect, type Page, test as base } from '@playwright/test';
 
-import type { OpenOnlyResult, WaitResult } from '../../src/protocol';
+import type { OpenOnlyResult, WaitResult } from '../../src/protocol/contracts';
 import { cli, fixture } from '../fixtures';
 
 /** Run the built CLI and keep its output. */

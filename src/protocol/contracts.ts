@@ -1,18 +1,23 @@
 /** Addresses and messages shared by the server, CLI, and in-page client. */
 import type * as z from 'zod/mini';
 
-import type { AgentState, agentView, ownerView } from '@/session';
+import type { LiveSnapshot } from '@/shared/snapshots';
 
-export { AGENT_STATES } from '@/session';
+import type { errorBody, waitFrame } from './schemas';
 
-import type {
-  delivery,
-  errorBody,
-  opened,
-  openOnlyResult,
-  waitFrame,
-  waitResult,
-} from './schemas';
+export { AGENT_STATES } from '@/shared/snapshots';
+export type {
+  AgentView,
+  DeliveredFeedback,
+  Delivery,
+  LiveSnapshot,
+  OpenedSession,
+  OpenOnlyResult,
+  OwnerActivity,
+  OwnerSnapshot,
+  StatusResult,
+  WaitResult,
+} from '@/shared/snapshots';
 
 export const RESERVED_PATH = '/__humagent';
 export const RPC_PATH = `${RESERVED_PATH}/rpc`;
@@ -40,19 +45,6 @@ export interface JoinBootstrap {
   readonly sourcePath: string;
 }
 
-export interface OwnerSnapshot {
-  readonly version: number;
-  readonly session: ReturnType<typeof ownerView>;
-}
-
-/** Live state that can change without a persisted session write. */
-export interface OwnerActivity {
-  readonly agent: AgentState;
-  readonly canSend: boolean;
-}
-
-export type LiveSnapshot = OwnerSnapshot & OwnerActivity;
-
 export type LiveMessage =
   | ({
       readonly event: 'snapshot';
@@ -64,25 +56,5 @@ export type LiveMessage =
 
 export type ErrorBody = Readonly<z.infer<typeof errorBody>>;
 
-export type AgentView = ReturnType<typeof agentView>;
-
-export type StatusResult =
-  | AgentView
-  | {
-      readonly sessions: readonly AgentView[];
-      readonly errors: readonly {
-        readonly id: string;
-        readonly message: string;
-      }[];
-    };
-
-export type OpenedSession = Readonly<z.infer<typeof opened>>;
-
-/** An open-only wait can also carry the view after receipt completion. */
-export type OpenOnlyResult = Readonly<z.infer<typeof openOnlyResult>>;
-export type WaitResult = Readonly<z.infer<typeof waitResult>>;
-export type Delivery = Readonly<z.infer<typeof delivery>>;
-/** One Send as the agent receives it. */
-export type DeliveredFeedback = Delivery['feedback'][number];
 export type WaitFrame = Readonly<z.infer<typeof waitFrame>>;
 export type WaitEvent = Exclude<WaitFrame, { event: 'error' }>;

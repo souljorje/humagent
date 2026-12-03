@@ -7,11 +7,11 @@ import type {
   Plugin,
   Summary,
 } from '@/plugin-api';
-import type { OwnerSnapshot } from '@/protocol';
-import type { SavedReview, Target } from '@/session';
-import { hasValidChangeTargets } from '@/session/reviews';
+import type { OwnerSnapshot } from '@/protocol/contracts';
 import { errorMessage } from '@/shared/errors';
 import { cloneJson } from '@/shared/json';
+import type { SavedReview, Target } from '@/shared/reviews';
+import { hasValidChangeTargets } from '@/shared/reviews';
 
 import { comment, COMMENT_TOOL } from './comment';
 import { FORM_TOOL } from './core/keyed';

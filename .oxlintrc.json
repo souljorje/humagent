@@ -18,9 +18,36 @@
                   "!@/shared/errors",
                   "!@/shared/json",
                   "!@/shared/limits",
-                  "!@/shared/marker"
+                  "!@/shared/marker",
+                  "!@/shared/reviews",
+                  "!@/shared/snapshots"
                 ],
                 "message": "Import only from src/session/ and runtime-neutral shared modules."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/application/**"],
+      "rules": {
+        "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": true }],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./*",
+                  "!@/session",
+                  "!@/session/views",
+                  "!@/shared/reviews",
+                  "!@/shared/snapshots"
+                ],
+                "allowTypeImports": false,
+                "message": "Import only from src/application/, the session model, and runtime-neutral shared values."
               }
             ]
           }

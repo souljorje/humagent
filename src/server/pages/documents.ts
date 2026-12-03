@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { JoinBootstrap, OwnerBootstrap } from '@/protocol';
+import type { JoinBootstrap, OwnerBootstrap } from '@/protocol/contracts';
 import type { DocumentAssets } from '@/server/assets';
 import { version } from '@/server/version';
 

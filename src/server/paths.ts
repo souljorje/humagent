@@ -1,7 +1,7 @@
 /** Request paths and the checks that each layer of the server shares. */
 import type { IncomingMessage } from 'node:http';
 
-import { RESERVED_PATH } from '@/protocol';
+import { RESERVED_PATH } from '@/protocol/contracts';
 import { ensure, Failure } from '@/shared/validate';
 
 export function hasControlCharacter(value: string) {

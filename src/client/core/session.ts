@@ -1,5 +1,6 @@
 import { type Signal, signal } from '@/client/signal';
-import { type Client, createClient, type Input, RpcError } from '@/protocol';
+import { type Client, createClient } from '@/protocol/client';
+import { RpcError } from '@/protocol/client-http';
 import {
   AGENT_STATES,
   LIVE_HEARTBEAT_MS,
@@ -11,6 +12,7 @@ import {
   type OwnerBootstrap,
   type OwnerSnapshot,
 } from '@/protocol/contracts';
+import type { Input } from '@/protocol/operations';
 import { errorMessage } from '@/shared/errors';
 
 export type Connection =

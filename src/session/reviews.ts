@@ -1,17 +1,18 @@
 import { errorMessage } from '@/shared/errors';
 import { cloneJson } from '@/shared/json';
 import { LIMITS } from '@/shared/limits';
-
 import {
   type Change,
   type ChangeInput,
   DRAFT_EDIT_FIELDS,
   type DraftPatch,
+  hasValidChangeTargets,
   type ReviewData,
   type ReviewInput,
-  type Session,
   type Target,
-} from './types';
+} from '@/shared/reviews';
+
+import type { Session } from './types';
 import { ensure, Failure, text } from './validate';
 
 export function readJson<T>(value: T): T {
@@ -34,16 +35,6 @@ function validateTarget(target: Target) {
         text(value, 'Anchor ' + field, LIMITS.text, true);
     }
   }
-}
-
-export function hasValidChangeTargets({
-  changes,
-  targets,
-}: Pick<ReviewInput, 'changes' | 'targets'>) {
-  return changes.every(
-    ({ target }) =>
-      Number.isInteger(target) && target >= 0 && target < targets.length,
-  );
 }
 
 function validateReview(review: ReviewData) {

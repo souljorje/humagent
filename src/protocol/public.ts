@@ -1,12 +1,12 @@
 /** The public `humagent/protocol` entry: what an agent or an integrator needs to run the agent loop and read a delivery. */
 export type {
-  AgentState,
   Change,
   Context,
   Review,
   Summary,
   Target,
-} from '@/session';
+} from '@/shared/reviews';
+export type { AgentState } from '@/shared/snapshots';
 export type { Json } from '@/shared/json';
 export type {
   AgentView,
