@@ -10,6 +10,7 @@ import type {
 import type { OwnerSnapshot } from '@/protocol';
 import type { SavedReview, Target } from '@/session';
 import { hasValidChangeTargets } from '@/session/reviews';
+import { errorMessage } from '@/shared/errors';
 import { cloneJson } from '@/shared/json';
 
 import { comment, COMMENT_TOOL } from './comment';
@@ -99,6 +100,11 @@ function savedShape(
   return { editable: changes.every(Boolean), changes };
 }
 
+/** The message for an error that plugin code throws. */
+export function pluginFailure(label: string, cause: unknown) {
+  return `${label}: ${errorMessage(cause) || 'The tool failed.'}`;
+}
+
 /** The tools of a session: the core comment, then the plugins. Each ID and each trigger belongs to one tool. */
 export function pluginRegistry(plugins: readonly Plugin[]) {
   const registry = new Map<string, Plugin>([[COMMENT_TOOL, comment]]);
@@ -119,23 +125,38 @@ export function pluginRegistry(plugins: readonly Plugin[]) {
   return registry;
 }
 
+const UNUSABLE: ValidatedReview = { editable: false, changes: [] };
+
 export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
   const specs = new Map<string, FieldEntries>();
+  // A plugin whose fields fail keeps its drafts without previews and shows the error when it opens.
+  const failures = new Map<string, string>();
   for (const plugin of plugins.values()) {
-    if (plugin.fields)
-      specs.set(plugin.id, resolveFields(plugin.fields({ api: pluginApi })));
+    try {
+      if (plugin.fields)
+        specs.set(plugin.id, resolveFields(plugin.fields({ api: pluginApi })));
+    } catch (cause) {
+      failures.set(plugin.id, pluginFailure(plugin.label, cause));
+    }
   }
   const validated = new WeakMap<SavedReview, ValidatedReview>();
   let previous = new Map<string, SavedReview>();
   return {
     fields: (plugin: Plugin) => specs.get(plugin.id),
+    failure: (plugin: Plugin) => failures.get(plugin.id),
+    label: (tool: string) => plugins.get(tool)?.label ?? tool,
     accept({ session }: OwnerSnapshot) {
       const next = new Map<string, SavedReview>();
       for (const review of [...session.pending, ...session.sent]) {
         const old = previous.get(review.id);
-        const shape =
-          (old?.draftVersion === review.draftVersion && validated.get(old)) ||
-          savedShape(plugins.get(review.tool), specs.get(review.tool), review);
+        const shape = failures.has(review.tool)
+          ? UNUSABLE
+          : (old?.draftVersion === review.draftVersion && validated.get(old)) ||
+            savedShape(
+              plugins.get(review.tool),
+              specs.get(review.tool),
+              review,
+            );
         validated.set(review, shape);
         next.set(review.id, review);
       }

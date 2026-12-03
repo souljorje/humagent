@@ -19,7 +19,7 @@ import {
   TARGET_UNAVAILABLE,
 } from '../page/page';
 import type { Selection } from '../page/targets';
-import { draftForView, type ReviewIngress } from '../reviews';
+import { draftForView, pluginFailure, type ReviewIngress } from '../reviews';
 import { createComposer, dismissEnd, updateComposer } from './composer';
 import {
   autosize,
@@ -45,6 +45,8 @@ interface Editor {
   readonly draft?: SavedReview;
   readonly error: Signal<string>;
   form?: FormModel;
+  /** Aborts when the view closes. */
+  controller?: AbortController;
   cleanup?: () => void;
   inline?: HTMLElement;
   submitting?: boolean;
@@ -165,7 +167,10 @@ function closePanel(view: Overlay, focus = true) {
     ('plugin' in current && current.submitting && draftIsPending(view, current))
   )
     return false;
-  if ('plugin' in current) current.cleanup?.();
+  if ('plugin' in current) {
+    current.cleanup?.();
+    current.controller?.abort();
+  }
   open.set(undefined);
   custom.host.after(field);
   custom.host.hidden = true;
@@ -978,22 +983,57 @@ function openEditor(
     return;
   const { content, host, root, styles } = custom;
   const { plugin, draft } = current;
-  const [first] = selection.selections;
   view.warned = false;
   view.session.error.set('');
   view.selection.set(selection);
   field.value = draft?.summary.comment ?? '';
   const sheet = view.sheets.get(plugin.id);
   root.adoptedStyleSheets = sheet ? [styles, sheet] : [styles];
+  const controller = new AbortController();
+  current.controller = controller;
   const fields = view.ingress.fields(plugin);
   const form = formModel(
     content.ownerDocument,
     fields ?? NO_FIELDS,
     draft?.data,
     () => (plugin.comment === false ? undefined : field),
+    controller.signal,
   );
   if (fields) current.form = form;
   open.set(current);
+  let failure = view.ingress.failure(plugin);
+  if (!failure)
+    try {
+      renderView(view, current, form, selection);
+    } catch (cause) {
+      failure = pluginFailure(plugin.label, cause);
+    }
+  if (failure) {
+    // The panel shows the error. Save stays disabled, and Cancel still closes the view.
+    current.cleanup?.();
+    current.cleanup = undefined;
+    current.inline = undefined;
+    current.form = undefined;
+    content.replaceChildren();
+    current.save = { input: undefined, label: 'Save' };
+    current.error.set(failure);
+  }
+  host.hidden = !content.hasChildNodes();
+  current.baseline = editorValues(view, current);
+}
+
+/** Render the plugin's fields or view into the panel. Plugin code can throw. */
+function renderView(
+  view: Overlay,
+  current: Editor,
+  form: FormModel,
+  selection: SelectionContext,
+) {
+  const { field, custom, page } = view;
+  const { content, host } = custom;
+  const { plugin, draft } = current;
+  const [first] = selection.selections;
+  const fields = view.ingress.fields(plugin);
   if (!plugin.view && fields)
     content.append(...Array.from(fields.keys(), form.view.field));
   const contents = plugin.view?.({
@@ -1005,6 +1045,7 @@ function openEditor(
     },
     draft: draft && draftForView(draft),
     form: form.view,
+    signal: current.controller!.signal,
     textNode: first?.textNode,
     inline(editor) {
       if (!first?.textNode || current.cleanup) return;
@@ -1036,8 +1077,6 @@ function openEditor(
       tooltipAnchor(control);
     content.append(fragment);
   }
-  host.hidden = !content.hasChildNodes();
-  current.baseline = editorValues(view, current);
 }
 
 function updateComment(view: Overlay) {
@@ -1236,6 +1275,10 @@ export function createOverlay(
   resize.observe(panel);
   resize.observe(dock);
   window.addEventListener('resize', () => placeOpenPanel(view));
+  // Leaving the page also closes the view for its plugin.
+  window.addEventListener('pagehide', () =>
+    editorOf(view)?.controller?.abort(),
+  );
   return {
     renderPage() {
       updatePage(view, true);

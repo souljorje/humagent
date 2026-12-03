@@ -63,6 +63,7 @@ interface RenderedField {
 
 interface FormState {
   readonly document: Document;
+  readonly signal: AbortSignal;
   readonly saved: FieldValues | undefined;
   readonly rendered: Map<string, RenderedField>;
 }
@@ -71,8 +72,9 @@ function renderField(
   document: Document,
   field: FieldSpec,
   value: Json | undefined,
+  signal: AbortSignal,
 ) {
-  const rendered = field.type.render(document, value, field);
+  const rendered = field.type.render(document, value, field, signal);
   const label = document.createElement('label');
   label.className = 'form-field';
   const title = document.createElement('span');
@@ -91,7 +93,7 @@ function readField(field: FieldSpec, { rendered }: RenderedField) {
 }
 
 function getField(
-  { document, saved, rendered }: FormState,
+  { document, saved, rendered, signal }: FormState,
   name: string,
   field: FieldSpec,
 ) {
@@ -99,7 +101,7 @@ function getField(
   if (existing) return existing;
   const initial =
     saved && Object.hasOwn(saved, name) ? saved[name] : field.initial;
-  const node = renderField(document, field, initial);
+  const node = renderField(document, field, initial, signal);
   rendered.set(name, node);
   return node;
 }
@@ -109,9 +111,11 @@ export function formModel(
   fields: FieldEntries,
   data: Json | undefined,
   comment: FormContext['comment'],
+  signal: AbortSignal,
 ) {
   const state: FormState = {
     document,
+    signal,
     saved: fieldValues(data),
     rendered: new Map(),
   };

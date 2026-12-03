@@ -44,10 +44,12 @@ export interface FieldType<
   Value extends Json = Json,
   Control extends HTMLElement = HTMLElement,
 > {
+  /** `signal` aborts when the view of the control closes. */
   render(
     document: Document,
     value: Value | undefined,
     field: FieldContext,
+    signal: AbortSignal,
   ): {
     readonly control: Control;
     /** Throw an error with a message if the control has no readable value. */
@@ -81,6 +83,8 @@ export interface ViewContext extends ApiContext {
   readonly draft: Draft | undefined;
   readonly textNode?: Text;
   readonly form: FormContext;
+  /** Aborts when the view closes for any reason. Pass it to `fetch` and `addEventListener`. */
+  readonly signal: AbortSignal;
   /** Replace the selected text node with an editor until this view closes. */
   inline(editor: HTMLElement): void;
   /**
