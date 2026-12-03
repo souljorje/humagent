@@ -104,7 +104,13 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   styles.replaceSync(variables + css);
   const sheets = pluginStyles(plugins.values());
   const shadow = mountOverlay([styles]);
-  const page = createPage(route, ingress, sheets, () => overlay.renderPage());
+  const page = createPage(
+    route,
+    ingress,
+    sheets,
+    () => overlay.renderPage(),
+    (message) => session.error.set(message),
+  );
   const client: Client = {
     session,
     page,

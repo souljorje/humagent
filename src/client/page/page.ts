@@ -4,7 +4,7 @@ import type { Plugin } from '@/plugin-api';
 import type { Context, SavedReview, Target } from '@/session';
 import type { MarkerPosition } from '@/shared/marker';
 
-import type { ReviewIngress } from '../reviews';
+import { pluginFailure, type ReviewIngress } from '../reviews';
 import { restoreAnchor, textRuns } from './anchors';
 import { invalidates, watchLocator } from './invalidation';
 import { readPageMutations, watchPage, writePage } from './mutations';
@@ -88,6 +88,10 @@ interface PageState {
   readonly route: PageRoute;
   readonly editors: Map<Node, Text>;
   readonly update: () => void;
+  /** Show an error of plugin code. */
+  readonly fail: (message: string) => void;
+  /** The draft version of each draft whose preview failed. It stays without preview until it changes. */
+  readonly broken: Map<string, number>;
   pending: readonly SavedReview[];
   sent: readonly SavedReview[];
   page: string;
@@ -294,7 +298,29 @@ function draftContent(match: LocatedTarget | undefined, requiresText: boolean) {
   if (!requiresText || content?.text) return content;
 }
 
+function failPreview(state: PageState, review: SavedReview, cause: unknown) {
+  state.broken.set(review.id, review.draftVersion);
+  const message = pluginFailure(state.ingress.label(review.tool), cause);
+  // Report after the page write ends.
+  queueMicrotask(() => state.fail(message));
+}
+
+/** Prepare the preview of each change of a draft. A failure drops all of them. */
 function collectChanges(
+  state: PageState,
+  review: SavedReview,
+  located: LocatedReview,
+) {
+  if (state.broken.get(review.id) === review.draftVersion) return [];
+  try {
+    return prepareChanges(state, review, located);
+  } catch (cause) {
+    failPreview(state, review, cause);
+    return [];
+  }
+}
+
+function prepareChanges(
   state: PageState,
   review: SavedReview,
   { targets, removals }: LocatedReview,
@@ -317,6 +343,7 @@ function collectChanges(
     const wasVisible = change.type === 'remove' && isVisible(element);
     return [
       {
+        owner: review.id,
         prepared,
         element,
         order: change.order,
@@ -475,7 +502,13 @@ function drawSource(state: PageState) {
   state.located = located;
   state.elements = elements;
   state.locators = locators;
-  state.undos = applyPreviews(previews);
+  state.undos = applyPreviews(previews, (id, cause) =>
+    failPreview(
+      state,
+      reviews.find((review) => review.id === id)!,
+      cause,
+    ),
+  );
   showHighlights(state);
 }
 
@@ -767,6 +800,7 @@ export function createPage(
   ingress: ReviewIngress,
   sheets: ReadonlyMap<string, CSSStyleSheet>,
   update: () => void,
+  fail: (message: string) => void,
 ) {
   const schedule = coalesce(requestAnimationFrame, update);
   let passes = 0;
@@ -785,6 +819,8 @@ export function createPage(
     ingress,
     sheets,
     update: schedule,
+    fail,
+    broken: new Map(),
     editors: new Map(),
     pending: [],
     sent: [],

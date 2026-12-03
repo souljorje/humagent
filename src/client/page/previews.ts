@@ -3,6 +3,8 @@ import type { PreparedChange, PropertyKey } from '@/plugin-api';
 import { writePage } from './mutations';
 
 export interface PreviewChange {
+  /** The ID of the draft that owns the change. */
+  readonly owner: string;
   readonly order: number;
   readonly element: Element;
   readonly prepared: PreparedChange;
@@ -26,8 +28,14 @@ function overlapsChildren(
   return false;
 }
 
-/** Select winners per property on each resolved element, then apply in session order. */
-export function applyPreviews(changes: readonly PreviewChange[]) {
+/**
+ * Select winners per property on each resolved element, then apply in session order.
+ * A draft's changes apply together: when one throws, the draft's applied changes undo.
+ */
+export function applyPreviews(
+  changes: readonly PreviewChange[],
+  fail: (owner: string, cause: unknown) => void,
+) {
   const claimed = new Map<Element, Set<PropertyKey>>();
   const winners = changes
     .toSorted((a, b) => b.order - a.order)
@@ -45,13 +53,26 @@ export function applyPreviews(changes: readonly PreviewChange[]) {
       for (const property of properties) seen.add(property);
       return properties.size ? [{ change, properties }] : [];
     });
-  return writePage(() =>
-    winners.reverse().map(({ change, properties }) => {
-      const undo = change.prepared.apply(properties);
-      change.applied?.(properties);
-      return undo;
-    }),
-  );
+  return writePage(() => {
+    const applied: { readonly owner: string; readonly undo: () => void }[] = [];
+    const failed = new Set<string>();
+    for (const { change, properties } of winners.reverse()) {
+      const { owner } = change;
+      if (failed.has(owner)) continue;
+      try {
+        applied.push({ owner, undo: change.prepared.apply(properties) });
+        change.applied?.(properties);
+      } catch (cause) {
+        failed.add(owner);
+        for (const step of applied.toReversed())
+          if (step.owner === owner) step.undo();
+        fail(owner, cause);
+      }
+    }
+    return applied.flatMap(({ owner, undo }) =>
+      failed.has(owner) ? [] : [undo],
+    );
+  });
 }
 
 export function undoPreviews(undos: readonly (() => void)[]) {
