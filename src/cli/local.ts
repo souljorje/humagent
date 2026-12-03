@@ -7,7 +7,7 @@ import { runtimeName, runtimeVersion, version } from '@/server/version';
 import { commentTool, formTool, type ToolInfo } from '@/shared/tools';
 import { ensure } from '@/shared/validate';
 
-import { tool as textEdit } from '../../plugins/text-edit/tool';
+import textEdit from '../../plugins/text-edit/humagent.json';
 import { wait } from './agent';
 import { noOpen, type Options } from './options';
 import { output } from './output';

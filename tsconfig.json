@@ -9,6 +9,7 @@
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
+    "resolveJsonModule": true,
     "paths": {
       "@/*": ["./src/*"],
       "humagent/plugin": ["./src/plugin-api.ts"]
