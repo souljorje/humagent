@@ -1,12 +1,13 @@
 /** Save the answers of a keyed form as one draft for each key. */
 import type { Context, Summary } from '@/session';
 import { cloneJson, type ObjectValue } from '@/shared/json';
+import { formTool } from '@/shared/tools';
 
 import type { OwnerSession } from './session';
 import type { Save, Submissions } from './submissions';
 
 /** The tool of the draft that a page form saves. */
-export const FORM_TOOL = 'form';
+export const FORM_TOOL = formTool.id;
 
 /** The limits of a form summary: the length of each text and the number of items. */
 export const SUMMARY_LIMITS = { text: 500, items: 100 } as const;

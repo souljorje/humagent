@@ -63,7 +63,7 @@ for (const runtime of ['node', 'bun'])
     }
   });
 
-test('demo opens an editable copy, and help, version, bad input, and old Node start no server', async () => {
+test('demo opens an editable copy, and help, version, tools, bad input, and old Node start no server', async () => {
   const home = fixture('demo');
   const sync = (...args: string[]) =>
     execFileSync('node', [cli, ...args, '--home', home], {
@@ -74,6 +74,15 @@ test('demo opens an editable copy, and help, version, bad input, and old Node st
   try {
     assert.match(sync('--help'), /humagent wait <source>/);
     assert.equal(sync('--version').trim(), version);
+    const tools: { id: string; guidance: string }[] = JSON.parse(
+      sync('tools', '--json'),
+    );
+    assert.deepEqual(tools.map(({ id }) => id).sort(), [
+      'comment',
+      'form',
+      'text-edit',
+    ]);
+    assert.ok(tools.every(({ guidance }) => guidance.trim()));
     for (const args of [['unknown'], ['wait', '--bad'], ['end']])
       assert.throws(() => sync(...args));
     const old = spawnSync(

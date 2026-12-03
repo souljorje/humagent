@@ -6,6 +6,7 @@ import type { Context, SavedReview } from '@/session';
 import { errorMessage } from '@/shared/errors';
 import { LIMITS } from '@/shared/limits';
 import type { MarkerPosition } from '@/shared/marker';
+import { formTool } from '@/shared/tools';
 
 import type { DraftAvailability, SendFlowView } from '../core/send';
 import { type OwnerState, writeBlock } from '../core/session';
@@ -794,7 +795,9 @@ function updateEditorSave(view: Overlay, current: Editor) {
 }
 
 function toolLabel(view: Overlay, id: string) {
-  return view.plugins.get(id)?.label ?? (id === 'form' ? 'Form' : id);
+  return (
+    view.plugins.get(id)?.label ?? (id === formTool.id ? formTool.label : id)
+  );
 }
 
 function updatePanel(view: Overlay) {

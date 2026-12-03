@@ -4,8 +4,10 @@ import path from 'node:path';
 import { demoSource, EXAMPLES } from '@/server/assets';
 import { createServer } from '@/server/server';
 import { runtimeName, runtimeVersion, version } from '@/server/version';
+import { commentTool, formTool, type ToolInfo } from '@/shared/tools';
 import { ensure } from '@/shared/validate';
 
+import { tool as textEdit } from '../../plugins/text-edit/tool';
 import { wait } from './agent';
 import { noOpen, type Options } from './options';
 import { output } from './output';
@@ -36,7 +38,22 @@ export const local = {
     ],
     run: demo,
   },
+  tools: {
+    description: 'List the tools and how to apply their reviews.',
+    flags: [],
+    run: tools,
+  },
 } as const;
+
+/** The enabled tools: the core Comment and page forms, then the built-in plugins. */
+const TOOLS: readonly ToolInfo[] = [commentTool, formTool, textEdit];
+
+async function tools(_argument: string | undefined, { flags }: Options) {
+  const text = TOOLS.map(
+    ({ id, label, guidance }) => `${label} (${id})\n  ${guidance}`,
+  ).join('\n\n');
+  await output(TOOLS, text, flags.has('json'));
+}
 
 async function demo(_argument: string | undefined, options: Options) {
   const source = demoSource(options.directory);
