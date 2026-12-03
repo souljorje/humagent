@@ -1,4 +1,4 @@
-import { errorBody } from '@humagent/contracts/schemas';
+import { MalformedResponseError, ORPCError, ResponseError } from '@orpc/client';
 
 export class RpcError extends Error {
   constructor(
@@ -11,15 +11,18 @@ export class RpcError extends Error {
   }
 }
 
-export async function replyError(response: Response): Promise<RpcError> {
-  let value: unknown;
-  try {
-    value = await response.json();
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
+export function rpcError(error: unknown) {
+  if (error instanceof ORPCError) {
+    const cause = error.cause;
+    return new RpcError(
+      error.code,
+      error.message,
+      cause instanceof ResponseError ? cause.response.status : undefined,
+    );
   }
-  const parsed = errorBody.safeParse(value);
-  return parsed.success
-    ? new RpcError(parsed.data.error, parsed.data.message, response.status)
-    : new RpcError('HTTP_ERROR', `HTTP ${response.status}`, response.status);
+  if (error instanceof MalformedResponseError) {
+    const { status } = error.response;
+    return new RpcError('HTTP_ERROR', `HTTP ${status}`, status);
+  }
+  return error;
 }

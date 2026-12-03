@@ -1,9 +1,5 @@
-import {
-  type Input,
-  type Operation,
-  operations,
-} from '@humagent/contracts/operations';
-import { toJSONSchema, type ZodMiniType } from 'zod/mini';
+import { cliCapability } from '@humagent/contracts/operations';
+import { toJSONSchema } from 'zod/mini';
 
 import { type AgentName, agentRunners } from './agent';
 import { local } from './local';
@@ -22,15 +18,8 @@ interface Command {
   run(argument: string | undefined, options: Options): Promise<void>;
 }
 
-type AgentOperations = {
-  [K in AgentName]: Omit<Operation, 'input'> & {
-    input: ZodMiniType<Input<K>>;
-  };
-};
-const agentOperations: AgentOperations = operations;
-
 function agentEntry<K extends AgentName>(name: K): Command {
-  const operation = agentOperations[name];
+  const operation = cliCapability(name);
   const { properties, required } = toJSONSchema(operation.input);
   const field = operation.cli?.positional?.field;
   const position = field ? properties?.[field] : undefined;

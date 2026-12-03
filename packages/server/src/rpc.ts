@@ -1,26 +1,119 @@
+import { rpcErrors, rpcErrorStatuses } from '@humagent/contracts/errors';
+import { contract, type Name } from '@humagent/contracts/operations';
+import { cloneJson, errorMessage } from '@humagent/contracts/values';
 import {
-  isOperation,
-  type Operation,
-  operations,
-} from '@humagent/contracts/operations';
-import {
+  PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
-  RPC_ROUTE,
+  RPC_PATH,
 } from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
+import { report, send } from '@humagent/core/delivery';
+import {
+  editDraft,
+  removeDraft,
+  saveDraft,
+  setInstruction,
+} from '@humagent/core/drafts';
+import {
+  clean,
+  clearCompleted,
+  end,
+  query,
+  release,
+  status,
+  stop,
+  transfer,
+} from '@humagent/core/lifecycle';
 import type { ApplicationPorts } from '@humagent/core/ports';
+import { view } from '@humagent/core/sessions';
+import { rebind } from '@humagent/core/sources';
+import { implement, ORPCError } from '@orpc/server';
+import { BodyLimitPlugin, RPCHandler } from '@orpc/server/fetch';
 import type { Env, Hono } from 'hono';
 
-import { handlers } from './handlers';
-import { JSON_HEADERS, jsonBody, notFound } from './http';
-import { ensure } from './validation';
-import { waitResponse } from './wait';
+import { notFound, protocolHeaders } from './http';
+import { rpcFailure } from './rpc-errors';
+import { waitEvents } from './wait';
 
-function parseInput<S extends Operation['input']>(schema: S, body: unknown) {
-  const input = schema.safeParse(body);
-  ensure(input.success, 'Invalid operation input');
-  return input.data;
+interface Context {
+  readonly ports: ApplicationPorts;
+  readonly request: Request;
+  readonly actor?: Actor;
+}
+
+interface Call<I> {
+  readonly context: Context;
+  readonly input: I;
+  readonly signal?: AbortSignal;
+}
+
+function bind<I, O>(
+  run: (
+    ports: ApplicationPorts,
+    actor: Actor,
+    input: I,
+    signal?: AbortSignal,
+  ) => O,
+) {
+  // The request interceptor establishes the actor before decoding the input.
+  return ({ context, input, signal }: Call<I>) =>
+    run(context.ports, context.actor!, input, signal);
+}
+
+const rpc = implement(contract).$context<Context>();
+const router = rpc.router({
+  wait: rpc.wait.handler(bind(waitEvents)),
+  status: rpc.status.handler(bind(status)),
+  end: rpc.end.handler(bind(end)),
+  clean: rpc.clean.handler(bind(clean)),
+  rebind: rpc.rebind.handler(bind(rebind)),
+  report: rpc.report.handler(bind(report)),
+  transfer: rpc.transfer.handler(bind(transfer)),
+  release: rpc.release.handler(bind(release)),
+  query: rpc.query.handler(bind(query)),
+  stop: rpc.stop.handler(bind(stop)),
+  saveDraft: rpc.saveDraft.handler(bind(saveDraft)),
+  editDraft: rpc.editDraft.handler(bind(editDraft)),
+  removeDraft: rpc.removeDraft.handler(bind(removeDraft)),
+  setInstruction: rpc.setInstruction.handler(bind(setInstruction)),
+  send: rpc.send.handler(bind(send)),
+  clearCompleted: rpc.clearCompleted.handler(bind(clearCompleted)),
+  view: rpc.view.handler(bind(view)),
+});
+
+// RFC 9110 allows empty parameter slots.
+const TOKEN = String.raw`[!#$%&'*+.^_\x60|~0-9a-z-]+`;
+const QUOTED = String.raw`"(?:[\t\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\t\x20-\x7e\x80-\xff])*"`;
+const JSON_MEDIA_TYPE = new RegExp(
+  String.raw`^[ \t]*application/json[ \t]*(?:;[ \t]*(?:${TOKEN}=(?:${TOKEN}|${QUOTED})[ \t]*)?)*$`,
+  'i',
+);
+
+function checkHeaders({ headers }: Request) {
+  if (headers.get(PROTOCOL_HEADER) !== PROTOCOL_VERSION)
+    throw new ORPCError('PROTOCOL_MISMATCH', { message: PROTOCOL_CHANGED });
+  const hint = headers.get('standard-server');
+  if (
+    !JSON_MEDIA_TYPE.test(headers.get('content-type') ?? '') ||
+    (hint !== null && hint !== 'json')
+  )
+    throw new ORPCError('CONTENT_TYPE', rpcErrors.CONTENT_TYPE);
+}
+
+async function jsonInput(decode: () => Promise<unknown>) {
+  let input: unknown;
+  try {
+    input = await decode();
+  } catch (error) {
+    if (error instanceof ORPCError) throw error;
+    throw new ORPCError('INVALID_JSON', rpcErrors.INVALID_JSON);
+  }
+  try {
+    return cloneJson(input);
+  } catch (error) {
+    throw new ORPCError('INVALID_INPUT', { message: errorMessage(error) });
+  }
 }
 
 export function registerRpc<E extends Env>(
@@ -28,37 +121,45 @@ export function registerRpc<E extends Env>(
   ports: ApplicationPorts,
   authenticate: (request: Request) => Actor,
 ) {
-  app.post(RPC_ROUTE, async ({ req }) => {
-    const actor = authenticate(req.raw);
-    const name = req.param('operation');
-    if (!isOperation(name)) notFound();
-    const operation: Operation = operations[name];
-    authorize(name, actor);
-    ensure(
-      req.header(PROTOCOL_HEADER) === PROTOCOL_VERSION,
-      'Humagent protocol changed. Restart the runtime and reload the page.',
-      'PROTOCOL_MISMATCH',
-      409,
-    );
-    const body = await jsonBody(req.raw);
-    if (name === 'wait')
-      return waitResponse(
-        parseInput(operations.wait.input, body),
-        ports,
-        actor,
-        req.raw,
-      );
-    // The handlers and schemas have the same key. This is the dynamic dispatch boundary.
-    const run = handlers[name] as (
-      ports: ApplicationPorts,
-      actor: Actor,
-      input: unknown,
-    ) => unknown;
-    return Response.json(
-      await run(ports, actor, parseInput(operation.input, body)),
-      {
-        headers: JSON_HEADERS,
+  const handler = new RPCHandler(router, {
+    errorStatuses: rpcErrorStatuses,
+    plugins: [
+      new BodyLimitPlugin({
+        maxBodySize: 256 * 1024,
+        error: () => new ORPCError('TOO_LARGE', rpcErrors.TOO_LARGE),
+      }),
+    ],
+    toFetchResponse: { eventStream: { keepAlive: { interval: 5000 } } },
+    interceptors: [
+      async ({ next, ...options }) => {
+        try {
+          const { context, path, decodeInput } = options;
+          const actor = authenticate(context.request);
+          // oRPC has matched one procedure in the flat contract.
+          authorize(path[0] as Name, actor);
+          checkHeaders(context.request);
+          return await next({
+            ...options,
+            context: { ...context, actor },
+            decodeInput: () => jsonInput(decodeInput),
+          });
+        } catch (error) {
+          throw rpcFailure(error);
+        }
       },
-    );
+    ],
+  });
+
+  app.post(`${RPC_PATH}/:operation`, async ({ req }) => {
+    const result = await handler.handle(req.raw, {
+      prefix: RPC_PATH,
+      context: { ports, request: req.raw },
+    });
+    if (!result.matched) notFound();
+    result.response.headers.set('cache-control', 'no-store');
+    result.response.headers.set('x-content-type-options', 'nosniff');
+    for (const [key, value] of Object.entries(protocolHeaders))
+      result.response.headers.set(key, value);
+    return result.response;
   });
 }

@@ -1,5 +1,5 @@
 /** Discover the control origin and bind its typed agent client. */
-import { createClient } from '@humagent/client';
+import { createAgentClient } from '@humagent/client';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
 
 import { readRecord } from './record';
@@ -28,10 +28,7 @@ export async function connect(directory: string) {
       version: info.version,
       protocol: response.headers.get(PROTOCOL_HEADER),
       record,
-      client: createClient({
-        origin: record.origin,
-        auth: { role: 'agent', token: record.token },
-      }),
+      client: createAgentClient(record.origin, record.token),
     };
   } catch {
     return null;

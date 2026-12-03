@@ -11,6 +11,7 @@
   "dependencies": {
     "@humagent/contracts": "workspace:*",
     "@humagent/core": "workspace:*",
+    "@orpc/server": "2.0.0-beta.54",
     "hono": "4.13.22"
   }
 }

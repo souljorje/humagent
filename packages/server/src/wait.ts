@@ -1,65 +1,42 @@
 import type { Input } from '@humagent/contracts/operations';
-import { WAIT_CONTENT_TYPE, type WaitFrame } from '@humagent/contracts/wire';
+import type { WaitEvent } from '@humagent/contracts/wire';
 import type { Actor } from '@humagent/core/access';
 import type { ApplicationPorts } from '@humagent/core/ports';
-import { type Wait, wait } from '@humagent/core/sources';
+import { wait } from '@humagent/core/sources';
+import { AsyncIteratorClass, ORPCError } from '@orpc/server';
 
-import { failure, noStore, protocolHeaders } from './http';
+import { rpcFailure } from './rpc-errors';
 
-const encoder = new TextEncoder();
-const BEAT = new Uint8Array([10]);
-const HEARTBEAT_MS = 5000;
-
-function encodeWaitFrame(frame: WaitFrame) {
-  return encoder.encode(JSON.stringify(frame) + '\n');
-}
-
-async function stream(
-  wait: Wait,
-  stopped: AbortSignal,
-  controller: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>,
-) {
-  if (wait.opened)
-    controller.enqueue(encodeWaitFrame({ event: 'opened', ...wait.opened }));
-  const beat = setInterval(() => {
-    if (!stopped.aborted && (controller.desiredSize ?? 0) > 0)
-      controller.enqueue(BEAT);
-  }, HEARTBEAT_MS);
-  try {
-    const frame = await wait.result.then(
-      (result) => encodeWaitFrame({ event: 'result', result }),
-      (error: unknown) =>
-        encodeWaitFrame({ event: 'error', ...failure(error) }),
-    );
-    if (!stopped.aborted) {
-      controller.enqueue(frame);
-      controller.close();
-    }
-  } finally {
-    clearInterval(beat);
-  }
-}
-
-export async function waitResponse(
-  input: Input<'wait'>,
+export async function waitEvents(
   ports: ApplicationPorts,
   actor: Actor,
-  request: Request,
+  input: Input<'wait'>,
+  signal?: AbortSignal,
 ) {
-  const control = new AbortController();
+  const cancel = new AbortController();
   const prepared = await wait(
     ports,
     actor,
     input,
-    AbortSignal.any([request.signal, control.signal]),
+    signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal,
   );
-  const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    start: (controller) => {
-      stream(prepared, control.signal, controller);
+  // Observe errors even if delivery fails before the consumer reads the first event.
+  const result = prepared.result.catch(rpcFailure);
+  let opened = prepared.opened;
+  let sent = false;
+  return new AsyncIteratorClass<WaitEvent, undefined>(
+    async () => {
+      if (opened) {
+        const event = { event: 'opened' as const, ...opened };
+        opened = undefined;
+        return { done: false, value: event };
+      }
+      if (sent) return { done: true, value: undefined };
+      sent = true;
+      const value = await result;
+      if (value instanceof ORPCError) throw value;
+      return { done: false, value: { event: 'result', result: value } };
     },
-    cancel: () => control.abort(),
-  });
-  return new Response(body, {
-    headers: noStore(WAIT_CONTENT_TYPE, protocolHeaders),
-  });
+    async () => cancel.abort(),
+  );
 }

@@ -101,8 +101,7 @@ const inputFields = z.strictObject({
   changes: z.array(z.strictObject(changeFields)),
 });
 
-export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> =
-  inputFields.check(z.refine(hasValidChangeTargets));
+export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> = inputFields;
 
 export const draftPatch: z.ZodMiniType<DraftPatch, DraftPatch> = z.partial(
   z.pick(inputFields, DRAFT_EDIT_FIELDS),
@@ -185,7 +184,7 @@ export const waitResult = z.union([
   openOnlyResult,
 ]);
 
-export const waitFrame = z.discriminatedUnion('event', [
+export const waitEvent = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('opened'),
     ...opened.shape,
@@ -193,7 +192,6 @@ export const waitFrame = z.discriminatedUnion('event', [
     ended: z.optional(z.literal(true)),
   }),
   z.object({ event: z.literal('result'), result: waitResult }),
-  z.object({ event: z.literal('error'), ...errorBody.shape }),
 ]);
 
 export type OpenedSession = Readonly<z.infer<typeof opened>>;

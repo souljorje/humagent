@@ -8,8 +8,8 @@ Humagent adds a feedback layer to a local page. The owner sends feedback from th
 flowchart TD
     Owner[Owner] --> Browser[Injected browser client]
     Agent[Agent] --> CLI[Humagent CLI]
-    Browser -->|Owner RPC| Bridge[Hono bridge]
-    CLI <-->|Agent RPC and wait stream| Bridge
+    Browser -->|Owner RPC| Bridge[Hono and oRPC]
+    CLI <-->|Agent RPC and wait events| Bridge
     Bridge --> Core[Application operations]
     Core --> Model[Pure artifact model]
     Core --> Ports[Application ports]
@@ -28,10 +28,10 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 | Path | Responsibility |
 | --- | --- |
-| `packages/contracts/` | Defines neutral values in `src/values/`. Defines wire messages, schemas, and CLI metadata. |
+| `packages/contracts/` | Defines neutral values in `src/values/`. Defines the oRPC contract, shared schemas, and CLI metadata. |
 | `packages/core/` | Defines pure artifact transitions in `src/session/`. Owns actor policy, ports, and application operations in `src/application/`. |
-| `packages/client/` | Binds operations to an origin and credential. Decodes RPC replies and wait frames. |
-| `packages/server/` | Validates input, dispatches operations, maps errors, and frames the wait stream through Hono. |
+| `packages/client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
+| `packages/server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
 | `apps/local/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
 | `apps/local/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
 | `apps/local/src/sessions/` | Loads and persists artifact records. |
@@ -64,21 +64,25 @@ flowchart LR
 
 ## Boundaries
 
-- The bridge applies the role policy before it parses the request body. The application uses the same policy and scopes owner operations to the actor's session.
+- The bridge authenticates the actor and checks the core role table before it reads the RPC body.
+- The application uses the same role table and scopes owner operations to the actor's session.
+- The CLI reads parameter metadata from the contract. The server validates inputs and streams wait events through the contract.
 - Application operations use ports for storage, notifications, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
 - `apply(artifact, write)` calculates a state transition. Operations load authoritative records through the storage port.
 - Each workspace package declares its dependencies and exports. The root publishes the built product.
-- The lint rules check value and type imports. The core imports neutral contracts and can import wire result types.
+- The lint rules check value and type imports. The core imports neutral contracts and result types from shared schemas.
 - The core and contracts compile with ECMAScript ambient types only. The browser build checks the modules that reach its entries.
-- The workspace uses the owner client. The local runtime uses the agent client and supplies the bridge with ports and authentication.
+- The workspace uses the owner client. The CLI uses the agent client. The local runtime supplies the bridge with ports and authentication.
 - The client controller guards commands before it starts asynchronous work. Views pass editor input, render results, and manage the DOM and focus.
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
 - The client controller saves one draft per page form key.
 - Keep captured targets tied to their page and revision. Leave ambiguous matches unresolved.
 - Previews change the browser DOM and can be undone. Never save a running app's DOM as source.
-- The client can reconnect to receive snapshots. A refused write requires a new user action.
+- The owner WebSocket sends a fresh snapshot on each connection. A refused write requires a new action.
 
 ## Agent integrations
 
-`humagent/protocol` exports the agent operation types, the wait results, the delivery types, and the schemas that validate a delivery. The typed client stays internal. The CLI uses it. Evaluate Code Mode first for future agent integrations. Revisit a dedicated MCP adapter if an integration needs native MCP tools.
+Evaluate Code Mode first for future agent integrations. Revisit a dedicated MCP adapter if an integration needs native MCP tools.
+
+See [Protocol](reference.md#protocol) for the wire version and the public TypeScript entry.

@@ -57,7 +57,7 @@ export async function wait(
   { flags }: Options,
 ) {
   let result: WaitResult | undefined;
-  for await (const frame of client.wait(input)) {
+  for await (const frame of await client.wait(input)) {
     if (frame.event === 'opened')
       announce(frame, !frame.ended && !flags.has('no-open'), !input.openOnly);
     else result = frame.result;

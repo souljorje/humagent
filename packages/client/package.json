@@ -9,6 +9,7 @@
     "./reply": "./src/reply.ts"
   },
   "dependencies": {
-    "@humagent/contracts": "workspace:*"
+    "@humagent/contracts": "workspace:*",
+    "@orpc/client": "2.0.0-beta.54"
   }
 }

@@ -7,9 +7,11 @@
     "./values": "./src/values/index.ts",
     "./wire": "./src/wire.ts",
     "./operations": "./src/operations.ts",
-    "./schemas": "./src/schemas.ts"
+    "./schemas": "./src/schemas.ts",
+    "./errors": "./src/errors.ts"
   },
   "dependencies": {
+    "@orpc/contract": "2.0.0-beta.54",
     "zod": "4.6.7"
   }
 }

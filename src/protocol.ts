@@ -28,7 +28,8 @@ import type { AgentName as AllowedAgentName } from '@humagent/core/access';
 
 export type AgentName = AllowedAgentName<Name>;
 export type AgentInput<K extends AgentName> = Input<K>;
-export type AgentOutput<K extends AgentName> = Output<K>;
+type Result<T> = T extends AsyncIterable<infer Event> ? Event : T;
+export type AgentOutput<K extends AgentName> = Result<Output<K>>;
 export {
   delivery as deliverySchema,
   errorBody as errorBodySchema,

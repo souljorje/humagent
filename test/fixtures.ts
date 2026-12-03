@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createClient } from '@humagent/client';
+import { createAgentClient } from '@humagent/client';
+import { createOwnerClient } from '@humagent/client/owner';
 import type {
   OpenedSession,
   OpenOnlyResult,
@@ -74,7 +75,7 @@ export async function loopback(handler: RequestListener) {
 }
 
 export const agentClient = ({ origin, token }: Record<string, string>) =>
-  createClient({ origin, auth: { role: 'agent', token } });
+  createAgentClient(origin, token);
 
 export function ownerClient(opened: OpenedSession) {
   const { origin, hash } = new URL(opened.url);
@@ -82,14 +83,14 @@ export function ownerClient(opened: OpenedSession) {
   return {
     origin,
     key,
-    client: createClient({ origin, auth: { role: 'owner', key } }),
+    client: createOwnerClient(origin, key),
   };
 }
 
 export async function opened(
-  events: AsyncIterable<WaitEvent>,
+  events: Promise<AsyncIterable<WaitEvent>>,
 ): Promise<OpenOnlyResult> {
-  const [first, final, ...rest] = await Array.fromAsync(events);
+  const [first, final, ...rest] = await Array.fromAsync(await events);
   assert.equal(first?.event, 'opened');
   assert.ok(final?.event === 'result' && 'url' in final.result);
   assert.equal(rest.length, 0);

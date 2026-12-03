@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { rpcError } from '@humagent/client/reply';
 import { errorMessage } from '@humagent/contracts/values';
 import { runtimeName, version } from '@humagent/local/version';
 
@@ -75,7 +76,7 @@ async function main(args: readonly string[]) {
     const json =
       options?.flags.has('json') ??
       (end === -1 ? args : args.slice(0, end)).includes('--json');
-    await outputError(errorMessage(error), json);
+    await outputError(errorMessage(rpcError(error)), json);
     process.exitCode = 1;
   }
 }

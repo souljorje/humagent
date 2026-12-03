@@ -117,7 +117,10 @@ test('owner operations need the key on the session origin, and agent operations 
     [main.origin, 'status', bearer, 200],
     [main.origin, 'status', { ...bearer, origin: first.origin }, 403],
   ] as const)
-    assert.equal((await post(origin, name, '{}', headers)).status, status);
+    assert.equal(
+      (await post(origin, name, '{"json":{}}', headers)).status,
+      status,
+    );
   for (const [origin, key, from, status] of [
     [first.origin, first.key, first.origin, 101],
     [first.origin, second.key, first.origin, 401],
@@ -171,10 +174,10 @@ test('requests with a wrong content type, malformed JSON, or an oversized body a
     ['view', '{}', { 'content-type': 'text/plain' }, 415],
     ['view', '{}', { 'content-type': 'application/jsonx' }, 415],
     ['view', '{"', {}, 400],
-    ['saveDraft', '{"review":{"__proto__":{}}}', {}, 400],
+    ['saveDraft', '{"json":{"review":{"__proto__":{}}}}', {}, 400],
     [
       'editDraft',
-      '{"id":"draft","draftVersion":1,"patch":{"targets":[]}}',
+      '{"json":{"id":"draft","draftVersion":1,"patch":{"targets":[]}}}',
       {},
       400,
     ],
@@ -276,9 +279,9 @@ test('receipts fence processing and complete only their named work', async () =>
   const { source, session, client } = await openOwner('receipts.html');
   const id = session.session;
   const take = async (attempt: string) => {
-    const last = (await Array.fromAsync(agent.wait({ source, attempt }))).at(
-      -1,
-    );
+    const last = (
+      await Array.fromAsync(await agent.wait({ source, attempt }))
+    ).at(-1);
     assert.ok(last?.event === 'result' && last.result.status === 'feedback');
     return last.result;
   };
@@ -292,8 +295,10 @@ test('receipts fence processing and complete only their named work', async () =>
     };
     return { input, acceptance: await client.send(input) };
   };
-  const complete = (receipt: string) =>
-    Array.fromAsync(agent.wait({ source, done: receipt, openOnly: true }));
+  const complete = async (receipt: string) =>
+    Array.fromAsync(
+      await agent.wait({ source, done: receipt, openOnly: true }),
+    );
 
   const first = await sendInstruction('First');
   const delivered = await take('initial');

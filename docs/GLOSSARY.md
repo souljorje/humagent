@@ -47,4 +47,4 @@ Change the glossary first when a name changes.
 | session key | The credential of one session. The join page saves it in local storage on the session origin. |
 | control token | The credential of the agent's commands. |
 | workspace package | A private package that defines the imports available to other packages in this repository. |
-| neutral contracts | Shared values and types that have no dependency on a runtime, framework, or operation registry. |
+| neutral contracts | Shared values and types that have no dependency on a runtime, framework, or RPC contract. |

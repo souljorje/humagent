@@ -3,8 +3,9 @@ import { dts } from 'rolldown-plugin-dts';
 import { defineConfig, type Plugin } from 'vite';
 
 const browserSource =
-  /^(?:apps\/workspace\/src\/|packages\/contracts\/src\/|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
-const zodSource = /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?zod\//;
+  /^(?:apps\/workspace\/src\/|packages\/contracts\/src\/(?:values\/|wire\.ts$)|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
+const browserDependencies =
+  /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:zod|@orpc\/(?:client|shared)|@standard-server\/(?:core|fetch|shared))\//;
 
 function browserBoundary(): Plugin {
   return {
@@ -12,7 +13,7 @@ function browserBoundary(): Plugin {
     applyToEnvironment: (environment) => environment.name === 'client',
     moduleParsed({ id }) {
       const source = id.replace(import.meta.dirname + '/', '').split('?')[0]!;
-      if (!browserSource.test(source) && !zodSource.test(source))
+      if (!browserSource.test(source) && !browserDependencies.test(source))
         this.error(`Module is outside the browser boundary: ${id}`);
     },
   };
