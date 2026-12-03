@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 
-import type { WaitResult } from '../../src/protocol/contracts';
+import type { WaitResult } from '@humagent/contracts/wire';
+
 import { loopback } from '../fixtures';
 import {
   comment,

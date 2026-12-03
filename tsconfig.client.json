@@ -4,5 +4,10 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["src/client", "src/examples", "src/plugin-api.ts", "plugins"]
+  "include": [
+    "apps/workspace/src",
+    "examples",
+    "packages/client/src",
+    "packages/server/src"
+  ]
 }

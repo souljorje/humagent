@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
+import type { OpenOnlyResult, WaitResult } from '@humagent/contracts/wire';
 import { expect, type Page, test as base } from '@playwright/test';
 
-import type { OpenOnlyResult, WaitResult } from '../../src/protocol/contracts';
 import { cli, fixture } from '../fixtures';
 
 /** Run the built CLI and keep its output. */

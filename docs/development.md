@@ -8,7 +8,7 @@ See [Contributing](../CONTRIBUTING.md) for local setup. This guide covers local 
 bun run dev
 ```
 
-It builds the package and runs `humagent demo` with the data directory `.local/dev`. The demo opens the page from `src/examples/` with the client injected.
+It builds the package and runs `humagent demo` with the data directory `.local/dev`. The demo opens the page from `examples/` with the client injected.
 
 The server reads the client files when it starts. After a change, stop it and run the command again:
 
@@ -34,14 +34,16 @@ bunx --no-install playwright install chromium
 | `bun run format` | Format source, tests, and configuration with Bun. Options live in `bunfig.toml`. |
 | `bun run check` | Run formatting checks, lint, build, type checks, and fast tests. |
 | `bun run test:browser:built` | Run browser tests against an existing build. |
-| `bun run test` | Run all checks, including browser tests, through Turbo. |
+| `bun run test` | Run the main checks through Turbo, then run the built browser tests. |
 | `bun run check --force` | Run every main-check task without cached results. |
 
 Turbo caches successful tasks and build outputs in `.turbo/`. It clears `dist/` before building or restoring cached outputs. Source, configuration, and lockfile changes invalidate results. CI also keys its cache by Node version and Bun revision. Markdown files and `docs/` do not invalidate results. Test files and `tsconfig.test.json` do not invalidate the build. Browser tests never reuse cached results.
 
-Formatting, lint, and build can run together. Type checks, fast tests, and browser tests run together after the build. Local checks finish independent tasks after failures and show full logs. CI stops at the first test failure and cancels remaining tasks.
+Formatting, lint, and build can run together. Type checks and fast tests run after the build. The browser suite runs after the main checks. Local checks finish independent tasks after failures and show full logs. CI stops at the first test failure and cancels remaining tasks.
 
-`bun run build` writes `dist/client`, `dist/node`, and `dist/examples` with Vite, and empties them first. `dist/node` includes the declarations of `humagent/protocol`. `tsconfig.json` checks the server, the CLI, and the protocol. `tsconfig.client.json` checks the client and the plugins. `tsconfig.session.json` checks the session model. `tsconfig.test.json` checks all source, the tests, and the Vite configuration.
+`bun run build` writes `dist/client`, `dist/node`, and `dist/examples` with Vite. The public protocol declarations live in `dist/node`.
+
+`tsconfig.json` checks the local runtime, CLI, and public protocol. `tsconfig.client.json` checks the browser, demo, and portable transport. Core and contracts each have a separate configuration. `tsconfig.test.json` checks all source, the tests, and the build configuration.
 
 ## Architecture
 
@@ -53,10 +55,10 @@ Import a stylesheet where its rules apply. See the [source map](architecture.md#
 
 | Place | Sheet |
 | --- | --- |
-| Main overlay | `src/client/ui/styles.css` |
-| Plugin panel | `src/client/ui/plugin-view.css` |
-| Reviewed page | `src/client/page/page.css` |
-| Example | `src/examples/index.css` |
+| Main overlay | `apps/workspace/src/ui/styles.css` |
+| Plugin panel | `apps/workspace/src/ui/plugin-view.css` |
+| Reviewed page | `apps/workspace/src/page/page.css` |
+| Example | `examples/index.css` |
 
 The overlay uses a shadow root to isolate its styles. Keep important `:host` rules where the page can style the host. Plugin panels and preview wrappers use their own shadow roots and adopt the plugin's `styles`.
 
@@ -69,15 +71,14 @@ Select elements in one way:
 - Start each other name in the reviewed page with `data-humagent-`.
 - Set only runtime positions and sizes in TypeScript.
 
-Import from another directory with `@`, which is `src/`: `import { ensure } from '@/shared/validate'`. Import from the same directory with `./`. Omit file extensions, except `.css`.
+Import across packages through a declared export. Use `./` inside a directory. Use a private `#` import across directories when the package defines one. Omit TypeScript extensions in source imports.
 
 ## Add a plugin
 
-A built-in plugin lives in `plugins/<id>/index.ts`. It is a plain object that satisfies `Plugin` in `src/plugin-api.ts`. One plugin is one tool. A plugin imports only types from `humagent/plugin`. A path in `tsconfig.json` maps that name to `src/plugin-api.ts`. The client passes its API in the context of `fields`, `view`, `validate`, and `summary`, so a plugin has no runtime import from Humagent.
+A built-in plugin lives in `apps/workspace/src/plugins/<id>/index.ts`. Its object satisfies the `Plugin` type from `#workspace/plugin-api`. The browser passes the runtime API to `fields`, `view`, `validate`, and `summary`.
 
-- `plugins/text-edit/index.ts` is the built-in example with a trigger and an inline editor.
-- `src/client/main.ts` registers the built-in plugins. The demo loads only these.
-- `src/shared/text-edit.json` holds the Text Edit manifest. The plugin and `humagent tools` read its `id`, `label`, and `guidance`.
+- `apps/workspace/src/main.ts` registers the built-in plugins.
+- Text Edit provides a trigger and an inline editor. Its `humagent.json` holds the ID, label, and guidance for the plugin and CLI.
 - The guidance says all that an agent needs to read and apply the reviews of the tool.
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
 - Each tool ID and each trigger belongs to one tool. The client refuses a second one.

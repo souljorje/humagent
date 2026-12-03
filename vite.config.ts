@@ -1,11 +1,26 @@
 /** Build the browser entries and the private Node runtime. */
 import { dts } from 'rolldown-plugin-dts';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+const browserSource =
+  /^(?:apps\/workspace\/src\/|packages\/contracts\/src\/|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
+const zodSource = /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?zod\//;
+
+function browserBoundary(): Plugin {
+  return {
+    name: 'humagent-browser-boundary',
+    applyToEnvironment: (environment) => environment.name === 'client',
+    moduleParsed({ id }) {
+      const source = id.replace(import.meta.dirname + '/', '').split('?')[0]!;
+      if (!browserSource.test(source) && !zodSource.test(source))
+        this.error(`Module is outside the browser boundary: ${id}`);
+    },
+  };
+}
 
 export default defineConfig({
-  root: 'src',
   base: '/__humagent/',
-  resolve: { alias: { '@': `${import.meta.dirname}/src` } },
+  plugins: [browserBoundary()],
   builder: {},
   oxc: { exclude: [/\.js$/, /\.d\.ts$/] },
   build: { minify: false, emptyOutDir: true },
@@ -14,28 +29,27 @@ export default defineConfig({
       build: {
         // Browsers download the client, so minify it. The Node runtime stays readable.
         minify: true,
-        outDir: '../dist/client',
+        outDir: 'dist/client',
         manifest: true,
         rolldownOptions: {
-          input: [
-            '/client/main.ts',
-            '/client/join.ts',
-            '/client/page/capture.ts',
-          ],
+          input: {
+            main: '@humagent/workspace/main',
+            join: '@humagent/workspace/join',
+            capture: '@humagent/workspace/capture',
+          },
         },
       },
     },
     ssr: {
+      resolve: { noExternal: [/^@humagent\//] },
       build: {
-        outDir: '../dist/node',
+        outDir: 'dist/node',
         rolldownOptions: {
           input: {
-            cli: '/cli/index.ts',
-            protocol: '/protocol/public.ts',
+            cli: '@humagent/cli',
+            protocol: 'src/protocol.ts',
           },
-          plugins: [
-            dts({ generator: 'tsrs', entry: 'src/protocol/public.ts' }),
-          ],
+          plugins: [dts({ generator: 'tsrs', entry: 'src/protocol.ts' })],
           preserveEntrySignatures: 'strict',
           output: { chunkFileNames: '[name]-[hash].js' },
         },

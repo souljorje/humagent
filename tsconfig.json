@@ -10,11 +10,13 @@
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "resolveJsonModule": true,
-    "paths": {
-      "@/*": ["./src/*"],
-      "humagent/plugin": ["./src/plugin-api.ts"]
-    },
     "lib": ["ESNext"]
   },
-  "include": ["src/server", "src/cli", "src/protocol"]
+  "include": [
+    "apps/cli/src",
+    "apps/local/src",
+    "packages/contracts/src",
+    "packages/core/src",
+    "src"
+  ]
 }

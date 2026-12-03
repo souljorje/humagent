@@ -1,0 +1,16 @@
+{
+  "name": "@humagent/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rpc": "./src/rpc.ts",
+    "./http": "./src/http.ts",
+    "./validation": "./src/validation.ts"
+  },
+  "dependencies": {
+    "@humagent/contracts": "workspace:*",
+    "@humagent/core": "workspace:*",
+    "hono": "4.13.22"
+  }
+}

@@ -195,7 +195,7 @@ The server checks the envelope and the limits only. It stores `data` as JSON and
 | Comment and instruction | 4,000 characters each |
 | Target text field and text edit | 50,000 characters each |
 
-The server rejects `__proto__`, `constructor`, and `prototype` keys at every depth. All limits are in `LIMITS` in `src/shared/limits.ts`.
+The server rejects `__proto__`, `constructor`, and `prototype` keys at every depth. All limits are in `LIMITS` in `packages/contracts/src/values/limits.ts`.
 
 ## Targets and revisions
 

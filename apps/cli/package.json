@@ -1,0 +1,17 @@
+{
+  "name": "@humagent/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@humagent/client": "workspace:*",
+    "@humagent/contracts": "workspace:*",
+    "@humagent/core": "workspace:*",
+    "@humagent/local": "workspace:*",
+    "@humagent/workspace": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

@@ -31,7 +31,7 @@ Follow the [architecture principles](docs/principles.md). Read them before you c
 
 - Use the Bun version pinned in `package.json` for installs, builds, and tests. Keep `bun.lock` frozen in CI.
 - Use TypeScript everywhere. Vite builds all JavaScript and declarations. `tsrs` checks types.
-- Keep Vite out of `src/server/` and `src/cli/`.
+- Keep Vite out of the server, local runtime, and CLI source.
 - Follow the [style and import rules](docs/development.md#styles).
 - Support Node.js 26+ and Bun 1.4.4+ in published code. npm users must not need Bun.
 - Keep temporary output in `.local/`, except `.turbo/`.

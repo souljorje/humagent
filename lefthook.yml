@@ -9,6 +9,9 @@ pre-commit:
     - name: Lint
       glob:
         - 'src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
+        - 'apps/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
+        - 'packages/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
+        - 'examples/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
         - 'test/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'
         - 'vite.config.ts'
       run: bun run oxlint {staged_files}

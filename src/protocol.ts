@@ -1,0 +1,33 @@
+/** The public `humagent/protocol` entry: what an agent or an integrator needs to run the agent loop and read a delivery. */
+export type {
+  Change,
+  Context,
+  Review,
+  Summary,
+  Target,
+} from '@humagent/contracts/values';
+export type { AgentState } from '@humagent/contracts/values';
+export type { Json } from '@humagent/contracts/values';
+export type {
+  AgentView,
+  DeliveredFeedback as Feedback,
+  Delivery,
+  ErrorBody,
+  OpenedSession,
+  OpenOnlyResult,
+  StatusResult,
+  WaitEvent,
+  WaitResult,
+} from '@humagent/contracts/wire';
+import type { Input, Name, Output } from '@humagent/contracts/operations';
+import type { AgentName as AllowedAgentName } from '@humagent/core/access';
+
+export type AgentName = AllowedAgentName<Name>;
+export type AgentInput<K extends AgentName> = Input<K>;
+export type AgentOutput<K extends AgentName> = Output<K>;
+export {
+  delivery as deliverySchema,
+  errorBody as errorBodySchema,
+  review as reviewSchema,
+  waitResult as waitResultSchema,
+} from '@humagent/contracts/schemas';

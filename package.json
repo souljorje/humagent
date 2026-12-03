@@ -24,6 +24,10 @@
   "bin": {
     "humagent": "dist/node/cli.js"
   },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "files": [
     "dist",
     "docs",
@@ -48,13 +52,13 @@
     "changeset": "changeset",
     "version:packages": "changeset version && bun install --lockfile-only --ignore-scripts",
     "dev": "bun run build && node dist/node/cli.js demo --home .local/dev",
-    "build": "vite build && vite build src/examples",
+    "build": "vite build && vite build examples",
     "clean:build": "rm -rf dist",
     "hooks:install": "lefthook install pre-commit",
-    "lint": "oxlint src plugins test vite.config.ts",
+    "lint": "oxlint src apps packages examples test vite.config.ts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "typecheck": "tsrs && tsrs -p tsconfig.client.json && tsrs -p tsconfig.test.json && tsrs -p tsconfig.session.json",
+    "typecheck": "tsrs && tsrs -p tsconfig.client.json && tsrs -p tsconfig.test.json && tsrs -p packages/core/tsconfig.json && tsrs -p packages/contracts/tsconfig.json",
     "test": "bun run check && bun run test:browser:built",
     "test:browser:built": "playwright test --config test/playwright.config.ts",
     "check": "turbo run format:check lint build typecheck test:fast --continue=$([ -n \"$CI\" ] && echo never || echo dependencies-successful)",
@@ -71,6 +75,11 @@
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
+    "@humagent/cli": "workspace:*",
+    "@humagent/client": "workspace:*",
+    "@humagent/contracts": "workspace:*",
+    "@humagent/core": "workspace:*",
+    "@humagent/workspace": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/bun": "1.4.5",
     "@types/node": "26.6.11",

@@ -6,14 +6,15 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
-import { RpcError } from '../src/protocol/client-http';
+import { RpcError } from '@humagent/client/reply';
 import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
   OWNER_KEY_HEADER,
   RPC_PATH,
-} from '../src/protocol/contracts';
+} from '@humagent/contracts/wire';
+
 import {
   agentClient,
   cli,

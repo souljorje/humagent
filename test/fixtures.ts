@@ -8,12 +8,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createClient } from '../src/protocol/client';
+import { createClient } from '@humagent/client';
 import type {
   OpenedSession,
   OpenOnlyResult,
   WaitEvent,
-} from '../src/protocol/contracts';
+} from '@humagent/contracts/wire';
 
 const local = fileURLToPath(new URL('../.local/', import.meta.url));
 export const cli = fileURLToPath(

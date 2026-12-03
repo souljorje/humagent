@@ -1,0 +1,14 @@
+{
+  "name": "@humagent/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/client.ts",
+    "./owner": "./src/owner.ts",
+    "./reply": "./src/reply.ts"
+  },
+  "dependencies": {
+    "@humagent/contracts": "workspace:*"
+  }
+}

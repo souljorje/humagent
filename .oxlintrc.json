@@ -5,8 +5,16 @@
   },
   "overrides": [
     {
-      "files": ["src/session/**"],
+      "files": [
+        "packages/contracts/src/values/**"
+      ],
       "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
         "no-restricted-imports": [
           "error",
           {
@@ -14,15 +22,13 @@
               {
                 "group": [
                   "*",
-                  "!./*",
-                  "!@/shared/errors",
-                  "!@/shared/json",
-                  "!@/shared/limits",
-                  "!@/shared/marker",
-                  "!@/shared/reviews",
-                  "!@/shared/snapshots"
+                  "!./**",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
                 ],
-                "message": "Import only from src/session/ and runtime-neutral shared modules."
+                "message": "Import only from this layer and its declared package entry points."
               }
             ]
           }
@@ -30,9 +36,16 @@
       }
     },
     {
-      "files": ["src/application/**"],
+      "files": [
+        "packages/contracts/src/*.ts"
+      ],
       "rules": {
-        "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": true }],
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
         "no-restricted-imports": [
           "error",
           {
@@ -40,14 +53,374 @@
               {
                 "group": [
                   "*",
-                  "!./*",
-                  "!@/session",
-                  "!@/session/views",
-                  "!@/shared/reviews",
-                  "!@/shared/snapshots"
+                  "!./**",
+                  "!zod/mini",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
                 ],
-                "allowTypeImports": false,
-                "message": "Import only from src/application/, the session model, and runtime-neutral shared values."
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/session/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/schemas",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/contracts/schemas",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/application/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!#session",
+                  "!#session/views",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/schemas",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/contracts/schemas",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/client/src/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!@humagent/contracts/wire",
+                  "!@humagent/contracts/schemas",
+                  "!@humagent/contracts/operations",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/server/src/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!hono",
+                  "!@humagent/core/session",
+                  "!@humagent/core/access",
+                  "!@humagent/core/delivery",
+                  "!@humagent/core/drafts",
+                  "!@humagent/core/errors",
+                  "!@humagent/core/lifecycle",
+                  "!@humagent/core/ports",
+                  "!@humagent/core/sessions",
+                  "!@humagent/core/sources",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/wire",
+                  "!@humagent/contracts/operations",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/local/src/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!node:*",
+                  "!hono",
+                  "!@hono/node-server",
+                  "!@hono/node-ws",
+                  "!zod/mini",
+                  "!#local/**",
+                  "!@humagent/client",
+                  "!@humagent/server/http",
+                  "!@humagent/server/rpc",
+                  "!@humagent/server/validation",
+                  "!@humagent/core/session",
+                  "!@humagent/core/access",
+                  "!@humagent/core/delivery",
+                  "!@humagent/core/drafts",
+                  "!@humagent/core/errors",
+                  "!@humagent/core/lifecycle",
+                  "!@humagent/core/ports",
+                  "!@humagent/core/sessions",
+                  "!@humagent/core/sources",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/wire",
+                  "!@humagent/contracts/schemas",
+                  "!node:*/**",
+                  "!hono/ws",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/workspace/src/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!#workspace/**",
+                  "!@humagent/client/owner",
+                  "!@humagent/client/reply",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/wire",
+                  "!@humagent/contracts/operations",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/contracts/operations",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/cli/src/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!node:*",
+                  "!zod/mini",
+                  "!@humagent/client",
+                  "!@humagent/local/assets",
+                  "!@humagent/local/client",
+                  "!@humagent/local/record",
+                  "!@humagent/local/server",
+                  "!@humagent/local/sources",
+                  "!@humagent/local/version",
+                  "!@humagent/workspace/text-edit.json",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/wire",
+                  "!@humagent/contracts/operations",
+                  "!@humagent/core/access",
+                  "!node:*/**",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/core/access",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/protocol.ts"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "disallowTypeAnnotations": true
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!./**",
+                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/wire",
+                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/schemas",
+                  "!@humagent/core/access",
+                  "./..",
+                  "./../**",
+                  "./**/..",
+                  "./**/../**"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/core/access",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/operations",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
               }
             ]
           }

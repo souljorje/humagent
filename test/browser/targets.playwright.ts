@@ -1,11 +1,10 @@
 import { fileURLToPath } from 'node:url';
 
+import type { Target } from '@humagent/contracts/values';
 import { expect, test } from '@playwright/test';
 import { build } from 'vite';
 
-import type { Target } from '../../src/shared/reviews';
-
-type Targets = typeof import('../../src/client/page/targets');
+type Targets = typeof import('../../apps/workspace/src/page/targets');
 
 const PAGE = `
   <p id="a" data-k="a">A</p>
@@ -36,13 +35,17 @@ test.beforeAll(async () => {
     configFile: false,
     logLevel: 'warn',
     resolve: {
-      alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
+      alias: {
+        '#workspace': fileURLToPath(
+          new URL('../../apps/workspace/src', import.meta.url),
+        ),
+      },
     },
     build: {
       write: false,
       lib: {
         entry: fileURLToPath(
-          new URL('../../src/client/page/targets.ts', import.meta.url),
+          new URL('../../apps/workspace/src/page/targets.ts', import.meta.url),
         ),
         formats: ['iife'],
         name: 'targets',

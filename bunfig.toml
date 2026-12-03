@@ -5,6 +5,9 @@ sortImports = true
 ignorePatterns = [
   "/*",
   "!/src/",
+  "!/apps/",
+  "!/packages/",
+  "!/examples/",
   "!/test/",
   "!/vite.config.ts",
   "!/tsconfig*.json",

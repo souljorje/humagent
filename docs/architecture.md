@@ -28,32 +28,22 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 | Path | Responsibility |
 | --- | --- |
-| `src/cli/` | Uses the typed client and local runtime entry points. Opens the owner's page and reports results to the agent. |
-| `src/protocol/contracts.ts`, `operations.ts`, `schemas.ts`, `http.ts` | Define the wire values, operation schemas, CLI metadata, and wait frame encoding. |
-| `src/protocol/client.ts`, `client-http.ts` | Bind operations to an origin and credential. Read RPC replies and wait frames. |
-| `src/protocol/public.ts` | Defines the public `humagent/protocol` entry. |
-| `src/server/bridge/` | Authenticates requests through the runtime. Validates input, dispatches operations, maps errors, and frames the wait stream. |
-| `src/application/` | Owns the actor policy, operations, and ports. Selects sessions and coordinates writes, delivery, and notifications. |
-| `src/session/` | Defines state, transitions, change order, and projections for each role. |
-| `src/server/server.ts`, `runtime.ts` | Connect the bridge to local adapters. Manage page servers, presence, waiters, and shutdown. |
-| `src/server/listener.ts`, `auth.ts`, `response.ts` | Bind loopback listeners, compare credentials, and write native HTTP error responses. |
-| `src/server/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots over WebSockets. |
-| `src/server/app-url.ts` | Accepts HTTP loopback addresses for local apps. Reads the app's source, entry path, and Host. |
-| `src/server/sessions/` | Loads and persists session records. |
-| `src/server/client.ts` | Discovers the local server and binds the typed agent client. |
-| `src/client/start.ts` | Connects the browser session, page, forms, and controls. |
-| `src/client/dom.ts`, `src/client/signal.ts` | Provide DOM helpers and reactive values for the client. |
-| `src/client/core/` | Tracks the connection and snapshot. Saves and removes drafts, queues form saves, saves the instruction, and sends feedback. |
-| `src/client/page/` | Captures and resolves targets. Applies and undoes previews in the reviewed page. |
-| `src/client/ui/` | Renders the composer, the selection editor with its toolbar, and review markers. |
-| `src/client/ui/kit/` | Provides reusable controls, tooltips, icons, and styles for the browser UI. |
-| `src/client/forms/` | Defines fields for plugin panels. Reads and resets native controls and shows page form status. |
-| `src/client/reviews.ts` | Validates new and saved reviews for the browser. Builds review summaries. |
-| `src/plugin-api.ts`, `plugins/` | Define the plugin contract and the built-in Text Edit tool. |
-| `src/client/comment.ts` | Defines the core Comment tool, which a click opens by default. No setting removes it. |
-| `src/shared/` | Holds shared reviews, snapshots, limits, data helpers, errors, marker positions, and tool metadata. |
-| `src/examples/`, `test/` | Hold the demo and tests. |
-| `vite.config.ts` | Builds the browser and Node bundles and the public declarations. |
+| `packages/contracts/` | Defines neutral values in `src/values/`. Defines wire messages, schemas, and CLI metadata. |
+| `packages/core/` | Defines pure session transitions in `src/session/`. Owns actor policy, ports, and application operations in `src/application/`. |
+| `packages/client/` | Binds operations to an origin and credential. Decodes RPC replies and wait frames. |
+| `packages/server/` | Validates input, dispatches operations, maps errors, and frames the wait stream through Hono. |
+| `apps/local/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
+| `apps/local/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
+| `apps/local/src/sessions/` | Loads and persists session records. |
+| `apps/workspace/` | Runs the browser client, the join page, and built-in plugins. |
+| `apps/workspace/src/core/` | Tracks the connection and snapshot. Saves drafts and instruction, and sends feedback. |
+| `apps/workspace/src/page/` | Captures and resolves targets. Applies and undoes previews. |
+| `apps/workspace/src/ui/` | Renders the composer, selection editor, and review markers. The `kit/` holds common controls and styles. |
+| `apps/workspace/src/forms/` | Defines plugin fields and reads page form controls. |
+| `apps/cli/` | Opens the owner's page and reports results to the agent. |
+| `src/protocol.ts` | Assembles the public `humagent/protocol` entry. |
+| `examples/`, `test/` | Hold the demo and smoke suite. |
+| `vite.config.ts` | Builds the browser entries, the CLI, and the public protocol. |
 
 ## Feedback lifecycle
 
@@ -75,7 +65,10 @@ flowchart LR
 - The bridge applies the role policy before it parses the request body. The application uses the same policy and scopes owner operations to the actor's session.
 - Application operations use ports for effects. They persist the accepted transition before they notify the owner or deliver feedback.
 - `apply(session, write)` calculates a state transition. The disk adapter loads and persists session records.
-- The import rules in `.oxlintrc.json` apply to value and type imports. The model can import runtime-neutral shared modules. The application can also import the model.
+- Each workspace package declares its dependencies and exports. The root publishes the built product.
+- The lint rules check value and type imports. The core imports neutral contracts and can import wire result types.
+- The core and contracts compile with ECMAScript ambient types only. The browser build checks the modules that reach its entries.
+- The workspace uses the owner client. The local runtime uses the agent client and supplies the bridge with ports and authentication.
 - The client controller guards commands before it starts asynchronous work. Views pass editor input, render results, and manage the DOM and focus.
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
