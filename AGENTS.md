@@ -36,39 +36,9 @@ See the [source map](docs/architecture.md#source-map).
 
 - Run `bun run check` after each increment.
 - Run `bun run test:browser:built` for client, server, or test changes.
+- Read the [test policy](docs/development.md#tests) before you add or change a test. It limits what to test and the size of `test/`.
 - Report the checks that you ran. Do not claim unexecuted checks passed.
 - See [Development](docs/development.md#checks) for browser setup, caching, and CI.
-
-## Tests
-
-The owner keeps the suite a smoke suite. Small end-to-end tests cover the basic needs. The suite must not grow.
-
-- Test each workflow once, through the browser or the CLI, on the built product.
-- Extend an existing test before you add a test. Prefer a new row in an existing table.
-- Do not add a test file or a new test area without the owner's approval.
-- Keep `test/` near 1,000 lines, with fixtures and config. Never go above 1,200 lines.
-- When you add coverage, remove duplicate or obsolete coverage.
-- Do not add a unit test for behavior that a workflow test covers.
-- A bug fix or a hardening does not need a new test. Verify it by hand or with a temporary test. Delete the temporary test before you commit.
-
-Focused tests exist only for security and two slippery rules:
-
-- access and origins, file serving, request limits, the Host check, and the app proxy;
-- receipts;
-- the word diff and target resolution.
-
-The workflows cover permissions, revisions, persistence, and both runtimes. Keep that coverage.
-
-Do not test these. They change often, or a workflow covers them:
-
-- the plugin API, until plugins from outside load;
-- reconnects, retries, concurrent edits, and other timing races;
-- UI details: tooltips, CSS, layout, focus, caret position, and wording that is not a contract;
-- IME composition;
-- older data, formats, or protocols, because Humagent has no backward compatibility;
-- the validation of stored session files;
-- edge cases of CLI flag parsing;
-- session, protocol, or form logic in isolation.
 
 ## Names
 

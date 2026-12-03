@@ -85,16 +85,51 @@ A built-in plugin lives in `plugins/<id>/index.ts`. It is a plain object that sa
 - An error from plugin code shows in the panel or the composer. A draft whose preview fails shows none of its changes.
 - Plugins from outside this repository cannot load yet. The package does not export `humagent/plugin`.
 
-Cover a new workflow in the existing browser workflow test. Follow the [test policy](../AGENTS.md#tests).
+Cover a new workflow in the existing browser workflow test. Follow the [test policy](#tests).
 
-## Test coverage
+## Tests
 
-Follow the test policy in [AGENTS](../AGENTS.md#tests). The suite has three parts:
+The owner keeps the suite a smoke suite. Small end-to-end tests cover the basic needs. The suite must not grow.
+
+- Test each workflow once, through the browser or the CLI, on the built product.
+- Extend an existing test before you add a test. Prefer a new row in an existing table.
+- Do not add a test file or a new test area without the owner's approval.
+- Keep `test/` near 1,000 lines, with fixtures and config. Never go above 1,200 lines.
+- When you add coverage, remove duplicate or obsolete coverage.
+- Do not add a unit test for behavior that a workflow test covers.
+- A bug fix or a hardening does not need a new test. Verify it by hand or with a temporary test. Delete the temporary test before you commit.
+
+### Focused tests
+
+Focused tests exist only for security and two slippery rules:
+
+- access and origins, file serving, request limits, the Host check, and the app proxy;
+- receipts;
+- the word diff and target resolution.
+
+The workflows cover permissions, revisions, persistence, and both runtimes. Keep that coverage.
+
+### Not tested
+
+Do not test these. They change often, or a workflow covers them:
+
+- the plugin API, until plugins from outside load;
+- reconnects, retries, concurrent edits, and other timing races;
+- UI details: tooltips, CSS, layout, focus, caret position, and wording that is not a contract;
+- IME composition;
+- older data, formats, or protocols, because Humagent has no backward compatibility;
+- the validation of stored session files;
+- edge cases of CLI flag parsing;
+- session, protocol, or form logic in isolation.
+
+### Coverage
+
+The suite has three parts:
 
 | Files | Coverage |
 | --- | --- |
 | `test/browser/review.playwright.ts` | The owner's workflows on a copy of the built demo and on a local app. |
-| `test/cli.test.ts` | The agent loop on Node.js and Bun, `demo`, help, version, and the Node.js version check. |
+| `test/cli.test.ts` | The agent loop on Node.js and Bun, `demo`, `tools`, help, version, and the Node.js version check. |
 | `test/server.test.ts`, `test/text-diff.test.ts`, `test/browser/targets.playwright.ts` | Access, file serving, request limits, the app proxy, receipts, the word diff, and target resolution. |
 
 `.oxlintrc.json` limits the imports of `src/session/` to itself and runtime-neutral shared modules.
