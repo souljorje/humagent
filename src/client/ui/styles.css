@@ -295,6 +295,10 @@
 .panel:has(> .feedback-input[hidden]):not(:has(> .plugin-host:not([hidden]))) {
   width: auto;
 }
+.panel[data-pass-through],
+.panel[data-pass-through] * {
+  pointer-events: none;
+}
 .panel[hidden] {
   opacity: 0;
   transform: translateY(5px);

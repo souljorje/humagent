@@ -566,6 +566,15 @@ function clickFor(
   return { action: 'select', add: event.shiftKey };
 }
 
+/** While Shift is held, presses pass through the comment editor to add the element below it. */
+function passThrough(view: Overlay, event: Event) {
+  const shift = event instanceof KeyboardEvent && event.shiftKey;
+  view.panel.toggleAttribute(
+    'data-pass-through',
+    shift && selecting(view) && defaultPill(view, view.open()),
+  );
+}
+
 /** Find the picked element in the selection by the element of each target now. */
 function selectedIndex(view: Overlay, picked: Selection) {
   return view.page.elements(view.selection()).indexOf(picked.element);
@@ -1202,6 +1211,8 @@ export function createOverlay(
   on('click', save, () => saveEditor(view));
   on('input', panel, () => updateComment(view));
   on('keydown', field, (event) => saveEditor(view, event));
+  for (const type of ['keydown', 'keyup', 'blur'])
+    window.addEventListener(type, (event) => passThrough(view, event), true);
   page.route.watch((destination, hashChangeAt) =>
     clearSelectionOnRouteChange(view, destination, hashChangeAt),
   );
