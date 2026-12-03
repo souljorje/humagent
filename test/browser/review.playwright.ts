@@ -188,7 +188,7 @@ test('a draft on a local app, served through the proxy, reaches the agent', asyn
     await sendButton(page).click();
     const [review] = delivered(await receive()).feedback[0].reviews;
     expect(review).toMatchObject({
-      context: { page: source },
+      context: { page: source.replace('127.0.0.1', 'localhost') },
       summary: { comment: 'Rename the app.' },
       targets: [{ id: 'app-title', text: 'Local app' }],
     });

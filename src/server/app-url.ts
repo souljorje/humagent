@@ -16,11 +16,12 @@ function parseAppUrl(value: string) {
   checkEntryPath(route.startsWith('/') ? route : '/' + route);
   const host = url.host;
   url.hash = '';
-  url.hostname = '127.0.0.1';
+  // `localhost` reaches an app on either loopback address.
+  url.hostname = 'localhost';
   return { url, host };
 }
 
-/** Apply the loopback rule, with `127.0.0.1` for each loopback name. */
+/** Apply the loopback rule, with `localhost` for each loopback name. */
 export const appUrl = (value: string) => parseAppUrl(value).url;
 
 /** Apply the loopback rule. Return nothing when the value breaks it. */

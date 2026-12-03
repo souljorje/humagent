@@ -19,6 +19,8 @@ humagent ./page.html --done RECEIPT
 
 `--done RECEIPT` completes that receipt, then waits again. Repeat this command until the session ends.
 
+For a local app, `source` and `context.page` use `localhost` for each loopback name. `localhost`, `127.0.0.1`, and `[::1]` with the same port open one session.
+
 Keep the page and its assets in one directory. Humagent serves supported files from that directory. See [network restrictions](../SECURITY.md#network).
 
 Use `--no-open` to open the URL yourself. Use `--no-wait` to exit after the command opens the page or completes the receipt. Use `--network` when an HTML file loads external resources.
