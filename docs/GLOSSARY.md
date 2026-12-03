@@ -20,6 +20,7 @@ Change the glossary first when a name changes.
 | summary | The title and optional details a plugin shows for a draft. |
 | comment | The human's text on one review. A review from the Comment tool has only this text. |
 | tool | A control the owner activates to make a review. A plugin supplies the tool. |
+| guidance | The text that tells the agent how to read and apply the reviews of one tool. `humagent tools` prints it. |
 | target | The page element that a review refers to. |
 | draft | A saved review that the owner can send. |
 | instruction | The human's text for the whole feedback. |

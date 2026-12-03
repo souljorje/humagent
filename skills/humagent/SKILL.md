@@ -62,11 +62,10 @@ If the command stops without a result, run it again unless the user requested a 
 ## Apply input
 
 1. Read every entry of `feedback` in the result. Process the `instruction` and ordered `reviews` of each entry together.
-2. Read each review's `tool`. `summary.comment` is the user's note.
-3. For `tool: "comment"`, `summary.comment` refers to every element in `targets`, in selection order.
-4. For `tool: "text-edit"`, each entry of `changes` replaces `oldValue` with `value` in the target at index `target`. Preserve both strings exactly. An empty `value` proposes deletion. Apply changes in `order`.
-5. For `tool: "form"`, `data` holds the named answers. `summary` shows the labels and the visible answers. Interpret them with `summary.comment` and the task context.
-6. Find the source with `context.page` and each target's `id`, `selector`, `text`, and `anchor.quote`, `prefix`, and `suffix`.
+2. Each review names its `tool`. Run `humagent tools --json` once to learn what each tool means and how to apply its reviews.
+3. `summary` shows the review as the user saw it. `summary.comment` is the user's note.
+4. `targets` locate page elements. Find the source with `context.page` and each target's `id`, `selector`, `text`, and `anchor`.
+5. Each entry of `changes` refers to a target by its index in `targets`. Apply changes in `order`. A later change wins.
 
 Each entry represents one **Send** action. A receipt can cover several entries.
 
@@ -87,8 +86,6 @@ humagent SOURCE --done RECEIPT
 
 ## Limits
 
-Text edits only preview new wording in the browser. They do not change source files. They do not support rich-text formatting.
-You make the source changes. When you complete a receipt, the browser removes the previews of its text edits.
 The Humagent server stores drafts, including form values. Other page state can reset when the page reloads.
 
 For an HTML file, Humagent serves only files from its directory. Never save the rendered DOM as application source.

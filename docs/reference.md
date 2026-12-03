@@ -33,6 +33,14 @@ humagent demo
 
 The demo opens an editable page under `demos/VERSION` in the data directory. It preserves existing files.
 
+### Tools
+
+```sh
+humagent tools --json
+```
+
+`tools` lists each enabled tool with its `id`, `label`, and `guidance`. The guidance tells the agent how to read and apply the reviews of that tool. The command needs no server and no source.
+
 ### Agent skill
 
 ```sh
@@ -173,11 +181,7 @@ Each **Send** delivers one feedback. A `feedback` result holds `session`, `sourc
 | `context` | The page, its revision and title, and the viewport size |
 | `data` | The tool data, such as form values. A review with changes has no `data`. |
 
-| Tool | Content |
-| --- | --- |
-| `comment` | `summary.comment` holds the human's text. The review has one or more targets and no changes. |
-| `text-edit` | One `text` change on target 0. `oldValue` is the shown text. `value` is the proposed text. An empty `value` proposes deletion. |
-| `form` | `data` holds the [named values](#forms). `summary.comment` holds `data-humagent-form-comment`. |
+Run `humagent tools` for the meaning of each tool and how to apply its reviews.
 
 The server checks the envelope and the limits only. It stores `data` as JSON and rejects unknown review fields.
 

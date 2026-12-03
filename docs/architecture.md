@@ -44,7 +44,7 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `src/client/reviews.ts` | Validates new and saved reviews for the browser. Builds review summaries. |
 | `src/plugin-api.ts`, `plugins/` | Define the plugin contract and the built-in Text Edit tool. |
 | `src/client/comment.ts` | Defines the core Comment tool, which a click opens by default. No setting removes it. |
-| `src/shared/` | Holds runtime-neutral limits, data helpers, errors, validation, and marker positions. |
+| `src/shared/` | Holds runtime-neutral limits, data helpers, errors, validation, marker positions, and the facts of the core tools. |
 | `src/examples/`, `test/` | Hold the demo and tests. |
 | `vite.config.ts` | Builds the browser and Node bundles and the public declarations. |
 
