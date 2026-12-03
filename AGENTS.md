@@ -14,6 +14,10 @@ Extract a function when code reuses it, when it handles an event, or when it is 
 
 See the [source map](docs/architecture.md#source-map).
 
+## Principles
+
+Follow the [architecture principles](docs/principles.md). Read them before you change a layer, a dependency, a state owner, a stored format, or the protocol.
+
 ## Invariants
 
 - Keep the transport free of review kinds.
