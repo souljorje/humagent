@@ -20,7 +20,7 @@ See the [source map](docs/architecture.md#source-map).
 - The server stores `data` as JSON. It checks the envelope and the limits only.
 - Include the target and the revision in each interaction. Never reassign stale input.
 - Keep input until the agent completes its receipt.
-- Never serialize a running application's DOM into source. Keep credentials outside frames.
+- Never serialize a running application's DOM into source. Never send Humagent credentials to an app.
 - Follow the agent's existing permissions for consequential actions.
 
 ## Runtime
