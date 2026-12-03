@@ -1,5 +1,6 @@
 import type {
   AcceptedReview,
+  FeedbackMode,
   InstructionResult,
   Outcome,
   OutcomeState,
@@ -34,11 +35,12 @@ interface SessionView {
 }
 
 export interface OwnerView extends SessionView {
+  mode: FeedbackMode;
   instructionVersion: number;
   progress: Progress;
   instructions: InstructionResult[];
   pending: SavedReview[];
-  sent: AcceptedReview[];
+  sent: (AcceptedReview & { readonly submission: string })[];
 }
 
 export interface OwnerSnapshot {

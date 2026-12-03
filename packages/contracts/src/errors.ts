@@ -24,6 +24,7 @@ export const rpcErrors = {
   SESSION_FULL: rpcError(413),
   STALE_ATTEMPT: rpcError(409),
   STALE_DRAFT: rpcError(409),
+  STALE_MODE: rpcError(409),
   STALE_RECEIPT: rpcError(409),
   TOO_LARGE: rpcError(413, 'Body exceeds 256 KiB'),
   UNAUTHORIZED: rpcError(401),

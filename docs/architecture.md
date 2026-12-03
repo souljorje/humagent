@@ -49,7 +49,9 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 ```mermaid
 flowchart LR
-    Draft[Draft] -->|Owner sends| Submission[Durable submission]
+    Interaction -->|Confirm in Collect| Draft
+    Interaction -->|Confirm in Live| Submission[Durable submission]
+    Draft -->|Send| Submission
     Submission -->|Agent acquires work| Receipt[Receipt for one processing attempt]
     Receipt -->|Agent reports| Outcome[Review and instruction outcomes]
     Outcome -->|Owner or agent cleans| Removed[Reported work removed]
@@ -57,10 +59,20 @@ flowchart LR
 
 - An artifact has a stable ID and one current source binding. Rebinding preserves existing review context and retires access on the old origin.
 - Every review keeps its captured source, page, revision, and targets. The runtime stores no source snapshot.
-- A submission stores the Send operation ID, revision, and original draft and instruction versions. An identical Send returns its ID while the submission remains.
+- A submission stores its operation ID and revision. It retains enough information to recognize the same acceptance request.
 - A processing attempt owns its receipts until release or transfer. A receipt identifies its reviews and any instruction that needs an outcome.
 - Owner views and agent queries project the durable record. A new connection receives the current state.
 - See [command and storage rules](reference.md#commands) for processing and cleanup.
+
+## Plugin interactions
+
+- Preview uses the page's change ordering and undo. It writes no draft or submission.
+- Cancel restores the preceding confirmed preview. Close removes the temporary preview and aborts the view and field signals.
+- Confirm keeps the view open. Built-in tools close after successful confirmation.
+- The runtime stores the feedback mode per artifact. Confirm checks that the owner's displayed mode matches it.
+- Collect updates the same draft for a continuing interaction. Each continuing change keeps its original before-value.
+- Live accepts one review in one durable write. An agent can acquire it later.
+- Page forms save drafts in both modes. Send accepts those drafts and the instruction.
 
 ## Boundaries
 

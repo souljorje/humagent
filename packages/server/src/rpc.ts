@@ -8,12 +8,12 @@ import {
   RPC_PATH,
 } from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
-import { report, send } from '@humagent/core/delivery';
+import { confirm, report, send } from '@humagent/core/delivery';
 import {
-  editDraft,
   removeDraft,
   saveDraft,
   setInstruction,
+  setMode,
 } from '@humagent/core/drafts';
 import {
   clean,
@@ -74,7 +74,8 @@ const router = rpc.router({
   query: rpc.query.handler(bind(query)),
   stop: rpc.stop.handler(bind(stop)),
   saveDraft: rpc.saveDraft.handler(bind(saveDraft)),
-  editDraft: rpc.editDraft.handler(bind(editDraft)),
+  confirm: rpc.confirm.handler(bind(confirm)),
+  setMode: rpc.setMode.handler(bind(setMode)),
   removeDraft: rpc.removeDraft.handler(bind(removeDraft)),
   setInstruction: rpc.setInstruction.handler(bind(setInstruction)),
   send: rpc.send.handler(bind(send)),

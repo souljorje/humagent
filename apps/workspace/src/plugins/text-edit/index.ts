@@ -77,6 +77,7 @@ function editorKey(
   if (event.key === 'Escape') {
     event.preventDefault();
     context.cancel();
+    context.close();
   }
   if (event.key === 'Enter') {
     event.preventDefault();
@@ -122,47 +123,69 @@ function editText(context: ViewContext) {
         ],
       };
   };
-  const submit = () => {
+  const confirm = async () => {
     const next = input();
-    if (next) context.submit(next);
+    if (next && (await context.confirm(next))) context.close();
   };
-  editor.addEventListener('input', (event) => {
-    event.stopPropagation();
-    editor.toggleAttribute('data-humagent-empty', !editor.textContent);
-    context.setSave(input());
-  });
-  editor.addEventListener('keydown', (event) =>
-    editorKey(event, editor, context, submit),
+  const options = { signal: context.signal };
+  editor.addEventListener(
+    'input',
+    (event) => {
+      event.stopPropagation();
+      editor.toggleAttribute('data-humagent-empty', !editor.textContent);
+      const next = input();
+      if (next?.changes) context.preview(next.changes);
+      else context.cancel();
+      context.setConfirm(next);
+    },
+    options,
   );
-  editor.addEventListener('beforeinput', (event) => {
-    if (event.isComposing) return;
-    if (event.inputType === 'insertParagraph') {
+  editor.addEventListener(
+    'keydown',
+    (event) => editorKey(event, editor, context, confirm),
+    options,
+  );
+  editor.addEventListener(
+    'beforeinput',
+    (event) => {
+      if (event.isComposing) return;
+      if (event.inputType === 'insertParagraph') {
+        event.preventDefault();
+        confirm();
+      } else if (event.inputType === 'insertLineBreak') {
+        event.preventDefault();
+        insertText(editor, '\n', selectionRange());
+      }
+    },
+    options,
+  );
+  editor.addEventListener(
+    'paste',
+    (event) => {
       event.preventDefault();
-      submit();
-    } else if (event.inputType === 'insertLineBreak') {
+      event.stopPropagation();
+      insertText(
+        editor,
+        event.clipboardData?.getData('text/plain') ?? '',
+        selectionRange(),
+      );
+    },
+    options,
+  );
+  editor.addEventListener(
+    'drop',
+    (event) => {
       event.preventDefault();
-      insertText(editor, '\n', selectionRange());
-    }
-  });
-  editor.addEventListener('paste', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    insertText(
-      editor,
-      event.clipboardData?.getData('text/plain') ?? '',
-      selectionRange(),
-    );
-  });
-  editor.addEventListener('drop', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    insertText(
-      editor,
-      event.dataTransfer?.getData('text/plain') ?? '',
-      dropRange(event),
-    );
-  });
-  context.setSave(undefined);
+      event.stopPropagation();
+      insertText(
+        editor,
+        event.dataTransfer?.getData('text/plain') ?? '',
+        dropRange(event),
+      );
+    },
+    options,
+  );
+  context.setConfirm(undefined);
   context.inline(editor);
   selectEditor(editor);
 }

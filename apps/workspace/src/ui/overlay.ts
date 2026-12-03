@@ -15,7 +15,7 @@ import { comment } from '#workspace/comment';
 import {
   busy,
   confirmBlock,
-  confirmDraft,
+  confirmInteraction,
   type DraftController,
   type DraftEditor,
   draftIsPending,
@@ -37,7 +37,12 @@ import {
   type SelectionContext,
 } from '#workspace/page/page';
 import type { Selection } from '#workspace/page/targets';
-import type { DraftInput, Plugin, ViewContext } from '#workspace/plugin-api';
+import type {
+  ChangeInput,
+  DraftInput,
+  Plugin,
+  ViewContext,
+} from '#workspace/plugin-api';
 import {
   draftForView,
   pluginFailure,
@@ -181,11 +186,12 @@ function closePanel(view: Overlay, focus = true) {
       draftIsPending(view.session, current))
   )
     return false;
-  if ('plugin' in current) {
-    current.cleanup?.();
-    current.controller?.abort();
-  }
   open.set(undefined);
+  if ('plugin' in current) {
+    current.controller?.abort();
+    current.cleanup?.();
+    view.page.clearPreview(current);
+  }
   custom.host.after(field);
   custom.host.hidden = true;
   custom.content.replaceChildren();
@@ -221,7 +227,10 @@ function editorValues(view: Overlay, editor: Editor) {
 }
 
 function dirty(view: Overlay, current: Editor) {
-  return current.baseline !== editorValues(view, current);
+  return (
+    !!view.page.proposed(current) ||
+    current.baseline !== editorValues(view, current)
+  );
 }
 
 function selecting(view: Overlay) {
@@ -260,25 +269,83 @@ function freezeEditor(view: Overlay, current: Editor) {
   };
 }
 
-function submit(view: Overlay, current: Editor, input: DraftInput = {}) {
-  return confirmDraft(view.actions.drafts, current, input, {
-    active: () => editorOf(view),
-    selection: view.selection,
-    comment: () => view.field.value,
-    data: () => current.form?.values(),
-    freeze: () => freezeEditor(view, current),
-    close: () => closePanel(view),
-  });
+function confirm(view: Overlay, current: Editor, input: DraftInput = {}) {
+  if (view.open() !== current || busy(current)) return Promise.resolve(false);
+  const baseline = editorValues(view, current);
+  const changes = input.changes ?? view.page.proposed(current);
+  return confirmInteraction(
+    view.actions.drafts,
+    current,
+    { ...input, changes },
+    {
+      active: () => editorOf(view),
+      selection: view.selection,
+      comment: () => view.field.value,
+      data: () => current.form?.values(),
+      freeze: () => freezeEditor(view, current),
+      accepted: () => {
+        view.page.clearPreview(current);
+        current.baseline = baseline;
+        updatePanel(view);
+      },
+    },
+  );
+}
+
+async function confirmAndClose(
+  view: Overlay,
+  current: Editor,
+  input: DraftInput,
+) {
+  if (
+    (await confirm(view, current, input)) &&
+    view.open() === current &&
+    !dirty(view, current)
+  )
+    closePanel(view);
+}
+
+function preview(
+  view: Overlay,
+  current: Editor,
+  changes: readonly ChangeInput[],
+) {
+  const selection = view.selection();
+  if (view.open() !== current || busy(current) || !selection) return false;
+  const fail = (cause: unknown) =>
+    current.error.set(pluginFailure(current.plugin.label, cause));
+  try {
+    current.error.set('');
+    view.warned = false;
+    const shown = view.page.preview({
+      owner: current,
+      selection,
+      plugin: current.plugin,
+      changes,
+      fail,
+      draft: current.draft,
+    });
+    if (!shown && !current.error()) current.error.set(TARGET_UNAVAILABLE);
+    updateEditorSave(view, current);
+    return shown;
+  } catch (cause) {
+    fail(cause);
+    return false;
+  }
 }
 
 function editorSaveState(view: Overlay, current: Editor) {
   const comment = current.plugin.comment !== false;
   const visible = !!(current.save || current.form || comment);
-  const label = current.save?.label ?? 'Save';
+  const label =
+    current.save?.label ||
+    (view.session.snapshot()?.session.mode === 'live'
+      ? 'Confirm and send'
+      : 'Save');
   let input: DraftInput | undefined;
   if (
     !busy(current) &&
-    draftIsPending(view.session, current) &&
+    (draftIsPending(view.session, current) || !!current.confirmation) &&
     !confirmBlock(view.session, view.selection()) &&
     (!current.draft || dirty(view, current))
   ) {
@@ -302,7 +369,7 @@ function saveEditor(view: Overlay, event?: Event) {
   )
     return;
   event?.preventDefault();
-  if (input) submit(view, current, input);
+  if (input) confirmAndClose(view, current, input);
 }
 
 function setExpanded(view: Overlay, expanded: boolean) {
@@ -940,7 +1007,7 @@ function updatePage(view: Overlay, measure: boolean) {
   const editor = view.open();
   if (editor && 'plugin' in editor) {
     const review = sent.find(({ id }) => id === editor.draft?.id);
-    if (review && !dirty(view, editor)) {
+    if (review && !editor.confirmation && !dirty(view, editor)) {
       const source = view.restoreFocus;
       if (closePanel(view, false)) {
         view.restoreFocus = source;
@@ -1021,9 +1088,12 @@ function openEditor(
     } catch (cause) {
       failure = pluginFailure(plugin.label, cause);
     }
+  if (open() !== current) return;
   if (failure) {
     // The panel shows the error. Save stays disabled, and Cancel still closes the view.
     current.cleanup?.();
+    controller.abort();
+    page.clearPreview(current);
     current.cleanup = undefined;
     current.inline = undefined;
     current.form = undefined;
@@ -1044,7 +1114,7 @@ function renderView(
 ) {
   const { field, custom, page } = view;
   const { content, host } = custom;
-  const { plugin, draft } = current;
+  const { plugin } = current;
   const [first] = selection.selections;
   const fields = view.ingress.fields(plugin);
   if (!plugin.view && fields)
@@ -1056,26 +1126,43 @@ function renderView(
       const elements = page.elements(view.selection());
       return elements.every((element) => element !== undefined) ? elements : [];
     },
-    draft: draft && draftForView(draft),
+    get draft() {
+      return current.draft && draftForView(current.draft);
+    },
     form: form.view,
     signal: current.controller!.signal,
     textNode: first?.textNode,
     inline(editor) {
-      if (!first?.textNode || current.cleanup) return;
+      if (!first?.textNode || current.cleanup || view.open() !== current)
+        return;
       current.inline = editor;
       current.cleanup = page.inline(first.textNode, editor);
-      editor.addEventListener('input', () => {
-        view.warned = false;
-      });
+      editor.addEventListener(
+        'input',
+        () => {
+          view.warned = false;
+        },
+        { signal: current.controller!.signal },
+      );
     },
-    setSave(input, label = 'Save') {
+    setConfirm(input, label = '') {
+      if (view.open() !== current) return;
       current.save = { input, label };
       if (view.rendered === current) updateEditorSave(view, current);
     },
-    submit: (input) => submit(view, current, input),
-    cancel: () => closePanel(view),
+    preview: (changes) => preview(view, current, changes),
+    confirm: (input) => confirm(view, current, input),
+    cancel() {
+      if (view.open() !== current || busy(current)) return;
+      page.clearPreview(current);
+      current.error.set('');
+      updateEditorSave(view, current);
+    },
+    close() {
+      if (view.open() === current) closePanel(view);
+    },
   } satisfies ViewContext);
-  if (contents) {
+  if (contents && view.open() === current) {
     const fragment = document.createDocumentFragment();
     fragment.append(...(contents instanceof Node ? [contents] : contents));
     // Keep the comment in the overlay's style tree and project it into the layout.
@@ -1146,6 +1233,7 @@ export function createOverlay(
   const composer = createComposer(shadow, session, on, {
     ...actions,
     clearCompleted: actions.drafts.session.clearCompleted,
+    setMode: actions.drafts.session.setMode,
     delete: (id) => {
       deleteReview(view, id);
     },

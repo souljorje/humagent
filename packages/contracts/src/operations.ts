@@ -13,7 +13,8 @@ import * as z from 'zod/mini';
 import { rpcErrors } from './errors';
 import {
   acceptance,
-  draftPatch,
+  draftVersion,
+  feedbackMode,
   jsonValue,
   marker,
   outcomeState,
@@ -242,14 +243,20 @@ export const contract = oc.errors(rpcErrors).router({
     trustedOutput<OwnerSnapshot & { readonly reviewId: string }>(),
     'Save a draft in the current session.',
   ),
-  editDraft: capability(
+  confirm: capability(
     z.strictObject({
-      id: nonempty(),
-      draftVersion: z.int().check(z.gt(0)),
-      patch: draftPatch,
+      operation: acceptance.shape.operation,
+      mode: feedbackMode,
+      previous: z.optional(draftVersion),
+      review: reviewInput,
     }),
+    trustedOutput<OwnerSnapshot & { readonly reviewId: string }>(),
+    'Confirm one interaction in the current feedback mode.',
+  ),
+  setMode: capability(
+    z.strictObject({ mode: feedbackMode }),
     trustedOutput<OwnerSnapshot>(),
-    'Edit a pending draft in the current session.',
+    'Set the feedback mode for this artifact.',
   ),
   removeDraft: capability(
     z.strictObject({ id: nonempty() }),

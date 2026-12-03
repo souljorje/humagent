@@ -34,7 +34,9 @@ Select **Give feedback** again, or press Escape, to return to Browse mode. Saved
 
 ## Send feedback
 
-Collect comments, text edits, or form answers. Type an instruction when useful. Choose **Send** to accept them as one submission.
+Use the **Collect** and **Live** switch in the composer. In **Collect**, the default, confirmation saves a draft. In **Live**, confirmation sends one review immediately, even when the agent is away. The runtime saves your choice for each artifact.
+
+Type an instruction when useful. Choose **Send** to submit your pending drafts, including page form answers, with the instruction in either mode.
 
 A page form keeps one draft that follows its fields. The **Give feedback** button counts it. Delete that draft in the composer to reset the form.
 

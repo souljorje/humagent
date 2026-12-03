@@ -6,7 +6,8 @@ export function createOwnerClient(origin: string, key: string) {
   const {
     view,
     saveDraft,
-    editDraft,
+    confirm,
+    setMode,
     removeDraft,
     setInstruction,
     send,
@@ -15,7 +16,8 @@ export function createOwnerClient(origin: string, key: string) {
   return {
     view,
     saveDraft,
-    editDraft,
+    confirm,
+    setMode,
     removeDraft,
     setInstruction,
     send,

@@ -56,6 +56,7 @@ function progress(submission: Submission) {
 export function ownerView(artifact: Artifact): OwnerView {
   return {
     ...detailsOf(artifact),
+    mode: artifact.mode,
     instructionVersion: artifact.instructionVersion,
     progress: artifact.submissions.map(progress).reduce(
       (sum, item) => ({
@@ -65,7 +66,9 @@ export function ownerView(artifact: Artifact): OwnerView {
       { total: 0, reported: 0 },
     ),
     pending: [...artifact.drafts],
-    sent: artifact.submissions.flatMap(({ reviews }) => reviews),
+    sent: artifact.submissions.flatMap(({ id, reviews }) =>
+      reviews.map((review) => ({ ...review, submission: id })),
+    ),
     instructions: artifact.submissions.flatMap(({ id, instruction }) =>
       instruction && !instruction.cleared
         ? [

@@ -3,8 +3,7 @@ import type { PreparedChange, PropertyKey } from '#workspace/plugin-api';
 import { writePage } from './mutations';
 
 export interface PreviewChange {
-  /** The ID of the draft that owns the change. */
-  readonly owner: string;
+  readonly owner: string | symbol;
   readonly order: number;
   readonly element: Element;
   readonly prepared: PreparedChange;
@@ -34,7 +33,7 @@ function overlapsChildren(
  */
 export function applyPreviews(
   changes: readonly PreviewChange[],
-  fail: (owner: string, cause: unknown) => void,
+  fail: (owner: PreviewChange['owner'], cause: unknown) => void,
 ) {
   const claimed = new Map<Element, Set<PropertyKey>>();
   const winners = changes
@@ -54,8 +53,11 @@ export function applyPreviews(
       return properties.size ? [{ change, properties }] : [];
     });
   return writePage(() => {
-    const applied: { readonly owner: string; readonly undo: () => void }[] = [];
-    const failed = new Set<string>();
+    const applied: {
+      readonly owner: PreviewChange['owner'];
+      readonly undo: () => void;
+    }[] = [];
+    const failed = new Set<PreviewChange['owner']>();
     for (const { change, properties } of winners.reverse()) {
       const { owner } = change;
       if (failed.has(owner)) continue;

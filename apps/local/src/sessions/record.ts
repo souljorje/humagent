@@ -1,6 +1,8 @@
 import {
   acceptance,
   acceptedReview,
+  draftVersion,
+  feedbackMode,
   outcome,
   savedReview,
   sourceBinding,
@@ -12,14 +14,20 @@ import * as z from 'zod/mini';
 
 import { object } from '#local/validation';
 
-export const FORMAT = 7;
+export const FORMAT = 8;
 
 const ids = z.array(z.string());
 const count = z.int().check(z.gte(0));
 const submission = z.strictObject({
   id: acceptance.shape.operation,
   revision: acceptance.shape.revision,
-  intent: z.omit(acceptance, { operation: true, revision: true }),
+  intent: z.union([
+    z.omit(acceptance, { operation: true, revision: true }),
+    z.strictObject({
+      kind: z.literal('live'),
+      previous: z.optional(draftVersion),
+    }),
+  ]),
   source: sourceBinding,
   reviews: z.array(acceptedReview),
   instruction: z.optional(
@@ -48,6 +56,7 @@ const storedArtifact = z.strictObject({
   sessionKey: z.string().check(z.regex(/^[\w-]+$/)),
   createdAt: z.int(),
   ended: z.boolean(),
+  mode: feedbackMode,
   version: count,
   lastWriteAt: z.int(),
   drafts: z.array(savedReview),

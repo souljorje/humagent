@@ -65,6 +65,7 @@ function liveMessage(value: unknown): LiveMessage | undefined {
       message?.event === 'snapshot' &&
       Number.isSafeInteger(message.version) &&
       typeof message.session?.ended === 'boolean' &&
+      (message.session.mode === 'collect' || message.session.mode === 'live') &&
       typeof message.session.instruction === 'string' &&
       Array.isArray(message.session.pending) &&
       Array.isArray(message.session.sent)
@@ -296,6 +297,11 @@ export function ownerSession(
     writing: runtime.writing,
     error: runtime.error,
     retry: () => retryNow(runtime),
+    async view() {
+      const reply = await write(runtime, (options) => client.view({}, options));
+      if (typeof reply === 'string') throw new Error(reply);
+      return reply;
+    },
     /** Resolve to the ID of the new review, or reject with the failure message. */
     async saveDraft(input: Input<'saveDraft'>) {
       const reply = await write(runtime, (options) =>
@@ -304,8 +310,21 @@ export function ownerSession(
       if (typeof reply === 'string') throw new Error(reply);
       return reply.reviewId;
     },
-    editDraft: (input: Input<'editDraft'>) =>
-      writeOrReport(runtime, (options) => client.editDraft(input, options)),
+    async confirm(input: Input<'confirm'>, refused: () => void) {
+      const result = await write(runtime, async (options) => {
+        try {
+          return await client.confirm(input, options);
+        } catch (error) {
+          if (error instanceof RpcError && error.status && error.status < 500)
+            refused();
+          throw error;
+        }
+      });
+      if (typeof result === 'string') throw new Error(result);
+      return result;
+    },
+    setMode: (mode: Input<'setMode'>['mode']) =>
+      writeOrReport(runtime, (options) => client.setMode({ mode }, options)),
     removeDraft: (id: string) =>
       writeOrReport(runtime, (options) => client.removeDraft({ id }, options)),
     setInstruction: (instruction: string) =>

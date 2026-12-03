@@ -108,7 +108,7 @@ humagent server --port N
 
 The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding. App URLs with the same port share one binding across loopback names. The proxy uses the Host from the recorded binding.
 
-Artifact files live under `sessions/` and use format 7. An unsupported or damaged file remains on disk. If an unreadable file could own a source binding, the runtime refuses to create that binding. Use `status` to see the error.
+Artifact files live under `sessions/` and use format 8. An unsupported or damaged file remains on disk. If an unreadable file could own a source binding, the runtime refuses to create that binding. Use `status` to see the error.
 
 The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, outcomes, or active processing attempt.
 
@@ -162,7 +162,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 3 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 3`.
+Protocol 4 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 4`.
 The oRPC envelope carries the input or result in `json`. RPC requests have a 256 KiB body limit.
 On an RPC error, `json` contains a stable `code` and a readable `message`.
 The clients send each write once.
@@ -173,7 +173,7 @@ These errors contain `error` and `message` at the top level.
 Wait streams events over server-sent events. When a page opens, wait yields `opened` before it yields `result`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v3`.
+The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v4`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.
 `AgentOutput<'wait'>` describes one wait event. The CLI prints the result as JSON when you use `--json`.
@@ -181,7 +181,7 @@ The typed connection clients are internal.
 
 ## Feedback format
 
-Each **Send** accepts one submission. A `feedback` result holds `session`, `source`, `attempt`, `receipt`, and `feedback[]`. Use `deliverySchema` to validate a delivery.
+**Send** and Live **Confirm** each accept one submission. A `feedback` result holds `session`, `source`, `attempt`, `receipt`, and `feedback[]`. Use `deliverySchema` to validate a delivery.
 
 ```json
 {

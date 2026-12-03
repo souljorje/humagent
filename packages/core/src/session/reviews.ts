@@ -2,8 +2,6 @@ import {
   type Change,
   type ChangeInput,
   cloneJson,
-  DRAFT_EDIT_FIELDS,
-  type DraftPatch,
   errorMessage,
   hasValidChangeTargets,
   LIMITS,
@@ -80,22 +78,6 @@ export function readReview(review: ReviewInput): ReviewInput {
   const copy = readJson(review);
   validateReview(copy);
   return copy;
-}
-
-export function readReviewEdit(
-  previous: ReviewData,
-  input: DraftPatch,
-): ReviewData {
-  const patch = readJson(input);
-  const fields = Object.keys(patch);
-  ensure(fields.length, 'Draft edit requires a field');
-  ensure(
-    fields.every((key) => Object.hasOwn(DRAFT_EDIT_FIELDS, key)),
-    'Invalid draft edit field',
-  );
-  const review = { ...previous, ...patch };
-  validateReview(review);
-  return review;
 }
 
 export function equalJson(a: unknown, b: unknown): boolean {

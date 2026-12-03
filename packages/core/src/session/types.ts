@@ -2,7 +2,9 @@ import type { Delivery } from '@humagent/contracts/schemas';
 import type {
   AcceptanceIntent,
   AcceptedReview,
-  DraftPatch,
+  Confirmation,
+  DraftVersion,
+  FeedbackMode,
   Json,
   MarkerPosition,
   Outcome,
@@ -16,7 +18,9 @@ export type FeedbackDelivery = Omit<Delivery, 'session'>;
 export interface Submission {
   readonly id: string;
   readonly revision: string;
-  readonly intent: Omit<AcceptanceIntent, 'operation' | 'revision'>;
+  readonly intent:
+    | Omit<AcceptanceIntent, 'operation' | 'revision'>
+    | { readonly kind: 'live'; readonly previous?: DraftVersion };
   readonly source: Source;
   readonly reviews: readonly AcceptedReview[];
   readonly instruction?: {
@@ -52,6 +56,7 @@ export interface ArtifactDetails {
 
 export interface Artifact extends ArtifactDetails {
   readonly ended: boolean;
+  readonly mode: FeedbackMode;
   readonly version: number;
   readonly lastWriteAt: number;
   readonly drafts: readonly SavedReview[];
@@ -80,12 +85,8 @@ type Transitions =
       readonly marker?: MarkerPosition;
       readonly local?: Json;
     }
-  | {
-      readonly type: 'editDraft';
-      readonly id: string;
-      readonly draftVersion: number;
-      readonly patch: DraftPatch;
-    }
+  | ({ readonly type: 'confirm' } & Confirmation)
+  | { readonly type: 'setMode'; readonly mode: FeedbackMode }
   | { readonly type: 'removeDraft'; readonly id: string }
   | { readonly type: 'setInstruction'; readonly instruction: string }
   | ({ readonly type: 'send' } & AcceptanceIntent)
@@ -131,6 +132,7 @@ export type SessionErrorCode =
   | 'SESSION_FULL'
   | 'STALE_ATTEMPT'
   | 'STALE_DRAFT'
+  | 'STALE_MODE'
   | 'STALE_RECEIPT';
 
 export type Result =

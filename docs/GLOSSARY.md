@@ -17,10 +17,10 @@ Change the glossary first when a name changes.
 | port | An interface that gives an application operation access to an effect. |
 | client controller | The client code that executes owner actions and prevents conflicting commands. |
 | toolbar | The tool controls inside the compact selection editor. |
-| composer | The glass panel that shows agent activity, pending drafts, the instruction, and Send. |
+| composer | The glass panel that shows agent activity, pending drafts, the instruction, the feedback mode, and Send. |
 | session | The owner's authenticated access to an artifact. |
 | feedback | The reviews and instruction the owner sends to the agent. |
-| submission | The immutable reviews and applicable instruction accepted by one Send. |
+| submission | The immutable reviews and applicable instruction accepted by Send or by Confirm in Live. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |
 | page form | A form in the app's page that the app author marks with `data-humagent-form`. The owner's answers become one draft for each form key, with the tool ID `form`. |
 | summary | The title and optional details a plugin shows for a draft. |
@@ -40,8 +40,14 @@ Change the glossary first when a name changes.
 | Select mode | The mode in which a click on the page selects an element. Page clicks, presses, and releases do not reach the page. |
 | selection | The ordered list of targets the owner selected. Each target can resolve to an element after the page changes. |
 | marker | The numbered pin of a saved review on the page. |
-| preview | A text edit that the page shows in place before the agent applies it. |
-| preview wrapper | The element that applies plugin styles to a preview. |
+| interaction | One use of a tool with captured targets and a revision. Its view can stay open after Confirm. |
+| Preview | Show proposed changes temporarily on the page. |
+| Confirm | Accept one interaction as a draft in Collect or as a submission in Live. |
+| Cancel | Remove an interaction's temporary changes and restore the preceding confirmed preview. |
+| Close | Dispose of a view and its resources. Saved drafts and submissions remain. |
+| styled wrapper | The element that applies plugin styles to plugin-owned content. |
+| Collect | The default feedback mode. Confirm saves a draft. Send publishes eligible drafts and the instruction. |
+| Live | The feedback mode in which Confirm publishes one review. Send still publishes page form drafts and the instruction. |
 | revision | The version of the page's HTML. A review belongs to one revision. A stale review belongs to an older one. |
 | plugin | A module that supplies a tool. |
 | session key | The credential of one session. The join page saves it in local storage on the session origin. |

@@ -48,11 +48,6 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
     'Select a draft or add an instruction',
     'EMPTY_SEND',
   );
-  ensure(
-    artifact.submissions.length < LIMITS.feedback,
-    'Submission limit reached',
-    'SESSION_FULL',
-  );
   const submission: Submission = {
     id: operation,
     revision,
@@ -61,11 +56,25 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
     reviews,
     ...(instruction ? { instruction } : {}),
   };
+  return appendSubmission(
+    {
+      ...artifact,
+      drafts: artifact.drafts.filter(({ id }) => !versions.has(id)),
+      instruction: '',
+      instructionVersion: artifact.instructionVersion + 1,
+    },
+    submission,
+  );
+}
+
+export function appendSubmission(artifact: Artifact, submission: Submission) {
+  ensure(
+    artifact.submissions.length < LIMITS.feedback,
+    'Submission limit reached',
+    'SESSION_FULL',
+  );
   return {
     ...artifact,
-    drafts: artifact.drafts.filter(({ id }) => !versions.has(id)),
-    instruction: '',
-    instructionVersion: artifact.instructionVersion + 1,
     submissions: [...artifact.submissions, submission],
   };
 }

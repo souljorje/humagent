@@ -1,4 +1,5 @@
 import {
+  changeInput,
   cloneJson,
   errorMessage,
   hasValidChangeTargets,
@@ -6,7 +7,6 @@ import {
 import type { SavedReview, Target } from '@humagent/contracts/values';
 import type { OwnerSnapshot } from '@humagent/contracts/wire';
 
-import { changeInput } from '#workspace/core/drafts';
 import { FORM_TOOL } from '#workspace/core/keyed';
 import {
   describeFields,
@@ -167,6 +167,19 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
       previous = next;
     },
     changes: (review: SavedReview) => validated.get(review)?.changes ?? [],
+    proposedChanges(
+      plugin: Plugin,
+      changes: readonly ChangeInput[],
+      targets: readonly Target[],
+    ) {
+      const copy = cloneJson(changes);
+      if (!hasValidChangeTargets({ changes: copy, targets }))
+        throw new Error('Invalid change target.');
+      return {
+        changes: copy,
+        validated: copy.map((change) => validateChange(plugin, change)),
+      };
+    },
     editable: (review: SavedReview) => !!validated.get(review)?.editable,
     summarize(plugin: Plugin, draft: DraftInput, targets: readonly Target[]) {
       const { data, changes = [], comment } = draft;

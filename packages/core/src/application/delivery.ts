@@ -1,8 +1,13 @@
-import type { AcceptanceIntent, Outcome } from '@humagent/contracts/values';
+import type {
+  AcceptanceIntent,
+  Confirmation,
+  Outcome,
+} from '@humagent/contracts/values';
 
 import { agentView, type Artifact } from '#session';
 
 import { type Actor, authorize } from './access';
+import { ensure } from './errors';
 import type { ApplicationPorts } from './ports';
 import {
   change,
@@ -56,6 +61,30 @@ export function send(
   const accepted = result.artifact!;
   if (accepted !== artifact) deliver(ports, accepted, false);
   return { ...ownerSnapshot(accepted), submission: result.submission! };
+}
+
+export function confirm(
+  ports: DeliveryPorts,
+  actor: Actor,
+  input: Confirmation,
+) {
+  authorize('confirm', actor);
+  const artifact = ownerArtifact(ports, actor);
+  const {
+    artifact: accepted,
+    reviewId,
+    submission,
+  } = change(ports, artifact, {
+    ...input,
+    type: 'confirm',
+  });
+  ensure(
+    accepted && reviewId,
+    'INTERNAL_ERROR',
+    'The confirmed review has no ID',
+  );
+  if (submission && accepted !== artifact) deliver(ports, accepted, false);
+  return { ...ownerSnapshot(accepted), reviewId };
 }
 
 export function complete(

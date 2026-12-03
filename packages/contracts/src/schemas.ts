@@ -1,8 +1,7 @@
 import * as z from 'zod/mini';
 
 import {
-  DRAFT_EDIT_FIELDS,
-  type DraftPatch,
+  FEEDBACK_MODES,
   hasValidChangeTargets,
   OUTCOME_LABELS,
   type OutcomeState,
@@ -30,17 +29,15 @@ export const outcome = z.strictObject({
   state: outcomeState,
   note: z.optional(z.string()),
 });
+export const feedbackMode = z.enum(FEEDBACK_MODES);
+export const draftVersion = z.strictObject({
+  id: z.string(),
+  version: z.int().check(z.positive()),
+});
 export const acceptance = z.strictObject({
   operation: z.string().check(z.minLength(1)),
   revision: z.string().check(z.minLength(1)),
-  checked: z.readonly(
-    z.array(
-      z.strictObject({
-        id: z.string(),
-        version: z.int().check(z.positive()),
-      }),
-    ),
-  ),
+  checked: z.readonly(z.array(draftVersion)),
   instructionVersion: z.int().check(z.nonnegative()),
 });
 
@@ -103,10 +100,6 @@ const inputFields = z.strictObject({
 
 export const reviewInput: z.ZodMiniType<ReviewInput, ReviewInput> = inputFields;
 
-export const draftPatch: z.ZodMiniType<DraftPatch, DraftPatch> = z.partial(
-  z.pick(inputFields, DRAFT_EDIT_FIELDS),
-);
-
 const savedContent = {
   ...reviewFields,
   id: z.string(),
@@ -120,6 +113,7 @@ export const review: z.ZodMiniType<Review> = z
 const draftFields = {
   ...savedContent,
   draftVersion: z.int().check(z.positive()),
+  confirmationId: z.optional(z.string()),
   key: z.optional(z.string()),
   marker: z.optional(marker),
   local: z.optional(jsonValue),

@@ -60,7 +60,7 @@ Import a stylesheet where its rules apply. See the [source map](architecture.md#
 | Reviewed page | `apps/workspace/src/page/page.css` |
 | Example | `examples/index.css` |
 
-The overlay uses a shadow root to isolate its styles. Keep important `:host` rules where the page can style the host. Plugin panels and preview wrappers use their own shadow roots and adopt the plugin's `styles`.
+The overlay uses a shadow root to isolate its styles. Keep important `:host` rules where the page can style the host. Plugin panels and styled wrappers use their own shadow roots and adopt the plugin's `styles`.
 
 Select elements in one way:
 
@@ -83,6 +83,8 @@ A built-in plugin lives in `apps/workspace/src/plugins/<id>/index.ts`. Its objec
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
 - Each tool ID and each trigger belongs to one tool. The client refuses a second one.
 - A view and a custom field get an `AbortSignal`. It aborts when the view closes. Pass it to `fetch` and `addEventListener`.
+- Use `preview(changes)`, `confirm(input)`, `cancel()`, and `close()` for [plugin interactions](architecture.md#plugin-interactions).
+- Use `styledWrapper(node)` in a change type to apply plugin styles to its content.
 - An error from plugin code shows in the panel or the composer. A draft whose preview fails shows none of its changes.
 - Plugins from outside this repository cannot load yet. The package does not export `humagent/plugin`.
 

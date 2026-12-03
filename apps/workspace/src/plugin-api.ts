@@ -87,13 +87,18 @@ export interface ViewContext extends ApiContext {
   /** Replace the selected text node with an editor until this view closes. */
   inline(editor: HTMLElement): void;
   /**
-   * Show the host Save button. Pass undefined to disable it.
+   * Set the input for the host confirmation button. Pass undefined to disable it.
    * An explicit data value replaces the values from the form.
    */
-  setSave(input: DraftInput | undefined, label?: string): void;
-  /** An explicit data value replaces the values from the form. */
-  submit(input?: DraftInput): Promise<boolean>;
+  setConfirm(input: DraftInput | undefined, label?: string): void;
+  /** Show proposed changes locally. Return whether the preview could be applied. */
+  preview(changes: readonly ChangeInput[]): boolean;
+  /** Confirm using the preview changes by default. Explicit data replaces form values. */
+  confirm(input?: DraftInput): Promise<boolean>;
+  /** Restore the preceding confirmed preview. The view stays open. */
   cancel(): void;
+  /** Dispose of the view and remove its temporary preview. */
+  close(): void;
 }
 
 export interface ChangeValues<Value extends Json = Json> extends ApiContext {
@@ -107,8 +112,8 @@ export interface ChangeContext<
   readonly element: Element;
   readonly textNode?: Text;
   readonly textNodeIndex?: number;
-  /** Wrap plugin-owned content before inserting it as a preview. */
-  preview(content: Node): HTMLElement;
+  /** Apply plugin styles to plugin-owned content. */
+  styledWrapper(content: Node): HTMLElement;
 }
 
 export type TextKey = `text:${number}`;

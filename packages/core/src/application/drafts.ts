@@ -28,15 +28,15 @@ export function saveDraft(
   return { ...ownerSnapshot(artifact!), reviewId };
 }
 
-export function editDraft(
+export function setMode(
   ports: DraftPorts,
   actor: Actor,
-  input: WriteInput<'editDraft'>,
+  input: WriteInput<'setMode'>,
 ) {
-  authorize('editDraft', actor);
+  authorize('setMode', actor);
   const { artifact } = change(ports, ownerArtifact(ports, actor), {
     ...input,
-    type: 'editDraft',
+    type: 'setMode',
   });
   return ownerSnapshot(artifact!);
 }

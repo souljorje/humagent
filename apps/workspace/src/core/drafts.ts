@@ -1,8 +1,13 @@
-import { errorMessage } from '@humagent/contracts/values';
+import type { Input } from '@humagent/contracts/operations';
+import {
+  changeInput,
+  continueChanges,
+  errorMessage,
+} from '@humagent/contracts/values';
 import type { SavedReview } from '@humagent/contracts/values';
 
 import type { Page, SelectionContext } from '#workspace/page/page';
-import type { ChangeInput, DraftInput, Plugin } from '#workspace/plugin-api';
+import type { DraftInput, Plugin } from '#workspace/plugin-api';
 import type { ReviewIngress } from '#workspace/reviews';
 import type { Signal } from '#workspace/signal';
 
@@ -12,22 +17,6 @@ import { type OwnerSession, type OwnerState, writeBlock } from './session';
 /** Save refuses a selection whose targets no longer resolve. */
 export const TARGET_UNAVAILABLE =
   'Target unavailable. Cancel this edit and inspect the page.';
-
-export function changeInput({
-  id,
-  type,
-  target,
-  value,
-  oldValue,
-}: ChangeInput): ChangeInput {
-  return {
-    id,
-    type,
-    target,
-    value,
-    ...(oldValue === undefined ? {} : { oldValue }),
-  };
-}
 
 export interface DraftController {
   readonly session: OwnerSession;
@@ -39,11 +28,13 @@ export interface DraftController {
 
 export interface DraftEditor {
   readonly plugin: Plugin;
-  readonly draft?: SavedReview;
+  draft?: SavedReview;
+  sent?: SavedReview;
   readonly relatedTo?: string;
   readonly error: Signal<string>;
   submitting?: boolean;
   deleting?: boolean;
+  confirmation?: Input<'confirm'>;
 }
 
 interface EditorInput {
@@ -52,7 +43,7 @@ interface EditorInput {
   readonly comment: () => string;
   readonly data: () => DraftInput['data'];
   readonly freeze: () => () => void;
-  readonly close: () => void;
+  readonly accepted: () => void;
 }
 
 export const busy = (editor: DraftEditor) =>
@@ -75,105 +66,177 @@ export function confirmBlock(
   );
 }
 
-function saveDraft(
-  { session, page, ingress }: DraftController,
-  plugin: Plugin,
+function confirmation(
+  { page, ingress }: DraftController,
+  { plugin, draft, sent, relatedTo }: DraftEditor,
+  mode: Input<'confirm'>['mode'],
   input: DraftInput,
   selection: SelectionContext | undefined,
-  draft?: SavedReview,
-  relatedTo?: string,
 ) {
   if (!selection || !page.resolveSelections(selection))
     throw new Error(TARGET_UNAVAILABLE);
   const { context, selections } = selection;
-  const changes = input.changes ?? draft?.changes.map(changeInput) ?? [];
-  const data = input.data === undefined ? draft?.data : input.data;
-  const targets = selections.flatMap((selection) =>
+  const saved = draft ?? sent;
+  const before = saved?.changes.map(changeInput) ?? [];
+  const changes = input.changes
+    ? continueChanges(input.changes, before)
+    : before;
+  const data = input.data === undefined ? saved?.data : input.data;
+  const captured = selections.flatMap((selection) =>
     selection.captured ? [selection.target] : [],
   );
+  if (!saved && captured.length !== selections.length)
+    throw new Error(TARGET_UNAVAILABLE);
+  const targets = saved?.targets ?? captured;
   const summary = ingress.summarize(
     plugin,
     { ...input, changes, data },
-    draft?.targets ?? targets,
+    targets,
   );
-  const fields = { summary, ...(data === undefined ? {} : { data }) };
-  if (draft)
-    return session.editDraft({
-      id: draft.id,
-      draftVersion: draft.draftVersion,
-      patch: {
-        ...fields,
-        ...(input.changes ? { changes: input.changes } : {}),
-      },
-    });
-  if (targets.length !== selections.length) return Promise.resolve(false);
-  return session
-    .saveDraft({
-      review: {
-        ...fields,
-        changes,
-        tool: plugin.id,
-        targets,
-        context,
-        ...(relatedTo ? { relatedTo } : {}),
-      },
-    })
-    .then(() => true);
+  const related = saved?.relatedTo ?? relatedTo;
+  return {
+    mode,
+    ...(draft
+      ? { previous: { id: draft.id, version: draft.draftVersion } }
+      : {}),
+    review: {
+      summary,
+      ...(data === undefined ? {} : { data }),
+      changes,
+      tool: plugin.id,
+      targets,
+      context: saved?.context ?? context,
+      ...(related ? { relatedTo: related } : {}),
+    },
+  };
 }
 
-export async function confirmDraft(
+async function saveConfirmation(
+  session: OwnerSession,
+  editor: DraftEditor,
+  request: Input<'confirm'>,
+) {
+  editor.confirmation = request;
+  const reply = await session.confirm(request, () => {
+    editor.confirmation = undefined;
+  });
+  editor.confirmation = undefined;
+  const { pending, sent } = reply.session;
+  editor.draft =
+    pending.find(({ id }) => id === reply.reviewId) ??
+    (request.mode === 'collect'
+      ? sent.find(({ id }) => id === reply.reviewId)
+      : undefined);
+}
+
+async function reconcileConfirmation(
+  session: OwnerSession,
+  editor: DraftEditor,
+  earlier: Input<'confirm'>,
+  view: EditorInput,
+) {
+  const { pending, sent } = (await session.view()).session;
+  if (view.active() !== editor) return false;
+  if (earlier.mode === 'collect') {
+    const saved = [...pending, ...sent].find(
+      ({ confirmationId }) => confirmationId === earlier.operation,
+    );
+    if (!saved) await saveConfirmation(session, editor, earlier);
+    else {
+      editor.draft = saved;
+      editor.confirmation = undefined;
+    }
+    return true;
+  }
+  editor.confirmation = undefined;
+  const accepted = sent.find(
+    ({ submission }) => submission === earlier.operation,
+  );
+  if (!accepted) return true;
+  editor.sent = accepted;
+  editor.draft = undefined;
+  editor.error.set(
+    'Your earlier change was sent. Confirm again to send this one too.',
+  );
+  return false;
+}
+
+async function saveInteraction(
+  controller: DraftController,
+  editor: DraftEditor,
+  mode: Input<'confirm'>['mode'],
+  input: DraftInput,
+  view: EditorInput,
+) {
+  const { session } = controller;
+  let payload = confirmation(controller, editor, mode, input, view.selection());
+  const earlier = editor.confirmation;
+  if (earlier) {
+    if (!(await reconcileConfirmation(session, editor, earlier, view)))
+      return false;
+    if (view.active() !== editor) return false;
+    const { operation: _, ...intent } = earlier;
+    if (
+      earlier.mode === 'collect' &&
+      JSON.stringify(intent) === JSON.stringify(payload)
+    )
+      return true;
+    payload = confirmation(controller, editor, mode, input, view.selection());
+  }
+  if (!draftIsPending(session, editor))
+    throw new Error('The draft is no longer pending.');
+  await saveConfirmation(session, editor, {
+    ...payload,
+    operation: crypto.randomUUID(),
+  });
+  return true;
+}
+
+export async function confirmInteraction(
   controller: DraftController,
   editor: DraftEditor,
   input: DraftInput,
   view: EditorInput,
 ) {
   const { session } = controller;
-  if (
-    view.active() !== editor ||
-    busy(editor) ||
-    !draftIsPending(session, editor)
-  )
-    return false;
+  if (view.active() !== editor || busy(editor)) return false;
   const blocked = confirmBlock(session, view.selection());
   if (blocked) {
     editor.error.set(blocked);
     return false;
   }
+  const mode = session.snapshot()?.session.mode;
+  if (!mode) return false;
   editor.error.set('');
   const comment =
     editor.plugin.comment === false
-      ? editor.draft?.summary.comment
+      ? (editor.draft ?? editor.sent)?.summary.comment
       : view.comment().trim();
   editor.submitting = true;
   const restore = view.freeze();
-  let saved: boolean;
   try {
     const data = input.data === undefined ? view.data() : input.data;
-    saved = await saveDraft(
-      controller,
-      editor.plugin,
-      { ...input, data, comment },
-      view.selection(),
-      editor.draft,
-      editor.relatedTo,
-    );
-    if (!saved) {
-      editor.error.set(session.error() || 'The draft could not be saved.');
-      if (
-        session.connection() === 'connected' &&
-        !session.snapshot()?.session.ended
-      )
-        session.error.set('');
-    }
+    if (
+      !(await saveInteraction(
+        controller,
+        editor,
+        mode,
+        { ...input, data, comment },
+        view,
+      ))
+    )
+      return false;
   } catch (cause) {
-    editor.error.set(errorMessage(cause) || 'The draft could not be saved.');
+    editor.error.set(
+      errorMessage(cause) || 'The review could not be confirmed.',
+    );
     return false;
   } finally {
     editor.submitting = false;
     restore();
   }
-  if (saved && view.active() === editor) view.close();
-  return saved;
+  if (view.active() === editor) view.accepted();
+  return true;
 }
 
 export async function removeDraft(

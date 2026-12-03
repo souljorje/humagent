@@ -41,16 +41,25 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
   await form.getByRole('radio', { name: 'Outline' }).check();
   const cta = await page.locator('.mock-cta').textContent();
   await comment(page, 'Make these match.', '#mock-headline', '.mock-cta');
+  await expect(
+    page.getByRole('switch', { name: 'Live confirmation' }),
+  ).not.toBeChecked();
 
   const headline = page.locator('#headline');
   const before = await headline.textContent();
   await headline.dblclick({ position: { x: 24, y: 12 } });
   const editor = page.getByRole('textbox', { name: 'Edit text', exact: true });
-  await editor.fill('A clearer headline');
+  await editor.fill('First wording');
   await page
     .getByRole('dialog', { name: /Text edit$/ })
     .getByRole('button', { name: 'Save', exact: true })
     .click();
+  await draftRow(page, 'First wording')
+    .getByRole('button', { name: /Edit review/ })
+    .click();
+  await editor.fill('A clearer headline');
+  await editor.press('Enter');
+  await expect(editor).toBeHidden();
   await expect(headline).toHaveText('A clearer headline');
 
   await composer(page)
@@ -182,22 +191,60 @@ test('CLI end releases a wait and keeps drafts for reopening or discard', async 
   ).toHaveValue('');
 });
 
-test('drafts survive a page reload and a server restart', async ({
+test('Live and its queued review survive reload and restart, while forms and instructions wait for Send', async ({
   page,
   humagent,
 }) => {
   const opened = await humagent.open(['demo']);
   await comment(page, 'Keep this draft.', '#headline');
+  const mode = page.getByRole('switch', { name: 'Live confirmation' });
+  await mode.click();
+  await expect(mode).toBeChecked();
   await page.reload();
   await humagent.ready();
   await openComposer(page);
+  await expect(mode).toBeChecked();
   await expect(draftRow(page, 'Keep this draft.')).toBeVisible();
+
+  const headline = page.locator('#headline');
+  const editor = page.getByRole('textbox', { name: 'Edit text', exact: true });
+  const instruction = composer(page).getByRole('textbox', {
+    name: 'Instruction',
+  });
+  await instruction.fill('Use these answers.');
+  await headline.dblclick({ position: { x: 24, y: 12 } });
+  await editor.fill('Live headline');
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(editor).toBeHidden();
+  await expect(instruction).toHaveValue('Use these answers.');
+  await headline.dblclick({ position: { x: 100, y: 12 } });
+  await editor.fill('Cancel this preview');
+  await editor.press('Escape');
+  await expect(headline).toHaveText('Live headline');
+  await page.getByRole('button', { name: 'Give feedback' }).click();
+  await page.getByRole('radio', { name: 'Split' }).check();
+  await openComposer(page);
+  await expect(composer(page).getByText('Pending (2)')).toBeVisible();
 
   await humagent.stop();
   expect((await humagent.open(['demo'])).session).toBe(opened.session);
   await openComposer(page);
-  await expect(draftRow(page, 'Keep this draft.')).toBeVisible();
-  await expect(markers(page)).toHaveCount(1);
+  await expect(mode).toBeChecked();
+  await expect(headline).toHaveText('Live headline');
+  const live = delivered(await (await humagent.wait(opened.session))());
+  expect(live.feedback).toHaveLength(1);
+  expect(live.feedback[0].instruction).toBeUndefined();
+  expect(live.feedback[0].reviews.map(({ tool }) => tool)).toEqual([
+    'text-edit',
+  ]);
+
+  const receive = await humagent.wait(opened.session, '--done', live.receipt);
+  await sendButton(page).click();
+  const [sent] = delivered(await receive()).feedback;
+  expect(sent.instruction).toBe('Use these answers.');
+  expect(sent.reviews.find(({ tool }) => tool === 'form')?.data).toMatchObject({
+    layout: 'split',
+  });
 });
 
 test('a source change reloads the page after an open editor closes, a draft whose element is gone stays pending, and Send delivers the others', async ({

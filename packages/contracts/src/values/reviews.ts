@@ -70,16 +70,6 @@ export interface ReviewInput {
   readonly relatedTo?: string;
 }
 
-export const DRAFT_EDIT_FIELDS = {
-  changes: true,
-  summary: true,
-  data: true,
-} as const;
-
-export type DraftPatch = Partial<
-  Pick<ReviewInput, keyof typeof DRAFT_EDIT_FIELDS>
->;
-
 export interface ReviewData extends Omit<ReviewInput, 'targets'> {
   readonly targets: readonly Target[];
 }
@@ -92,6 +82,7 @@ export interface Review extends Omit<ReviewData, 'changes'> {
 export interface SavedReview extends Review {
   /** Increases each time the draft is saved or edited. */
   readonly draftVersion: number;
+  readonly confirmationId?: string;
   readonly key?: string;
   readonly marker?: MarkerPosition;
   readonly local?: Json;
@@ -130,6 +121,16 @@ export interface DraftVersion {
   readonly version: number;
 }
 
+export const FEEDBACK_MODES = ['collect', 'live'] as const;
+export type FeedbackMode = (typeof FEEDBACK_MODES)[number];
+
+export interface Confirmation {
+  readonly operation: string;
+  readonly mode: FeedbackMode;
+  readonly previous?: DraftVersion;
+  readonly review: ReviewInput;
+}
+
 export interface AcceptanceIntent {
   readonly operation: string;
   readonly revision: string;
@@ -145,4 +146,36 @@ export function hasValidChangeTargets({
     ({ target }) =>
       Number.isInteger(target) && target >= 0 && target < targets.length,
   );
+}
+
+export function continueChanges(
+  changes: readonly ChangeInput[],
+  previous: readonly ChangeInput[],
+): readonly ChangeInput[] {
+  const byId = new Map(previous.map((change) => [change.id, change]));
+  return changes.map((change) => {
+    const before = byId.get(change.id);
+    if (before?.type !== change.type || before.target !== change.target)
+      return change;
+    const { oldValue: _, ...after } = change;
+    return before.oldValue === undefined
+      ? after
+      : { ...after, oldValue: before.oldValue };
+  });
+}
+
+export function changeInput({
+  id,
+  type,
+  target,
+  value,
+  oldValue,
+}: ChangeInput): ChangeInput {
+  return {
+    id,
+    type,
+    target,
+    value,
+    ...(oldValue === undefined ? {} : { oldValue }),
+  };
 }

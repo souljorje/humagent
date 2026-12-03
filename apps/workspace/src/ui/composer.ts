@@ -1,5 +1,9 @@
 import { LIMITS, OUTCOME_LABELS } from '@humagent/contracts/values';
-import type { OwnerView, SavedReview } from '@humagent/contracts/values';
+import type {
+  FeedbackMode,
+  OwnerView,
+  SavedReview,
+} from '@humagent/contracts/values';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
 import { type OwnerState, writeBlock } from '#workspace/core/session';
@@ -25,6 +29,7 @@ export interface ComposerActions {
   readonly toolLabel: (id: string) => string;
   readonly toggle: () => void;
   readonly clearCompleted: () => void;
+  readonly setMode: (mode: FeedbackMode) => void;
 }
 
 interface Row {
@@ -49,6 +54,7 @@ interface Composer {
   readonly toggleDot: HTMLElement;
   readonly count: HTMLElement;
   readonly heading: HTMLElement;
+  readonly mode: HTMLButtonElement;
   readonly dot: HTMLElement;
   readonly hint: HTMLElement;
   readonly results: HTMLElement;
@@ -261,7 +267,11 @@ export function createComposer(
   const heading = createElement('h2', { role: 'status' });
   const headingDot = dot();
   agent.append(headingDot, heading);
-  connection.append(agent);
+  const mode = button('Collect');
+  mode.setAttribute('role', 'switch');
+  mode.ariaLabel = 'Live confirmation';
+  mode.dataset.tooltip = 'Send each confirmed review in Live mode';
+  connection.append(agent, tooltipAnchor(mode));
   const hint = createElement('p', {
     className: 'agent-hint',
     textContent: 'Send feedback for your agent to pick up later.',
@@ -328,6 +338,7 @@ export function createComposer(
     toggleDot,
     count,
     heading,
+    mode,
     dot: headingDot,
     hint,
     results,
@@ -349,6 +360,9 @@ export function createComposer(
   on('click', retry, actions.retry);
   on('click', toggle, actions.toggle);
   on('click', clear, actions.clearCompleted);
+  on('click', mode, () =>
+    actions.setMode(mode.ariaChecked === 'true' ? 'collect' : 'live'),
+  );
   on('click', send, () => actions.feedback.send());
   on('input', instruction, (event) => {
     autosize(instruction);
@@ -405,6 +419,11 @@ export function updateComposer(
   toggle.dataset.tooltip = open ? 'Stop selecting' : 'Give feedback';
   view.dot.dataset.state = view.toggleDot.dataset.state = agent;
   setText(view.heading, AGENT_LABELS[agent]);
+  const live = snapshot?.mode === 'live';
+  view.mode.disabled =
+    !writable || !snapshot || feedback.state() === 'Sending…';
+  view.mode.ariaChecked = String(live);
+  setText(view.mode, live ? 'Live' : 'Collect');
   view.hint.hidden = agent !== 'idle';
   const reconnecting = transport === 'reconnecting';
   const message = reconnecting

@@ -21,7 +21,7 @@ export type {
   WaitResult,
 } from './schemas';
 
-export const PROTOCOL_VERSION = '3';
+export const PROTOCOL_VERSION = '4';
 export const PROTOCOL_HEADER = 'x-humagent-protocol';
 export const PROTOCOL_CHANGED =
   'Humagent protocol changed. Restart the runtime and reload the page.';

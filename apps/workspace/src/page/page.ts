@@ -1,5 +1,7 @@
 import type {
   AcceptedReview,
+  Change,
+  ChangeInput,
   Context,
   MarkerPosition,
   SavedReview,
@@ -14,7 +16,7 @@ import { textDiff } from '#workspace/text-diff';
 import { restoreAnchor, textRuns } from './anchors';
 import { invalidates, watchLocator } from './invalidation';
 import { readPageMutations, watchPage, writePage } from './mutations';
-import { wrapPreview } from './plugin-styles';
+import { styledWrapper } from './plugin-styles';
 import { applyPreviews, type PreviewChange, undoPreviews } from './previews';
 import type { PageRoute } from './route';
 import {
@@ -37,6 +39,7 @@ const CANDIDATES =
   'h1,h2,h3,h4,p,li,td,th,img,a,button,input,select,textarea,label,[data-humagent-id],[role]';
 // Later dirty passes in one frame wait for the frame callback.
 const MICROTASK_PASSES = 4;
+const PROPOSAL = Symbol();
 
 interface LocatedTarget {
   readonly element: Element;
@@ -85,6 +88,19 @@ export interface SelectionContext {
   readonly invalidated?: boolean;
 }
 
+interface Proposal extends ReturnType<ReviewIngress['proposedChanges']> {
+  readonly owner: object;
+  readonly selection: SelectionContext;
+  readonly tool: string;
+  readonly draft?: SavedReview;
+  readonly fail: (cause: unknown) => void;
+}
+
+type PreviewRequest = Omit<Proposal, 'tool' | 'validated' | 'changes'> & {
+  readonly plugin: Plugin;
+  readonly changes: readonly ChangeInput[];
+};
+
 interface PageState {
   readonly ingress: ReviewIngress;
   readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
@@ -105,6 +121,7 @@ interface PageState {
   selection?: SelectionContext;
   selected: readonly (Element | undefined)[];
   undos: readonly (() => void)[];
+  proposal?: Proposal;
   dirty: boolean;
   /** The source lookup may match by position. */
   readonly positional: boolean;
@@ -316,7 +333,14 @@ function collectChanges(
 ) {
   if (state.broken.get(review.id) === review.draftVersion) return [];
   try {
-    return prepareChanges(state, review, located);
+    return prepareChanges(
+      state,
+      review.id,
+      review.tool,
+      review.changes,
+      state.ingress.changes(review),
+      located,
+    );
   } catch (cause) {
     failPreview(state, review, cause);
     return [];
@@ -325,28 +349,30 @@ function collectChanges(
 
 function prepareChanges(
   state: PageState,
-  review: SavedReview,
-  { targets, removals }: LocatedReview,
+  owner: PreviewChange['owner'],
+  tool: string,
+  changes: readonly Change[],
+  validated: ReturnType<ReviewIngress['changes']>,
+  { targets, removals }: Pick<LocatedReview, 'targets' | 'removals'>,
 ) {
-  const changes = state.ingress.changes(review);
-  const sheet = state.sheets.get(review.tool);
-  return review.changes.flatMap((change, index): PreviewChange[] => {
+  const sheet = state.sheets.get(tool);
+  return changes.flatMap((change, index): PreviewChange[] => {
     const match = targets[change.target];
-    const validated = changes[index];
-    if (!match || !validated) return [];
+    const entry = validated[index];
+    if (!match || !entry) return [];
     const { element, content } = match;
-    const prepared = validated.type.prepare({
-      ...validated.values,
+    const prepared = entry.type.prepare({
+      ...entry.values,
       element,
       textNode: content?.text?.node,
       textNodeIndex: content?.text?.index,
-      preview: (node) => wrapPreview(sheet, node),
+      styledWrapper: (node) => styledWrapper(sheet, node),
     });
     if (!prepared) return [];
     const wasVisible = change.type === 'remove' && isVisible(element);
     return [
       {
-        owner: review.id,
+        owner,
         prepared,
         element,
         order: change.order,
@@ -362,6 +388,41 @@ function prepareChanges(
       },
     ];
   });
+}
+
+function prepareProposal(
+  state: PageState,
+  targets: readonly (LocatedTarget | undefined)[],
+) {
+  const { proposal, selection } = state;
+  if (
+    !proposal ||
+    proposal.selection !== selection ||
+    !selectionOnPage(selection, state.page)
+  )
+    return;
+  if (proposal.draft && !proposalDraftIsPending(state, proposal.draft)) return;
+  if (!targets.every(Boolean)) return;
+  try {
+    const changes = proposal.changes.map((change, index) => ({
+      ...change,
+      order: index,
+    }));
+    return {
+      draft: proposal.draft?.id,
+      changes: prepareChanges(
+        state,
+        PROPOSAL,
+        proposal.tool,
+        changes,
+        proposal.validated,
+        { targets, removals: new Set() },
+      ),
+    };
+  } catch (cause) {
+    state.proposal = undefined;
+    proposal.fail(cause);
+  }
 }
 
 function highlightRange(
@@ -458,6 +519,20 @@ function drawSource(state: PageState) {
   const previews: PreviewChange[] = [];
   const owners: PreviewOwner[] = [];
   const reviews: readonly AcceptedReview[] = [...state.pending, ...state.sent];
+  const selected = selectionOnPage(selection, page)
+    ? selection.selections.map((picked) => {
+        locators.push(watchLocator(picked.target));
+        const match = selectedTarget(
+          state,
+          picked,
+          selection.context.revision,
+          read,
+        );
+        if (match) elements.add(match.element);
+        return match;
+      })
+    : [];
+  const proposed = prepareProposal(state, selected);
   for (const review of reviews) {
     if (review.context.page !== page) continue;
     const validChanges = state.ingress.changes(review);
@@ -483,35 +558,47 @@ function drawSource(state: PageState) {
       covered: new Set<number>(),
     };
     located.set(review.id, match);
-    const changes = review.outcome ? [] : collectChanges(state, review, match);
+    const changes =
+      review.outcome || review.id === proposed?.draft
+        ? []
+        : collectChanges(state, review, match);
     previews.push(...changes);
     for (const { element } of changes) owners.push({ id: review.id, element });
   }
   for (const [id, match] of located)
     match.covered = coveredTargets(id, match, owners);
-  state.selected = selectionOnPage(selection, page)
-    ? selection.selections.map((picked) => {
-        locators.push(watchLocator(picked.target));
-        const element = selectedElement(
-          state,
-          picked,
-          selection.context.revision,
-          read,
-        );
-        if (element) elements.add(element);
-        return element;
-      })
-    : [];
+  state.selected = selected.map((match) => match?.element);
   state.located = located;
   state.elements = elements;
   state.locators = locators;
-  state.undos = applyPreviews(previews, (id, cause) =>
-    failPreview(
-      state,
-      reviews.find((review) => review.id === id)!,
-      cause,
-    ),
-  );
+  if (proposed) {
+    const order =
+      previews.reduce((max, change) => Math.max(max, change.order), 0) + 1;
+    previews.push(
+      ...proposed.changes.map((change) => ({
+        ...change,
+        order: order + change.order,
+      })),
+    );
+  }
+  let proposalFailed = false;
+  state.undos = applyPreviews(previews, (id, cause) => {
+    if (id === PROPOSAL) {
+      proposalFailed = true;
+      state.proposal?.fail(cause);
+      state.proposal = undefined;
+    } else
+      failPreview(
+        state,
+        reviews.find((review) => review.id === id)!,
+        cause,
+      );
+  });
+  if (proposalFailed) {
+    undoPreviews(state.undos);
+    drawSource(state);
+    return;
+  }
   showHighlights(state);
 }
 
@@ -666,7 +753,7 @@ function savedSelections(
   return selections;
 }
 
-function selectedElement(
+function selectedTarget(
   state: PageState,
   selection: Selection,
   revision: string,
@@ -680,7 +767,7 @@ function selectedElement(
     (match.element === selection.element &&
       match.content.text?.node === selection.textNode)
   )
-    return match.element;
+    return match;
 }
 
 /** Check that the source still resolves each selected target. */
@@ -694,6 +781,43 @@ function resolveSelections(state: PageState, selection: SelectionContext) {
     state.selected.length === selection.selections.length &&
     state.selected.every((element) => element !== undefined)
   );
+}
+
+function preview(
+  state: PageState,
+  { plugin, changes, ...request }: PreviewRequest,
+) {
+  const { selection, owner, draft } = request;
+  if (!selectionOnPage(selection, state.route.address())) return false;
+  const proposal: Proposal = {
+    ...request,
+    ...state.ingress.proposedChanges(
+      plugin,
+      changes,
+      selection.selections.map(({ target }) => target),
+    ),
+    tool: plugin.id,
+  };
+  if (draft && !proposalDraftIsPending(state, draft)) return false;
+  select(state, selection);
+  state.proposal = proposal;
+  withSource(state, () => {}, true);
+  if (state.selected.every(Boolean)) return state.proposal === proposal;
+  clearPreview(state, owner);
+  return false;
+}
+
+function proposalDraftIsPending(state: PageState, draft: SavedReview) {
+  return state.pending.some(
+    ({ id, draftVersion }) =>
+      id === draft.id && draftVersion === draft.draftVersion,
+  );
+}
+
+function clearPreview(state: PageState, owner: object) {
+  if (state.proposal?.owner !== owner) return;
+  state.proposal = undefined;
+  withSource(state, () => {}, true);
 }
 
 function mountInline(state: PageState, node: Text, editor: HTMLElement) {
@@ -935,6 +1059,10 @@ export function createPage(
     },
     resolveSelections: (selection: SelectionContext) =>
       resolveSelections(state, selection),
+    preview: (request: PreviewRequest) => preview(state, request),
+    proposed: (owner: object) =>
+      state.proposal?.owner === owner ? state.proposal.changes : undefined,
+    clearPreview: (owner: object) => clearPreview(state, owner),
     selections(
       draft: SavedReview,
       pending: readonly SavedReview[],
