@@ -77,9 +77,12 @@ A built-in plugin lives in `plugins/<id>/index.ts`. It is a plain object that sa
 
 - `plugins/text-edit/index.ts` is the built-in example with a trigger and an inline editor.
 - `src/client/main.ts` registers the built-in plugins. The demo loads only these.
-- `plugins/<id>/tool.ts` holds the `id`, `label`, and `guidance` without DOM code. `src/cli/local.ts` lists it for `humagent tools`.
+- `plugins/<id>/humagent.json` is the manifest. It holds only the `id`, `label`, and `guidance`. `index.ts` and `src/cli/local.ts` import it for `humagent tools`.
 - The guidance says all that an agent needs to read and apply the reviews of the tool.
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
+- Each tool ID and each trigger belongs to one tool. The client refuses a second one.
+- A view and a custom field get an `AbortSignal`. It aborts when the view closes. Pass it to `fetch` and `addEventListener`.
+- An error from plugin code shows in the panel or the composer. A draft whose preview fails shows none of its changes.
 - Plugins from outside this repository cannot load yet. The package does not export `humagent/plugin`.
 
 Cover a new workflow in the existing browser workflow test. Follow the [test policy](../AGENTS.md#tests).
