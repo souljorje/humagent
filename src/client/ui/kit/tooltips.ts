@@ -5,6 +5,8 @@ interface Tooltip {
   readonly element: HTMLElement;
   /** The element that the tooltip describes. */
   active: HTMLElement | null;
+  /** The area whose top edge the tooltip of a control stays above, if any. */
+  readonly area: (control: HTMLElement) => Element | null;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -39,11 +41,12 @@ function setPixels(el: HTMLElement, side: 'left' | 'top', value: number) {
   if (el.style[side] !== pixels) el.style[side] = pixels;
 }
 
-/** Above its target, or below it when there is no room. */
-function place(element: HTMLElement, target: DOMRect) {
+/** Above its target and its area, or below the target when there is no room. */
+function place(element: HTMLElement, target: DOMRect, area?: DOMRect) {
   const box = element.getBoundingClientRect();
   const left = target.left + (target.width - box.width) / 2;
-  const above = target.top - box.height - GAP;
+  const above =
+    Math.min(target.top, area?.top ?? target.top) - box.height - GAP;
   const top = above >= MARGIN ? above : target.bottom + GAP;
   setPixels(element, 'left', within(left, box.width, innerWidth));
   setPixels(element, 'top', within(top, box.height, innerHeight));
@@ -60,7 +63,8 @@ function position(tooltip: Tooltip) {
   const { active, element } = tooltip;
   if (!active || element.hidden) return;
   const rect = active.getBoundingClientRect();
-  if (active.isConnected && rect.width && rect.height) place(element, rect);
+  if (active.isConnected && rect.width && rect.height)
+    place(element, rect, tooltip.area(active)?.getBoundingClientRect());
   else hide(tooltip);
 }
 
@@ -120,6 +124,7 @@ function listen(tooltip: Tooltip, isMarker: (control: HTMLElement) => boolean) {
 export function installTooltips(
   root: ShadowRoot,
   isMarker: (control: HTMLElement) => boolean,
+  area: Tooltip['area'],
 ) {
   const tooltip: Tooltip = {
     root,
@@ -130,6 +135,7 @@ export function installTooltips(
       hidden: true,
     }),
     active: null,
+    area,
   };
   root.append(tooltip.element);
   listen(tooltip, isMarker);

@@ -1156,9 +1156,11 @@ export function createOverlay(
   const markers = createElement('div', { className: 'markers' });
   const boxes = createElement('div', { className: 'boxes' });
   shadow.append(boxes, markers, dock, panel, hint);
+  // A tooltip of the bottom row covers no control above it, such as End.
   const updateTooltip = installTooltips(
     shadow,
     (control) => control.parentElement === markers,
+    (control) => (control.closest('.composer-controls') ? dock : null),
   );
 
   const view: Overlay = {
