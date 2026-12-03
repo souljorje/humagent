@@ -19,5 +19,5 @@ export const formTool: ToolInfo = {
   id: 'form',
   label: 'Form',
   guidance:
-    'The user answered a form on the page. `data` holds each answer by field name: a string, a boolean, an array, or null. `summary` shows each field label with its visible answer. `summary.comment` tells what the answers mean. The review has no targets. Apply the answers as `summary.comment` and the task ask.',
+    'The user answered a form on the page. `data` holds each answer by field name: a string, a boolean, an array, or null. `summary` shows each field label with its visible answer. `summary.comment` tells what the answers mean. The review has no targets. Use the answers as `summary.comment` and the task tell you.',
 };
