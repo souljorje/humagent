@@ -8,15 +8,16 @@ import { OPEN_PATH } from '@humagent/contracts/wire';
 import { OperationError } from '@humagent/core/errors';
 import type {
   ApplicationPorts,
+  ArtifactStorage,
   OpenPage,
   SourceTarget,
   Waiter,
   WaitSignal,
 } from '@humagent/core/ports';
-import type { Session } from '@humagent/core/session';
+import type { Artifact } from '@humagent/core/session';
 import { liveView, sweepIdle } from '@humagent/core/sessions';
 import { registerRpc } from '@humagent/server/rpc';
-import { ensure, Failure } from '@humagent/server/validation';
+import { Failure } from '@humagent/server/validation';
 
 import { appTarget } from './app-url';
 import { type Assets, loadAssets } from './assets';
@@ -28,11 +29,15 @@ import { bindAppSource } from './pages/proxy';
 import { fileSourceOf, isUrl, type PageSource } from './pages/sources';
 import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
-import { commit, openStore, type Store } from './sessions/store';
+import { openStore } from './sessions/store';
 
 const SWEEP_INTERVAL = 60_000;
 
 type BoundPage = PageServer & OpenPage;
+interface PageBinding {
+  readonly pending: Promise<BoundPage>;
+  page?: BoundPage;
+}
 
 type Registration = Waiter & {
   readonly onAbort: () => void;
@@ -42,14 +47,13 @@ export interface Runtime {
   readonly directory: string;
   readonly token: string;
   readonly claim: Claim;
-  readonly store: Store;
+  readonly store: ArtifactStorage;
   readonly assets: Assets;
-  readonly pages: Map<string, Promise<BoundPage>>;
+  readonly pages: Map<string, PageBinding>;
   /** The last port of each session origin. */
   readonly ports: Map<string, number>;
   readonly retired: Set<Promise<void>>;
   readonly waiting: Map<string, Registration>;
-  readonly working: Set<string>;
   origin: string;
   listener?: Server;
   sweep?: ReturnType<typeof setInterval>;
@@ -61,78 +65,75 @@ function rememberPort(runtime: Runtime, id: string, origin: string) {
   const port = Number(new URL(origin).port);
   if (runtime.ports.get(id) === port) return;
   runtime.ports.set(id, port);
-  for (const saved of runtime.ports.keys())
-    if (!runtime.store.sessions.has(saved)) runtime.ports.delete(saved);
   writePorts(runtime.directory, runtime.ports);
 }
 
 async function startPage(
   runtime: Runtime,
   ports: ApplicationPorts,
-  session: Session,
+  session: Artifact,
   source: PageSource,
 ) {
   const { id, sessionKey } = session;
+  const page = await startPageServer(
+    source,
+    id,
+    sessionKey,
+    runtime.assets,
+    (actor) => liveView(ports, actor),
+    (app, origin) =>
+      registerRpc(app, ports, (request) =>
+        authenticate(request, origin(), {
+          role: 'owner',
+          session: id,
+          key: sessionKey,
+        }),
+      ),
+    runtime.ports.get(id),
+  );
+  return {
+    ...page,
+    opened: (entry?: string) => openedSession(session, page, entry),
+  };
+}
+
+async function pageServer(
+  runtime: Runtime,
+  ports: ApplicationPorts,
+  artifact: Artifact,
+) {
+  const { id, source, sessionKey } = artifact;
+  const running = runtime.pages.get(id);
+  if (running) return running.pending;
+  const served =
+    source.kind === 'url'
+      ? bindAppSource(
+          source.value,
+          runtime.assets.page,
+          [runtime.token, sessionKey],
+          source.host,
+        )
+      : bindFileSource(source, runtime.directory, runtime.assets.page);
+  const binding: PageBinding = {
+    pending: startPage(runtime, ports, artifact, served),
+  };
+  runtime.pages.set(id, binding);
   try {
-    const page = await startPageServer(
-      source,
-      id,
-      sessionKey,
-      runtime.assets,
-      (actor) => liveView(ports, actor),
-      (app, origin) =>
-        registerRpc(app, ports, (request) =>
-          authenticate(request, origin(), {
-            role: 'owner',
-            session: id,
-            key: sessionKey,
-          }),
-        ),
-      runtime.ports.get(id),
-    );
-    rememberPort(runtime, id, page.origin);
-    return {
-      ...page,
-      opened: (entry?: string) => openedSession(session, page, entry),
-    };
+    const page = await binding.pending;
+    if (runtime.pages.get(id) === binding) {
+      binding.page = page;
+      rememberPort(runtime, id, page.origin);
+    }
+    return page;
   } catch (error) {
-    runtime.pages.delete(id);
+    if (runtime.pages.get(id) === binding) runtime.pages.delete(id);
     throw error;
   }
 }
 
-/** Start the page server of a session. The wait that starts it sets the app's `Host`. */
-async function pageServer(
-  runtime: Runtime,
-  ports: ApplicationPorts,
-  session: Session,
-  target: SourceTarget,
-) {
-  const running = runtime.pages.get(session.id);
-  if (running) return running;
-  let source: PageSource;
-  if (session.source.kind === 'url') {
-    ensure(target.kind === 'url', 'Missing app host');
-    source = bindAppSource(
-      session.source.value,
-      runtime.assets.page,
-      [runtime.token, session.sessionKey],
-      target.host,
-    );
-  } else
-    source = bindFileSource(
-      session.source,
-      runtime.directory,
-      runtime.assets.page,
-    );
-  const started = startPage(runtime, ports, session, source);
-  runtime.pages.set(session.id, started);
-  return started;
-}
-
 /** The join page opens `entry` when it differs from the source entry page. */
 function openedSession(
-  session: Session,
+  session: Artifact,
   page: PageServer,
   entry?: string,
 ): OpenedSession {
@@ -150,24 +151,16 @@ function openedSession(
   };
 }
 
-function publish(
-  runtime: Runtime,
-  id: string,
-  snapshot: () => LiveSnapshot,
-  removed: boolean,
-) {
-  const page = runtime.pages.get(id);
-  if (!page) return;
-  const view = snapshot();
-  if (!removed) {
-    page.then((server) => server.publish(view)).catch(() => {});
-    return;
-  }
+function publish(runtime: Runtime, id: string, snapshot: LiveSnapshot) {
+  runtime.pages.get(id)?.page?.publish(snapshot);
+}
+
+function retire(runtime: Runtime, id: string) {
+  const binding = runtime.pages.get(id);
   runtime.pages.delete(id);
-  const retired = page.then((server) => {
-    server.publish(view);
-    return server.close();
-  });
+  if (runtime.ports.delete(id)) writePorts(runtime.directory, runtime.ports);
+  if (!binding) return;
+  const retired = binding.pending.then((page) => page.close());
   runtime.retired.add(retired);
   retired.finally(() => runtime.retired.delete(retired)).catch(() => {});
 }
@@ -234,33 +227,47 @@ function identifySource(input: string): SourceTarget {
   }
 }
 
+function shellQuote(value: string) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 function applicationPorts(runtime: Runtime): ApplicationPorts {
   const ports: ApplicationPorts = {
-    sessions: runtime.store.sessions,
-    readErrors: runtime.store.errors,
-    persist: (id, session) => commit(runtime.store, session, id),
+    storage: runtime.store,
     now: Date.now,
-    newId: randomUUID,
-    newSessionKey: () => randomBytes(32).toString('hex'),
-    sourceTitle: (source) => path.basename(source.value),
-    identifySource,
-    resolveFile: (value, network) =>
-      fileSourceOf(value, runtime.directory, network).catch(sourceFailure),
-    openPage: (session, target) =>
-      pageServer(runtime, ports, session, target).catch(sourceFailure),
-    presence: (id) => ({
-      waiting: runtime.waiting.has(id),
-      working: runtime.working.has(id),
-    }),
-    setWorking: (id, working) =>
-      working ? runtime.working.add(id) : runtime.working.delete(id),
-    waiter: (id) => runtime.waiting.get(id),
-    reserve: (id, signal, onAbort) => reserve(runtime, id, signal, onAbort),
-    publish: (id, view, removed) => publish(runtime, id, view, removed),
-    closing: () => !!runtime.closing,
-    stop: () => {
-      // Let the stop reply leave before closing the listener.
-      setTimeout(() => closeRuntime(runtime), 25);
+    ids: {
+      next: randomUUID,
+      credential: () => randomBytes(32).toString('hex'),
+    },
+    sources: {
+      title: (source) => path.basename(source.value) || source.value,
+      identify: identifySource,
+      resolveFile: (value, network) =>
+        fileSourceOf(value, runtime.directory, network).catch(sourceFailure),
+      open: (artifact) =>
+        pageServer(runtime, ports, artifact).catch(sourceFailure),
+    },
+    notifications: {
+      publish: (id, snapshot) => publish(runtime, id, snapshot),
+      viewing: (id) => {
+        const binding = runtime.pages.get(id);
+        return !!binding && (binding.page?.viewing() ?? true);
+      },
+      retire: (id) => retire(runtime, id),
+    },
+    waiters: {
+      current: (id) => runtime.waiting.get(id),
+      reserve: (id, signal, onAbort) => reserve(runtime, id, signal, onAbort),
+      conflict: (id, from, to) =>
+        `Processing attempt ${from} owns artifact ${id}. To transfer ownership, run:\n` +
+        `humagent transfer ${id} --from ${from} --to ${to} --home ${shellQuote(runtime.directory)}`,
+    },
+    runtime: {
+      closing: () => !!runtime.closing,
+      stop: () => {
+        // Let the stop reply leave before closing the listener.
+        setTimeout(() => closeRuntime(runtime), 25);
+      },
     },
   };
   return ports;
@@ -277,12 +284,17 @@ export function createRuntime(directory: string, claim: Claim) {
     ports: readPorts(directory),
     retired: new Set(),
     waiting: new Map(),
-    working: new Set(),
     origin: '',
   };
   const ports = applicationPorts(runtime);
-  sweepIdle(ports, true);
-  runtime.sweep = setInterval(sweepIdle, SWEEP_INTERVAL, ports).unref();
+  sweepIdle(ports);
+  runtime.sweep = setInterval(() => {
+    try {
+      sweepIdle(ports);
+    } catch (error) {
+      console.error(error);
+    }
+  }, SWEEP_INTERVAL).unref();
   return { runtime, ports };
 }
 
@@ -291,7 +303,7 @@ async function shutDown(runtime: Runtime) {
   for (const waiter of runtime.waiting.values()) waiter.onAbort();
   try {
     const pages = Array.from(runtime.pages.values(), async (page) =>
-      (await page).close(),
+      (await page.pending).close(),
     );
     const listener = runtime.listener;
     const stop =

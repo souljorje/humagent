@@ -9,29 +9,63 @@ Use `humagent --help` for syntax and `--version` for the version. Use `--json` f
 ### Agent loop
 
 ```sh
-humagent ./page.html
-humagent http://127.0.0.1:3000/path
-# Apply and check the feedback.
-humagent ./page.html --done RECEIPT
+humagent wait SOURCE
+humagent wait ARTIFACT --attempt ATTEMPT
+humagent wait ARTIFACT --done RECEIPT
+humagent wait ARTIFACT --done RECEIPT --no-wait
 ```
 
-`humagent SOURCE` is short for `humagent wait SOURCE`. It opens the source, or reuses its session, and waits for feedback. The first call opens the browser. It prints the private URL on the error stream. The result adds the session ID to the feedback.
+`humagent SOURCE` is short for `humagent wait SOURCE`. Pass an HTML file, an HTTP localhost URL, or an artifact ID. The command prints the private URL and attempt ID on stderr. The result uses `session` for the artifact ID.
 
-`--done RECEIPT` completes that receipt, then waits again. Repeat this command until the session ends.
+Use `--no-open` to open the URL yourself. Use `--no-wait` to open the page without a processing claim. Use `--network` when you first bind trusted HTML that needs external resources.
 
-For a local app, `source` and `context.page` use `localhost` for each loopback name. `localhost`, `127.0.0.1`, and `[::1]` with the same port open one session.
+Use `--attempt ATTEMPT` to resume the same processing attempt. The attempt can acquire new queued work and resume unfinished receipts. Check the receipt and review IDs before you repeat a consequential action.
 
-Keep the page and its assets in one directory. Humagent serves supported files from that directory. See [network restrictions](../SECURITY.md#network).
+`--done RECEIPT` reports **Completed** for each remaining item in the receipt. The command waits again with the receipt's attempt. Add `--no-wait` to exit after the report.
 
-Use `--no-open` to open the URL yourself. Use `--no-wait` to exit after the command opens the page or completes the receipt. Use `--network` when an HTML file loads external resources.
+| Result | Action |
+| --- | --- |
+| `feedback` | Process the named work and report its outcomes. |
+| `completed` | The command reported the receipt with `--done` and `--no-wait`. |
+| `ended` | Stop waiting. An ended artifact can still have queued work. |
+| `interrupted` | Check the current attempt before you resume. |
+
+### Processing and outcomes
+
+```sh
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state completed
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state needs-input --note 'Which wording?'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --instruction SUBMISSION --state failed --note 'Source unavailable.'
+humagent release ARTIFACT --attempt ATTEMPT
+humagent transfer ARTIFACT --from ATTEMPT --to NEW_ATTEMPT --home DATA_DIRECTORY
+humagent query ARTIFACT --tool comment --state needs-input --limit 10
+```
+
+Use either `--review REVIEW` or `--instruction SUBMISSION` per report. Use the receipt's attempt. Outcome states are **Completed**, **Needs input**, and **Failed**.
+
+An artifact has one processing attempt. A blocked wait prints the exact transfer command. Run that command only with authority to take over. Resume with its `--to` value as the new `--attempt`. Release returns unfinished work to the queue. Transfer does the same and assigns the new attempt. Both invalidate the previous attempt's receipts.
+
+`query` returns up to 25 items by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Each result keeps the submission ID, source, revision, and applicable instruction. A review also keeps its own capture context.
 
 ### Demo
 
 ```sh
-humagent demo
+humagent demo --home .local/demo
+humagent stop --home .local/demo
+humagent wait ARTIFACT --attempt demo --home .local/demo --no-open
 ```
 
-The demo opens an editable page under `demos/VERSION` in the data directory. It preserves existing files.
+1. Open **Give feedback**. Save a Comment on one heading.
+2. Double-click a different heading. Save a text edit.
+3. Enter an **Instruction**. Select **Send**. Close the tab.
+4. Stop the runtime with the second command. Run the third command with the demo's artifact ID.
+5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment and **Needs input** for the text edit.
+6. Report the instruction with `--done RECEIPT --no-wait`. Use the same data directory.
+7. Run the demo command again. Open **Give feedback** and inspect **Outcomes**.
+8. Open the **Needs input** result. Choose **Reply with review**. Save the reply and select **Send**.
+9. Choose **Clear completed**. Run `clean ARTIFACT` with the same data directory to remove the other reported results.
+
+The demo preserves existing files under `demos/VERSION` in the data directory.
 
 ### Tools
 
@@ -49,31 +83,22 @@ npx skills add souljorje/humagent
 
 Update it with `npx skills update humagent`.
 
-### Results
-
-Each **Send** action delivers one feedback. The command blocks until the human sends feedback or ends the session. It has no time limit.
-
-| Result | Action |
-| --- | --- |
-| `feedback` | Apply authorized changes. Then run the command with `--done RECEIPT`. |
-| `ended` | Stop waiting. Reopen only on request. |
-| `interrupted` | The server stopped. The command starts it again, so run it only when the work continues. |
-
-Delivered feedback shows **Agent working** in the composer. The status stays until the agent completes the receipt. Feedback stays unfinished until completion. The next wait returns it again with a new receipt. Check feedback IDs before you repeat consequential actions.
-
-Agent harnesses can stop long commands. If the command stops before a result, run it again. Unfinished feedback stays queued. Use background waiting only when the harness resumes the agent on completion.
-
 ### Server and storage
 
 ```sh
-humagent status [SESSION]
-humagent end SESSION [--discard]
-humagent clean
+humagent status [ARTIFACT]
+humagent rebind ARTIFACT --source NEW_SOURCE
+humagent end ARTIFACT [--discard]
+humagent clean [ARTIFACT]
 humagent stop
 humagent server --port N
 ```
 
-`status` reports the runtime, package files, server, and sessions. `status SESSION` reports one session. It never starts a stopped server. `end` ends a session. It refuses while drafts are pending. Add `--discard` to remove them. Unfinished sent feedback stays for the agent. `clean` removes ended sessions. `stop` retains saved sessions.
+`status` reports the runtime, protocol, and artifacts. It leaves a stopped runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
+
+`end` marks the artifact ended and releases its waiting stream. Add `--discard` to remove drafts and the draft instruction. Accepted work remains. Run `wait ARTIFACT --no-wait` to reopen it for review. Run `wait ARTIFACT --attempt ATTEMPT` to process accepted work while it stays ended.
+
+`clean` removes reported work and empty ended artifacts. It keeps queued work and active claims. `stop` keeps saved artifacts.
 
 | Setting | Meaning |
 | --- | --- |
@@ -81,7 +106,11 @@ humagent server --port N
 | `HUMAGENT_HOME` | Default data directory, otherwise `~/.humagent` |
 | `HUMAGENT_PORT` | Server port, or `0` for a free port |
 
-The server selects a free loopback port at each start unless `--port` or `HUMAGENT_PORT` sets one. After a restart, run `humagent SOURCE` again. It reuses the saved session and prints the new URL. Use the same data directory across commands. Each session file under `sessions/` keeps drafts and feedback. Humagent does not read session files from earlier versions.
+The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding. App URLs with the same port share one binding across loopback names. The proxy uses the Host from the recorded binding.
+
+Artifact files live under `sessions/` and use format 7. An unsupported or damaged file remains on disk. If an unreadable file could own a source binding, the runtime refuses to create that binding. Use `status` to see the error. The CLI and browser use protocol 2.
+
+The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, outcomes, or active processing attempt.
 
 ## Page contract
 
@@ -133,14 +162,15 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Feedback format
 
-Each **Send** delivers one feedback. A `feedback` result holds `session`, `source`, `receipt`, and `feedback[]`. TypeScript code can import the types and `deliverySchema` from `humagent/protocol`.
+Each **Send** accepts one submission. A `feedback` result holds `session`, `source`, `attempt`, `receipt`, and `feedback[]`. TypeScript code can import the types and `deliverySchema` from `humagent/protocol`.
 
 ```json
 {
-  "id": "feedback-id",
+  "id": "submission-id",
   "revision": "source-revision",
   "instruction": "Keep changes small.",
-  "deliveries": 1,
+  "source": { "kind": "file", "value": "/path/page.html", "network": false },
+  "reportInstruction": true,
   "reviews": [
     {
       "id": "review-1",
@@ -169,7 +199,7 @@ Each **Send** delivers one feedback. A `feedback` result holds `session`, `sourc
 }
 ```
 
-`instruction` is optional and applies to the whole feedback. `deliveries` counts how often the agent received the feedback. A value above 1 means a redelivery. A feedback can contain only an instruction. An empty feedback is invalid.
+The optional `instruction` applies to all reviews in the submission. Report it only if `reportInstruction` is true. A submission can contain only an instruction. If the attempt resumes a receipt, the delivery includes the receipt's remaining work.
 
 | Review field | Meaning |
 | --- | --- |
@@ -178,8 +208,9 @@ Each **Send** delivers one feedback. A `feedback` result holds `session`, `sourc
 | `targets` | The page elements of the review, in selection order. A form review has none. |
 | `changes` | The proposed changes. Each change names its target by index in `targets`. `order` is the application order across the receipt. |
 | `summary` | The title and items that the composer shows. `comment` is the human's text. |
-| `context` | The page, its revision and title, and the viewport size |
-| `data` | The tool data, such as form values. A review with changes has no `data`. |
+| `context` | The captured source, page, revision, title, and viewport size |
+| `data` | The tool data, such as form values. |
+| `relatedTo` | The original review ID when this review answers Needs input. |
 
 Run `humagent tools` for the meaning of each tool and how to apply its reviews.
 
@@ -189,9 +220,9 @@ The server checks the envelope and the limits only. It stores `data` as JSON and
 
 | Field | Limit |
 | --- | --- |
-| Drafts per session | 100 |
-| Unfinished feedback per session | 2,000 |
-| Feedback per receipt | 100 |
+| Drafts per artifact | 100 |
+| Retained submissions per artifact | 2,000 |
+| Submissions per receipt | 100 |
 | Comment and instruction | 4,000 characters each |
 | Target text field and text edit | 50,000 characters each |
 
@@ -215,14 +246,13 @@ For a local app, the page address includes the fragment only for a hash route th
 
 Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP revision follows the attached document, not nested frames, fragments, or status reads. File changes also trigger revision checks. After an HTML file changes, its page reloads once no unsaved input remains. See [refresh and recovery](usage.md#refresh-and-recovery).
 
-The server owns drafts and delivery. The client manages selections and open editors. A new Send requires a waiting agent or unfinished feedback. Stored feedback remains available after disconnection or session ending.
-
 ## Status
 
 | Status | Meaning |
 | --- | --- |
-| Pending | Saved on the server, not sent |
-| Sending | The server turns the selected drafts and the instruction into one feedback |
-| Queued | The server stored the feedback |
-| Delivered | The agent received the feedback |
-| Completed | The agent completed the receipt |
+| Pending | The runtime saved the draft. |
+| Queued | The runtime accepted the submission. |
+| Delivered | The agent acquired the work. |
+| Completed | The agent applied the feedback. |
+| Needs input | The agent needs an answer from the owner. |
+| Failed | The agent could not apply the feedback. |

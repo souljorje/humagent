@@ -1,12 +1,23 @@
-import type { Review, SavedReview } from './reviews';
+import type {
+  AcceptedReview,
+  InstructionResult,
+  Outcome,
+  OutcomeState,
+  Progress,
+  Review,
+  SavedReview,
+} from './reviews';
 
 export type Role = 'owner' | 'agent';
 
-export interface Source {
-  readonly kind: 'file' | 'url';
-  readonly value: string;
-  readonly network: boolean;
-}
+export type Source =
+  | { readonly kind: 'file'; readonly value: string; readonly network: boolean }
+  | {
+      readonly kind: 'url';
+      readonly value: string;
+      readonly network: true;
+      readonly host: string;
+    };
 
 interface SourceAddress {
   kind: Source['kind'];
@@ -23,9 +34,11 @@ interface SessionView {
 }
 
 export interface OwnerView extends SessionView {
-  hasUnfinishedFeedback: boolean;
+  instructionVersion: number;
+  progress: Progress;
+  instructions: InstructionResult[];
   pending: SavedReview[];
-  sent: SavedReview[];
+  sent: AcceptedReview[];
 }
 
 export interface OwnerSnapshot {
@@ -41,19 +54,20 @@ interface SentFeedback {
   id: string;
   reviewIds: readonly string[];
   revision: string;
-  status: 'queued' | 'delivered';
+  status: 'queued' | 'delivered' | 'reported';
+  progress: Progress;
 }
 
 export interface AgentView extends SessionView {
-  pending: Review[];
+  pending: Pick<Review, 'id' | 'tool' | 'summary' | 'context'>[];
   sent: SentFeedback[];
   agent: AgentState;
+  attempt?: string;
 }
 
 /** Live state that can change without a persisted session write. */
 export interface OwnerActivity {
   readonly agent: AgentState;
-  readonly canSend: boolean;
 }
 
 export type LiveSnapshot = OwnerSnapshot & OwnerActivity;
@@ -69,3 +83,26 @@ export type StatusResult =
       readonly sessions: readonly AgentView[];
       readonly errors: readonly SessionReadError[];
     };
+
+export interface QueryItem {
+  readonly submission: string;
+  readonly revision: string;
+  readonly source: Source;
+  readonly instruction?: string;
+  readonly instructionOutcome?: Outcome;
+  readonly review?: Review;
+  readonly outcome?: Outcome;
+}
+
+export interface QueryResult {
+  readonly items: readonly QueryItem[];
+  readonly next?: string;
+}
+
+export interface QueryFilter {
+  readonly submission?: string;
+  readonly tool?: string;
+  readonly state?: OutcomeState | 'pending';
+  readonly limit?: string;
+  readonly cursor?: string;
+}

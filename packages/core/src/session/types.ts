@@ -1,9 +1,11 @@
 import type { Delivery } from '@humagent/contracts/schemas';
 import type {
+  AcceptanceIntent,
+  AcceptedReview,
   DraftPatch,
-  Feedback,
   Json,
   MarkerPosition,
+  Outcome,
   ReviewInput,
   SavedReview,
   Source,
@@ -11,31 +13,62 @@ import type {
 
 export type FeedbackDelivery = Omit<Delivery, 'session'>;
 
-interface Receipt {
+export interface Submission {
   readonly id: string;
-  readonly feedbackIds: readonly string[];
+  readonly revision: string;
+  readonly intent: Omit<AcceptanceIntent, 'operation' | 'revision'>;
+  readonly source: Source;
+  readonly reviews: readonly AcceptedReview[];
+  readonly instruction?: {
+    readonly text: string;
+    readonly outcome?: Outcome;
+    readonly cleared?: true;
+  };
 }
 
-export interface SessionDetails {
+export interface Membership {
+  readonly submission: string;
+  readonly reviews: readonly string[];
+  readonly instruction: boolean;
+}
+
+export interface Receipt {
+  readonly id: string;
+  readonly items: readonly Membership[];
+}
+
+export interface ProcessingAttempt {
+  readonly id: string;
+  readonly receipts: readonly Receipt[];
+}
+
+export interface ArtifactDetails {
   readonly id: string;
   readonly title: string;
   readonly source: Source;
   readonly sessionKey: string;
-  /** Milliseconds since the Unix epoch. */
   readonly createdAt: number;
 }
 
-export interface Session extends SessionDetails {
+export interface Artifact extends ArtifactDetails {
   readonly ended: boolean;
   readonly version: number;
   readonly lastWriteAt: number;
-  readonly reviews: readonly SavedReview[];
+  readonly drafts: readonly SavedReview[];
   readonly instruction: string;
-  readonly feedback: readonly Feedback[];
-  readonly receipt?: Receipt;
-  readonly completedReceipts: readonly string[];
-  readonly supersededReceipts: readonly string[];
+  readonly instructionVersion: number;
+  readonly submissions: readonly Submission[];
+  readonly attempt?: ProcessingAttempt;
+  readonly retiredAttempts: readonly string[];
   readonly changeOrder: number;
+}
+
+export interface Report {
+  readonly attempt: string;
+  readonly receipt: string;
+  readonly review?: string;
+  readonly instruction?: string;
+  readonly outcome: Outcome;
 }
 
 type Transitions =
@@ -55,36 +88,57 @@ type Transitions =
     }
   | { readonly type: 'removeDraft'; readonly id: string }
   | { readonly type: 'setInstruction'; readonly instruction: string }
+  | ({ readonly type: 'send' } & AcceptanceIntent)
+  | { readonly type: 'claim'; readonly attempt: string }
   | {
-      readonly type: 'send';
-      readonly id: string;
-      readonly revision: string;
-      readonly checked: readonly string[];
+      readonly type: 'take';
+      readonly receipt: string;
+      readonly resume: boolean;
     }
-  | { readonly type: 'take'; readonly receipt: string }
-  | { readonly type: 'complete'; readonly receipt: string }
+  | {
+      readonly type: 'complete';
+      readonly receipt: string;
+      readonly attempt?: string;
+    }
+  | ({ readonly type: 'report' } & Report)
+  | { readonly type: 'release'; readonly attempt: string; readonly to?: string }
   | { readonly type: 'end'; readonly discard?: boolean }
-  | { readonly type: 'clean' };
+  | {
+      readonly type: 'clean';
+      readonly completedOnly?: boolean;
+      readonly waiting?: boolean;
+    }
+  | {
+      readonly type: 'rebind';
+      readonly source: Source;
+      readonly title: string;
+      readonly sessionKey: string;
+    }
+  | { readonly type: 'open' };
 
-/** The caller supplies a fresh ID for each new record and the time in epoch milliseconds. */
 export type Write = Transitions & { readonly at: number };
 
+export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
+
 export type SessionErrorCode =
-  | 'DISCARD_REQUIRED'
+  | 'ATTEMPT_CONFLICT'
   | 'DRAFT_NOT_FOUND'
   | 'EMPTY_SEND'
   | 'ENDED'
   | 'INVALID_INPUT'
   | 'INVALID_SELECTION'
+  | 'OPERATION_CONFLICT'
   | 'SESSION_FULL'
+  | 'STALE_ATTEMPT'
   | 'STALE_DRAFT'
   | 'STALE_RECEIPT';
 
 export type Result =
   | {
       readonly ok: true;
-      readonly session: Session | null;
+      readonly artifact: Artifact | null;
       readonly reviewId?: string;
+      readonly submission?: string;
       readonly delivery?: FeedbackDelivery;
     }
   | {

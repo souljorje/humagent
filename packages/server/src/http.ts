@@ -1,4 +1,5 @@
 import { cloneJson } from '@humagent/contracts/values';
+import { PROTOCOL_HEADER, PROTOCOL_VERSION } from '@humagent/contracts/wire';
 import { type ErrorCode, OperationError } from '@humagent/core/errors';
 import type { SessionErrorCode } from '@humagent/core/session';
 
@@ -11,7 +12,8 @@ export const noStore = (type: string, extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
-export const JSON_HEADERS = noStore('application/json');
+export const protocolHeaders = { [PROTOCOL_HEADER]: PROTOCOL_VERSION };
+export const JSON_HEADERS = noStore('application/json', protocolHeaders);
 
 // RFC 9110 allows empty parameter slots.
 const TOKEN = String.raw`[!#$%&'*+.^_\x60|~0-9a-z-]+`;
@@ -72,7 +74,9 @@ export async function jsonBody(req: Request): Promise<unknown> {
 }
 
 const MODEL_STATUS = {
-  DISCARD_REQUIRED: 409,
+  ATTEMPT_CONFLICT: 409,
+  OPERATION_CONFLICT: 409,
+  STALE_ATTEMPT: 409,
   DRAFT_NOT_FOUND: 404,
   EMPTY_SEND: 400,
   ENDED: 410,
@@ -85,8 +89,7 @@ const MODEL_STATUS = {
 
 const OPERATION_STATUS: Record<ErrorCode, number> = {
   ...MODEL_STATUS,
-  AGENT_UNAVAILABLE: 409,
-  CORRUPT_SESSION: 500,
+  CORRUPT_ARTIFACT: 500,
   FORBIDDEN: 403,
   INTERNAL_ERROR: 500,
   INTERRUPTED: 503,

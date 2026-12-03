@@ -23,7 +23,7 @@ const RETRY_DELAYS = [1000, 2000, 5000, 10000];
 const WRITE_TIMEOUT_MS = 10000;
 const UPDATED = 'Humagent was updated. Reload the page.';
 const GONE = 'This session no longer exists.';
-const ENDED = 'Session ended.';
+const ENDED = 'Artifact ended.';
 
 interface Runtime {
   readonly client: OwnerClient;
@@ -104,18 +104,9 @@ function stop(runtime: Runtime, message: string) {
 function receive(runtime: Runtime, next: OwnerSnapshot) {
   const current = runtime.snapshot();
   if (current && next.version <= current.version) return;
-  const { ended, hasUnfinishedFeedback } = next.session;
-  const isTerminal = ended && !hasUnfinishedFeedback;
-  // A terminal write reply can explain a gone-session probe that arrived first.
-  if (
-    runtime.connection() === 'stopped' &&
-    (!isTerminal || runtime.error() !== GONE)
-  )
-    return;
+  if (runtime.connection() === 'stopped') return;
   runtime.accept(next);
   runtime.snapshot.set(next);
-  if (ended) runtime.error.set(ENDED);
-  if (isTerminal) stop(runtime, ENDED);
 }
 
 async function checkAccess(runtime: Runtime) {
@@ -167,15 +158,9 @@ function onMessage(
   }
   if (message.serverVersion !== runtime.serverVersion)
     return stop(runtime, UPDATED);
-  const { agent, canSend, version, session } = message;
-  if (
-    !(AGENT_STATES as readonly string[]).includes(agent) ||
-    typeof canSend !== 'boolean' ||
-    typeof session.hasUnfinishedFeedback !== 'boolean'
-  )
-    return;
-  // Activity follows the socket order, even when a write reply is already newer.
-  runtime.activity.set({ agent, canSend });
+  const { agent, version, session } = message;
+  if (!(AGENT_STATES as readonly string[]).includes(agent)) return;
+  runtime.activity.set({ agent });
   receive(runtime, { version, session });
   if (runtime.connection() === 'stopped') return;
   runtime.attempt = 0;
@@ -248,8 +233,9 @@ async function performWrite<T extends OwnerSnapshot>(
 function write<T extends OwnerSnapshot>(
   runtime: Runtime,
   request: Parameters<typeof performWrite<T>>[1],
+  allowEnded = false,
 ): Promise<T | string> {
-  const reason = writeBlock(runtime);
+  const reason = writeBlock(runtime, false, allowEnded);
   if (reason) return Promise.resolve(reason);
   const writing = Promise.resolve()
     .then(() => performWrite(runtime, request))
@@ -262,8 +248,9 @@ function write<T extends OwnerSnapshot>(
 async function writeOrReport(
   runtime: Runtime,
   request: Parameters<typeof performWrite>[1],
+  allowEnded = false,
 ) {
-  const result = await write(runtime, request);
+  const result = await write(runtime, request, allowEnded);
   if (typeof result !== 'string') return true;
   if (runtime.connection() !== 'stopped') runtime.error.set(result);
   return false;
@@ -325,11 +312,27 @@ export function ownerSession(
       writeOrReport(runtime, (options) =>
         client.setInstruction({ instruction }, options),
       ),
-    send: (input: Input<'send'>) =>
-      writeOrReport(runtime, (options) => client.send(input, options)),
-    endSession: () =>
-      writeOrReport(runtime, (options) =>
-        client.endSession({ discard: true }, options),
+    send: (input: Input<'send'>, settle: () => void) =>
+      writeOrReport(
+        runtime,
+        async (options) => {
+          try {
+            const reply = await client.send(input, options);
+            settle();
+            return reply;
+          } catch (error) {
+            if (error instanceof RpcError && error.status && error.status < 500)
+              settle();
+            throw error;
+          }
+        },
+        true,
+      ),
+    clearCompleted: () =>
+      writeOrReport(
+        runtime,
+        (options) => client.clearCompleted({}, options),
+        true,
       ),
   };
 }
@@ -341,10 +344,14 @@ export type OwnerState = Pick<
   'connection' | 'snapshot' | 'activity' | 'busy' | 'error'
 >;
 
-export function writeBlock(session: OwnerState, allowBusy = false) {
+export function writeBlock(
+  session: OwnerState,
+  allowBusy = false,
+  allowEnded = false,
+) {
   const connection = session.connection();
   if (connection === 'stopped') return session.error() || 'Disconnected.';
-  if (session.snapshot()?.session.ended) return ENDED;
+  if (!allowEnded && session.snapshot()?.session.ended) return ENDED;
   if (session.busy() && !allowBusy) return 'Another write is in progress.';
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }

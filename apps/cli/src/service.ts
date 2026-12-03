@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { PROTOCOL_VERSION } from '@humagent/contracts/wire';
 import { connect } from '@humagent/local/client';
 import { version } from '@humagent/local/version';
 
@@ -22,8 +23,8 @@ export async function service(directory: string) {
   const existing = await connect(directory);
   if (existing) {
     ensure(
-      existing.version === version,
-      'An older server is running. Run humagent stop, then repeat this command. Saved sessions remain available.',
+      existing.version === version && existing.protocol === PROTOCOL_VERSION,
+      'An older server is running. Run humagent stop, then repeat this command. Saved artifact files remain on disk.',
     );
     return existing;
   }
@@ -48,7 +49,7 @@ export async function service(directory: string) {
     `Could not start the server. Read ${path.join(directory, 'server.log')}.`,
   );
   ensure(
-    started.version === version,
+    started.version === version && started.protocol === PROTOCOL_VERSION,
     'Another server version started. Run humagent stop, then retry.',
   );
   return started;

@@ -4,7 +4,7 @@ import type { Actor } from '@humagent/core/access';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import { type Wait, wait } from '@humagent/core/sources';
 
-import { failure, noStore } from './http';
+import { failure, noStore, protocolHeaders } from './http';
 
 const encoder = new TextEncoder();
 const BEAT = new Uint8Array([10]);
@@ -59,5 +59,7 @@ export async function waitResponse(
     },
     cancel: () => control.abort(),
   });
-  return new Response(body, { headers: noStore(WAIT_CONTENT_TYPE) });
+  return new Response(body, {
+    headers: noStore(WAIT_CONTENT_TYPE, protocolHeaders),
+  });
 }

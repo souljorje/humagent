@@ -104,13 +104,16 @@
                 </svg>
               </button>
             </div>
-            <p>From the CLI, run <code>humagent wait SOURCE</code>.</p>
+            <p>
+              Use <code>humagent wait SOURCE</code> when the agent is ready to
+              process feedback.
+            </p>
           </li>
           <li>
             <h3>Give feedback</h3>
             <p>
               Open Give feedback to select and comment on elements. Double-click
-              text to edit it. Send your drafts to your agent.
+              text to edit it. Select Send to save your feedback for the agent.
             </p>
           </li>
         </ol>
@@ -242,19 +245,21 @@
       <section class="receive" aria-labelledby="receive-title">
         <h2 id="receive-title">What the agent receives</h2>
         <p class="note">
-          Send delivers the checked drafts and your instruction. When the agent
-          completes the receipt, the page clears the delivered markers.
+          Send accepts drafts and your instruction even while the agent is away.
+          Open Outcomes after the agent reports its results.
         </p>
         <pre aria-label="Simplified example feedback"><code>{
   "status": "feedback",
-  "session": "session-id",
+  "session": "artifact-id",
+  "attempt": "attempt-id",
   "source": { "kind": "file", "value": "/project/page.html" },
   "receipt": "receipt-id",
   "feedback": [
     {
-      "id": "feedback-id",
+      "id": "submission-id",
       "revision": "page-revision",
-      "deliveries": 1,
+      "source": { "kind": "file", "value": "/project/page.html", "network": false },
+      "reportInstruction": true,
       "instruction": "Keep the tone friendly.",
       "reviews": [
         {

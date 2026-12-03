@@ -3,13 +3,20 @@ import type { Role } from '@humagent/contracts/values';
 import { ensure } from './errors';
 
 type Agent = { readonly role: 'agent' };
-export type Owner = { readonly role: 'owner'; readonly session: string };
+export type Owner = {
+  readonly role: 'owner';
+  readonly session: string;
+  readonly key: string;
+};
 export type Actor = Agent | Owner;
 
 export const roles = {
   wait: 'agent',
-  openSource: 'agent',
-  complete: 'agent',
+  rebind: 'agent',
+  report: 'agent',
+  transfer: 'agent',
+  release: 'agent',
+  query: 'agent',
   status: 'agent',
   end: 'agent',
   clean: 'agent',
@@ -19,7 +26,7 @@ export const roles = {
   removeDraft: 'owner',
   setInstruction: 'owner',
   send: 'owner',
-  endSession: 'owner',
+  clearCompleted: 'owner',
   view: 'owner',
   liveView: 'owner',
 } as const satisfies Record<string, Role>;

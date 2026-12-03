@@ -34,7 +34,7 @@ export function authenticate(
   ensure(authorized, 'Unauthorized', 'UNAUTHORIZED', 401);
   return access.role === 'agent'
     ? { role: 'agent' }
-    : { role: 'owner', session: access.session };
+    : { role: 'owner', session: access.session, key: access.key };
 }
 
 export function authenticateLive(
@@ -62,5 +62,5 @@ export function authenticateLive(
     'UNAUTHORIZED',
     401,
   );
-  return { role: 'owner', session };
+  return { role: 'owner', session, key };
 }

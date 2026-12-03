@@ -12,6 +12,8 @@ import {
   LIVE_PATH,
   LIVE_PROTOCOL,
   OWNER_KEY_HEADER,
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
   RPC_PATH,
 } from '@humagent/contracts/wire';
 
@@ -24,7 +26,6 @@ import {
   opened,
   ownerClient,
   sourceFixture,
-  until,
 } from './fixtures';
 
 const root = fixture('server');
@@ -45,7 +46,11 @@ const post = (
   fetch(`${origin}${RPC_PATH}/${name}`, {
     method: 'POST',
     body,
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: {
+      'content-type': 'application/json',
+      [PROTOCOL_HEADER]: PROTOCOL_VERSION,
+      ...headers,
+    },
   });
 
 /** A raw request keeps its path and `Host`. An upgrade resolves on its handshake. */
@@ -267,37 +272,61 @@ test('the app proxy stays on the bound app and keeps Humagent credentials from i
   }
 });
 
-test('the agent completes exactly the receipt it took, and a foreign or stale receipt is refused', async () => {
+test('receipts fence processing and complete only their named work', async () => {
   const { source, session, client } = await openOwner('receipts.html');
-  const take = async () => {
-    const last = (await Array.fromAsync(agent.wait({ source }))).at(-1);
-    assert.ok(last?.event === 'result' && 'receipt' in last.result);
+  const id = session.session;
+  const take = async (attempt: string) => {
+    const last = (await Array.fromAsync(agent.wait({ source, attempt }))).at(
+      -1,
+    );
+    assert.ok(last?.event === 'result' && last.result.status === 'feedback');
     return last.result;
   };
   const sendInstruction = async (instruction: string) => {
-    await client.setInstruction({ instruction });
-    await client.send({ revision: 'revision', checked: [] });
+    const { session } = await client.setInstruction({ instruction });
+    const input = {
+      operation: crypto.randomUUID(),
+      revision: 'revision',
+      checked: [],
+      instructionVersion: session.instructionVersion,
+    };
+    return { input, acceptance: await client.send(input) };
   };
   const complete = (receipt: string) =>
-    opened(agent.wait({ source, done: receipt, openOnly: true }));
+    Array.fromAsync(agent.wait({ source, done: receipt, openOnly: true }));
 
-  const taking = take();
-  await until(async () => {
-    const status = await agent.status({ session: session.session });
-    return 'agent' in status && status.agent === 'connected';
-  }, 'The agent must wait');
-  await sendInstruction('First');
-  const first = await taking;
-  await sendInstruction('Second');
-  const left = await complete(first.receipt);
-  assert.equal(left.sent?.length, 1);
-  assert.equal(left.sent?.[0]?.status, 'queued');
-
-  const stale = await take();
-  const current = await take();
+  const first = await sendInstruction('First');
+  const delivered = await take('initial');
+  assert.deepEqual(delivered.feedback[0]?.reviews, []);
+  const second = await sendInstruction('Second');
+  const repeat = await client.send(first.input);
+  assert.equal(repeat.submission, first.acceptance.submission);
+  await assert.rejects(
+    client.send({ ...first.input, revision: 'other' }),
+    refused('OPERATION_CONFLICT'),
+  );
+  await complete(delivered.receipt);
+  const current = await take('initial');
+  assert.equal(current.feedback[0]?.id, second.acceptance.submission);
   assert.equal(current.feedback[0]?.instruction, 'Second');
-  assert.equal(current.feedback[0]?.deliveries, 2);
-  for (const receipt of [stale.receipt, 'foreign-receipt'])
-    await assert.rejects(complete(receipt), refused('STALE_RECEIPT'));
-  assert.deepEqual((await complete(current.receipt)).sent, []);
+
+  await agent.transfer({ session: id, attempt: 'initial', to: 'replacement' });
+  await assert.rejects(complete(current.receipt), refused('STALE_RECEIPT'));
+  await assert.rejects(
+    agent.report({
+      session: id,
+      attempt: 'initial',
+      receipt: current.receipt,
+      instruction: second.acceptance.submission,
+      state: 'failed',
+    }),
+    refused('STALE_ATTEMPT'),
+  );
+  const replacement = await take('replacement');
+  assert.equal(replacement.feedback[0]?.id, second.acceptance.submission);
+  await complete(replacement.receipt);
+  assert.deepEqual((await client.view({})).session.progress, {
+    total: 2,
+    reported: 2,
+  });
 });

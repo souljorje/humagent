@@ -189,9 +189,7 @@
   justify-content: space-between;
   gap: var(--ha-spacing-2);
 }
-.end {
-  margin-right: calc(-1 * var(--ha-spacing-3));
-}
+
 .agent-status h2 {
   font-size: var(--ha-text-label);
   font-weight: 550;
@@ -394,12 +392,7 @@
   align-items: center;
   gap: var(--ha-spacing-2);
 }
-.confirm p {
-  margin: var(--ha-spacing-2) 0;
-}
-.confirm .actions {
-  justify-content: flex-end;
-}
+
 .review[data-editable] {
   cursor: pointer;
 }
@@ -578,4 +571,27 @@
   max-height: max(42px, calc(100dvh - 72px));
   overflow: auto;
   scrollbar-width: thin;
+}
+
+.results .result {
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.result button {
+  text-align: left;
+  white-space: normal;
+}
+
+.marker[data-outcome]:not([data-outcome=''])::after {
+  position: absolute;
+  left: calc(100% + 4px);
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: var(--ha-smoke);
+  color: var(--ha-fg-bright);
+  content: attr(data-outcome);
+  font-size: var(--ha-text-small);
+  white-space: nowrap;
+  pointer-events: none;
 }

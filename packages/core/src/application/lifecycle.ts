@@ -1,69 +1,117 @@
-import { agentView, type Session } from '#session';
+import type { QueryFilter } from '@humagent/contracts/values';
+
+import { queryView } from '#session';
 
 import { type Actor, authorize } from './access';
+import { agentStatus } from './delivery';
 import type { ApplicationPorts } from './ports';
-import { change, getSession, ownerSession, ownerSnapshot } from './sessions';
+import { change, getArtifact, ownerArtifact, ownerSnapshot } from './sessions';
 
-export function agentStatus(ports: ApplicationPorts, session: Session) {
-  const { waiting, working } = ports.presence(session.id);
-  return agentView(session, waiting, working);
-}
+type LifecyclePorts = Pick<
+  ApplicationPorts,
+  'storage' | 'notifications' | 'waiters' | 'now'
+>;
+
+type ArtifactSelection = { readonly session: string };
+type AttemptSelection = ArtifactSelection & { readonly attempt: string };
 
 export function status(
-  ports: ApplicationPorts,
+  ports: Pick<ApplicationPorts, 'storage' | 'waiters'>,
   actor: Actor,
-  { session }: { readonly session?: string },
+  { session }: Partial<ArtifactSelection>,
 ) {
   authorize('status', actor);
-  return session
-    ? agentStatus(ports, getSession(ports, session))
-    : {
-        sessions: Array.from(ports.sessions.values(), (saved) =>
-          agentStatus(ports, saved),
-        ),
-        errors: ports.readErrors,
-      };
+  if (session) return agentStatus(ports, getArtifact(ports, session));
+  const { artifacts, errors } = ports.storage.scan();
+  return {
+    sessions: artifacts.map((artifact) => agentStatus(ports, artifact)),
+    errors,
+  };
 }
 
 export function end(
-  ports: ApplicationPorts,
+  ports: LifecyclePorts,
   actor: Actor,
-  {
-    session,
-    discard,
-  }: { readonly session: string; readonly discard?: boolean },
+  { session, discard }: ArtifactSelection & { readonly discard?: boolean },
 ) {
   authorize('end', actor);
-  const { snapshot } = change(ports, getSession(ports, session), {
+  const { artifact } = change(ports, getArtifact(ports, session), {
     type: 'end',
     discard,
   });
-  return { ...agentStatus(ports, snapshot), ended: true as const };
+  return { ...agentStatus(ports, artifact!), ended: true as const };
 }
 
-export function endSession(
-  ports: ApplicationPorts,
+export function clean(
+  ports: LifecyclePorts,
   actor: Actor,
-  { discard }: { readonly discard?: boolean },
+  { session }: Partial<ArtifactSelection>,
 ) {
-  authorize('endSession', actor);
-  const { snapshot } = change(ports, ownerSession(ports, actor), {
-    type: 'end',
-    discard,
-  });
-  return ownerSnapshot(snapshot);
-}
-
-export function clean(ports: ApplicationPorts, actor: Actor) {
   authorize('clean', actor);
+  const artifacts = session
+    ? [getArtifact(ports, session)]
+    : ports.storage.scan().artifacts;
   let removed = 0;
-  for (const session of ports.sessions.values())
-    if (!change(ports, session, { type: 'clean' }).session) removed++;
+  for (const artifact of artifacts) {
+    const result = change(ports, artifact, {
+      type: 'clean',
+      waiting: !!ports.waiters.current(artifact.id),
+    });
+    if (!result.artifact) removed++;
+  }
   return { removed };
 }
 
-export function stop(ports: ApplicationPorts, actor: Actor) {
+export function clearCompleted(ports: LifecyclePorts, actor: Actor) {
+  authorize('clearCompleted', actor);
+  const result = change(ports, ownerArtifact(ports, actor), {
+    type: 'clean',
+    completedOnly: true,
+  });
+  return ownerSnapshot(result.artifact!);
+}
+
+export function release(
+  ports: LifecyclePorts,
+  actor: Actor,
+  { session, attempt }: AttemptSelection,
+) {
+  authorize('release', actor);
+  const result = change(ports, getArtifact(ports, session), {
+    type: 'release',
+    attempt,
+  });
+  return agentStatus(ports, result.artifact!);
+}
+
+export function transfer(
+  ports: LifecyclePorts,
+  actor: Actor,
+  { session, attempt, to }: AttemptSelection & { readonly to: string },
+) {
+  authorize('transfer', actor);
+  const result = change(ports, getArtifact(ports, session), {
+    type: 'release',
+    attempt,
+    to,
+  });
+  return agentStatus(ports, result.artifact!);
+}
+
+export function query(
+  ports: Pick<ApplicationPorts, 'storage'>,
+  actor: Actor,
+  { session, ...filter }: ArtifactSelection & QueryFilter,
+) {
+  authorize('query', actor);
+  return queryView(getArtifact(ports, session), filter);
+}
+
+export function stop(
+  { runtime }: Pick<ApplicationPorts, 'runtime'>,
+  actor: Actor,
+) {
   authorize('stop', actor);
-  ports.stop();
+  runtime.stop();
   return { stopped: true as const };
 }

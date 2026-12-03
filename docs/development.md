@@ -119,7 +119,7 @@ Do not test these. They change often, or a workflow covers them:
 - UI details: tooltips, CSS, layout, focus, caret position, and wording that is not a contract;
 - IME composition;
 - older data, formats, or protocols, because Humagent has no backward compatibility;
-- the validation of stored session files;
+- the validation of stored artifact files;
 - edge cases of CLI flag parsing;
 - session, protocol, or form logic in isolation.
 

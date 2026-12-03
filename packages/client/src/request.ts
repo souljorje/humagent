@@ -1,7 +1,11 @@
 import type { Input, Name, Output } from '@humagent/contracts/operations';
-import { RPC_PATH } from '@humagent/contracts/wire';
+import {
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
+  RPC_PATH,
+} from '@humagent/contracts/wire';
 
-import { replyError } from './reply';
+import { replyError, RpcError } from './reply';
 
 export interface CallOptions {
   readonly signal?: AbortSignal;
@@ -23,6 +27,7 @@ export async function post(
   const headers = new Headers({
     'content-type': 'application/json',
     accept,
+    [PROTOCOL_HEADER]: PROTOCOL_VERSION,
     ...authorization,
   });
   const response = await fetcher(new URL(`${RPC_PATH}/${name}`, origin).href, {
@@ -34,6 +39,13 @@ export async function post(
     signal: options?.signal,
   });
   if (!response.ok) throw await replyError(response);
+  if (response.headers.get(PROTOCOL_HEADER) !== PROTOCOL_VERSION) {
+    response.body?.cancel().catch(() => {});
+    throw new RpcError(
+      'PROTOCOL_MISMATCH',
+      'Humagent protocol changed. Restart the runtime and reload the page.',
+    );
+  }
   return response;
 }
 

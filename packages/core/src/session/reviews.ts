@@ -12,7 +12,6 @@ import {
   type Target,
 } from '@humagent/contracts/values';
 
-import type { Session } from './types';
 import { ensure, Failure, text } from './validate';
 
 export function readJson<T>(value: T): T {
@@ -99,7 +98,7 @@ export function readReviewEdit(
   return review;
 }
 
-function equalJson(a: unknown, b: unknown): boolean {
+export function equalJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (
     a === null ||
@@ -142,13 +141,4 @@ export function orderChanges(
     return { ...change, order };
   });
   return { changes: ordered, changeOrder };
-}
-
-export function sentReviewIds(session: Session) {
-  return new Set(session.feedback.flatMap((feedback) => feedback.reviewIds));
-}
-
-export function pendingReviews(session: Session) {
-  const sent = sentReviewIds(session);
-  return session.reviews.filter(({ id }) => !sent.has(id));
 }

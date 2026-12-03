@@ -40,6 +40,7 @@ export interface DraftController {
 export interface DraftEditor {
   readonly plugin: Plugin;
   readonly draft?: SavedReview;
+  readonly relatedTo?: string;
   readonly error: Signal<string>;
   submitting?: boolean;
   deleting?: boolean;
@@ -80,6 +81,7 @@ function saveDraft(
   input: DraftInput,
   selection: SelectionContext | undefined,
   draft?: SavedReview,
+  relatedTo?: string,
 ) {
   if (!selection || !page.resolveSelections(selection))
     throw new Error(TARGET_UNAVAILABLE);
@@ -113,6 +115,7 @@ function saveDraft(
         tool: plugin.id,
         targets,
         context,
+        ...(relatedTo ? { relatedTo } : {}),
       },
     })
     .then(() => true);
@@ -152,6 +155,7 @@ export async function confirmDraft(
       { ...input, data, comment },
       view.selection(),
       editor.draft,
+      editor.relatedTo,
     );
     if (!saved) {
       editor.error.set(session.error() || 'The draft could not be saved.');

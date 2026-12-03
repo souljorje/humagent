@@ -6,14 +6,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  agentClient,
   cli,
   cliRunner,
   fixture,
   ownerClient,
   sampleReview,
   sourceFixture,
-  until,
 } from './fixtures';
 
 const { version } = JSON.parse(
@@ -21,42 +19,83 @@ const { version } = JSON.parse(
 );
 
 for (const runtime of ['node', 'bun'])
-  test(`on ${runtime}, the agent receives feedback, gets it again after a restart, and completes it`, async () => {
+  test(`on ${runtime}, the agent processes saved feedback and transfers ownership`, async () => {
     const root = fixture('cli-' + runtime);
     const source = sourceFixture(root);
-    const { run, record, stop } = cliRunner(path.join(root, 'home'), runtime);
+    const { run, stop } = cliRunner(path.join(root, 'home'), runtime);
     try {
       const { value: opened } = await run(source, '--no-wait', '--no-open');
       const log = path.join(root, 'home', 'server.log');
       assert.equal(JSON.parse(fs.readFileSync(log, 'utf8')).runtime, runtime);
       const owner = ownerClient(opened).client;
-      const agent = agentClient(record());
       const draft = await owner.saveDraft({ review: sampleReview(source) });
+      const instruction = await owner.setInstruction({
+        instruction: 'Check this.',
+      });
+      await owner.send({
+        operation: 'send-1',
+        revision: 'revision',
+        checked: [{ id: draft.reviewId, version: 1 }],
+        instructionVersion: instruction.session.instructionVersion,
+      });
 
-      const waiting = run('wait', source, '--no-open');
-      await until(async () => {
-        const status = await agent.status({ session: opened.session });
-        return 'agent' in status && status.agent === 'connected';
-      }, 'The agent must wait');
-      await owner.setInstruction({ instruction: 'Check this.' });
-      await owner.send({ revision: 'revision', checked: [draft.reviewId] });
-      const delivery = (await waiting).value;
-      assert.equal(delivery.status, 'feedback');
-      assert.equal(delivery.session, opened.session);
-      assert.equal(delivery.feedback[0].instruction, 'Check this.');
-      assert.equal(delivery.feedback[0].reviews[0].id, draft.reviewId);
-      assert.equal(delivery.feedback[0].deliveries, 1);
-
-      // Unfinished feedback survives a restart and comes again.
       await stop();
-      const again = (await run(source, '--no-open')).value;
-      assert.equal(again.session, opened.session);
-      assert.equal(again.feedback[0].id, delivery.feedback[0].id);
-      assert.equal(again.feedback[0].deliveries, 2);
-      const args = ['--no-open', '--no-wait', '--done', again.receipt];
-      const done = (await run(source, ...args)).value;
-      assert.equal(done.session, opened.session);
-      assert.deepEqual(done.sent, []);
+      const artifact = opened.session;
+      const first = (
+        await run('wait', artifact, '--attempt', 'first', '--no-open')
+      ).value;
+      assert.equal(first.session, artifact);
+      assert.equal(first.feedback[0].instruction, 'Check this.');
+      assert.equal(first.feedback[0].reviews[0].id, draft.reviewId);
+
+      const home = fs.realpathSync(path.join(root, 'home'));
+      await assert.rejects(
+        run('wait', artifact, '--attempt', 'second', '--no-open'),
+        (error: { stdout: string }) =>
+          JSON.parse(error.stdout).error ===
+          `ATTEMPT_CONFLICT: Processing attempt first owns artifact ${artifact}. To transfer ownership, run:\nhumagent transfer ${artifact} --from first --to second --home '${home}'`,
+      );
+      await run('transfer', artifact, '--from', 'first', '--to', 'second');
+      const current = (await run(artifact, '--attempt', 'second', '--no-open'))
+        .value;
+      assert.equal(current.feedback[0].id, first.feedback[0].id);
+      assert.notEqual(current.receipt, first.receipt);
+
+      await run(
+        'report',
+        artifact,
+        '--attempt',
+        'second',
+        '--receipt',
+        current.receipt,
+        '--review',
+        draft.reviewId,
+        '--state',
+        'failed',
+        '--note',
+        'Source edit failed.',
+      );
+      await run(artifact, '--no-wait', '--done', current.receipt);
+      const queried = (
+        await run('query', artifact, '--tool', 'comment', '--limit', '1')
+      ).value;
+      assert.equal(queried.items[0].outcome.state, 'failed');
+      assert.equal(queried.items[0].instructionOutcome.state, 'completed');
+      assert.equal(queried.items[0].review.context.revision, 'revision');
+
+      const moved = sourceFixture(root, 'renamed.html');
+      await run('rebind', artifact, '--source', moved);
+      const reopened = (await run(moved, '--no-wait', '--no-open')).value;
+      assert.equal(reopened.session, artifact);
+      assert.equal(
+        (await ownerClient(reopened).client.view({})).session.sent[0]?.context
+          .source?.value,
+        source,
+      );
+      await run('end', artifact);
+      assert.equal((await run('clean', artifact)).value.removed, 0);
+      await run('release', artifact, '--attempt', 'second');
+      assert.equal((await run('clean', artifact)).value.removed, 1);
     } finally {
       await stop();
       fs.rmSync(root, { recursive: true, force: true });

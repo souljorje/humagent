@@ -3,7 +3,11 @@ import {
   type Operation,
   operations,
 } from '@humagent/contracts/operations';
-import { RPC_ROUTE } from '@humagent/contracts/wire';
+import {
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
+  RPC_ROUTE,
+} from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import type { Env, Hono } from 'hono';
@@ -30,6 +34,12 @@ export function registerRpc<E extends Env>(
     if (!isOperation(name)) notFound();
     const operation: Operation = operations[name];
     authorize(name, actor);
+    ensure(
+      req.header(PROTOCOL_HEADER) === PROTOCOL_VERSION,
+      'Humagent protocol changed. Restart the runtime and reload the page.',
+      'PROTOCOL_MISMATCH',
+      409,
+    );
     const body = await jsonBody(req.raw);
     if (name === 'wait')
       return waitResponse(
@@ -44,8 +54,11 @@ export function registerRpc<E extends Env>(
       actor: Actor,
       input: unknown,
     ) => unknown;
-    return Response.json(run(ports, actor, parseInput(operation.input, body)), {
-      headers: JSON_HEADERS,
-    });
+    return Response.json(
+      await run(ports, actor, parseInput(operation.input, body)),
+      {
+        headers: JSON_HEADERS,
+      },
+    );
   });
 }

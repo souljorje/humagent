@@ -89,12 +89,13 @@ export async function* readWait(
     const status = frame.result.status ?? 'opened';
     if (
       (status === 'opened' && !openOnly) ||
-      (status === 'feedback' && openOnly)
+      (status === 'feedback' && openOnly) ||
+      (status === 'completed' && !openOnly)
     )
       throw invalid('Wait result does not match the requested mode');
     if (
       session === undefined
-        ? status === 'feedback' || status === 'opened'
+        ? status === 'opened'
         : session !== frame.result.session
     )
       throw invalid('Wait result does not match the opened session');

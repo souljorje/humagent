@@ -2,121 +2,209 @@ import type {
   AgentState,
   AgentView,
   OwnerView,
+  QueryFilter,
+  QueryItem,
+  QueryResult,
   Review,
   SavedReview,
 } from '@humagent/contracts/values';
 
-import { pendingReviews, sentReviewIds } from './reviews';
-import type { FeedbackDelivery, Session } from './types';
+import { hasItems, pendingItems, pendingReceipt } from './submissions';
+import type { Artifact, FeedbackDelivery, Receipt, Submission } from './types';
 
-function sourceOf({ source }: Session) {
+function sourceOf({ source }: Artifact) {
   return { kind: source.kind, value: source.value };
 }
 
-function detailsOf(session: Session) {
-  const { id, title, createdAt, ended, instruction } = session;
+function detailsOf(artifact: Artifact) {
+  const { id, title, createdAt, ended, instruction } = artifact;
   return {
     id,
     title,
     createdAt,
     ended,
     instruction,
-    source: sourceOf(session),
+    source: sourceOf(artifact),
   };
 }
 
-function reviewContent({
-  id,
-  tool,
-  targets,
-  changes,
-  summary,
-  context,
-  data,
-}: SavedReview): Review {
+function reviewContent(saved: SavedReview): Review {
+  const { id, tool, targets, changes, summary, context, data, relatedTo } =
+    saved;
   return {
     id,
     tool,
     targets,
-    changes,
+    changes: changes.toSorted((a, b) => a.order - b.order),
     summary,
     context,
     ...(data === undefined ? {} : { data }),
+    ...(relatedTo === undefined ? {} : { relatedTo }),
   };
 }
 
-export function ownerView(session: Session): OwnerView {
-  const sentIds = sentReviewIds(session);
-  const pending: SavedReview[] = [];
-  const sent: SavedReview[] = [];
-  for (const review of session.reviews) {
-    if (sentIds.has(review.id)) sent.push(review);
-    else pending.push(review);
-  }
+function progress(submission: Submission) {
+  const instruction = submission.instruction && !submission.instruction.cleared;
+  const pending = pendingItems(submission);
+  const total = submission.reviews.length + Number(!!instruction);
   return {
-    ...detailsOf(session),
-    hasUnfinishedFeedback: session.feedback.length > 0,
-    pending,
-    sent,
+    total,
+    reported: total - pending.reviews.length - Number(pending.instruction),
   };
 }
 
-export function agentState(
-  session: Session,
-  waiting: boolean,
-  working: boolean,
-): AgentState {
-  if (working) return 'working';
-  if (session.feedback.length) return 'sent';
+export function ownerView(artifact: Artifact): OwnerView {
+  return {
+    ...detailsOf(artifact),
+    instructionVersion: artifact.instructionVersion,
+    progress: artifact.submissions.map(progress).reduce(
+      (sum, item) => ({
+        total: sum.total + item.total,
+        reported: sum.reported + item.reported,
+      }),
+      { total: 0, reported: 0 },
+    ),
+    pending: [...artifact.drafts],
+    sent: artifact.submissions.flatMap(({ reviews }) => reviews),
+    instructions: artifact.submissions.flatMap(({ id, instruction }) =>
+      instruction && !instruction.cleared
+        ? [
+            {
+              submission: id,
+              instruction: instruction.text,
+              ...(instruction.outcome ? { outcome: instruction.outcome } : {}),
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
+export function agentState(artifact: Artifact, waiting: boolean): AgentState {
+  const pending = new Map(
+    artifact.submissions.map((item) => [item.id, pendingItems(item)]),
+  );
+  if (
+    artifact.attempt?.receipts.some(
+      (receipt) => pendingReceipt(receipt, pending).items.length,
+    )
+  )
+    return 'working';
+  if (pending.values().some(hasItems)) return 'sent';
   return waiting ? 'connected' : 'idle';
 }
 
-export function canSend(session: Session, waiting: boolean) {
-  return !session.ended && (waiting || session.feedback.length > 0);
-}
-
-export function agentView(
-  session: Session,
-  waiting = false,
-  working = false,
-): AgentView {
+export function agentView(artifact: Artifact, waiting: boolean): AgentView {
+  const held = new Set(
+    artifact.attempt?.receipts.flatMap(({ items }) =>
+      items.map(({ submission }) => submission),
+    ),
+  );
   return {
-    ...detailsOf(session),
-    pending: pendingReviews(session).map(reviewContent),
-    sent: session.feedback.map(({ id, reviewIds, revision, deliveries }) => ({
+    ...detailsOf(artifact),
+    pending: artifact.drafts.map(({ id, tool, summary, context }) => ({
       id,
-      reviewIds,
-      revision,
-      status: deliveries ? ('delivered' as const) : ('queued' as const),
+      tool,
+      summary,
+      context,
     })),
-    agent: agentState(session, waiting, working),
+    sent: artifact.submissions.map((submission) => {
+      const { id, revision, reviews } = submission;
+      const result = progress(submission);
+      return {
+        id,
+        revision,
+        reviewIds: reviews.map(({ id }) => id),
+        progress: result,
+        status:
+          result.reported === result.total
+            ? 'reported'
+            : held.has(id)
+              ? 'delivered'
+              : 'queued',
+      };
+    }),
+    agent: agentState(artifact, waiting),
+    ...(artifact.attempt ? { attempt: artifact.attempt.id } : {}),
   };
 }
 
-function deliveredReview(saved: SavedReview): Review {
-  const { changes, data, ...review } = reviewContent(saved);
-  return {
-    ...review,
-    changes: changes.toSorted((a, b) => a.order - b.order),
-    ...(changes.length || data === undefined ? {} : { data }),
-  };
-}
-
-export function deliveryView(session: Session): FeedbackDelivery | undefined {
-  if (!session.receipt) return undefined;
-  const batches = new Map(session.feedback.map((item) => [item.id, item]));
-  const reviews = new Map(session.reviews.map((item) => [item.id, item]));
-  const feedback = session.receipt.feedbackIds.map((id) => {
-    const { reviewIds, ...item } = batches.get(id)!;
+export function deliveryView(
+  artifact: Artifact,
+  receipt: Receipt,
+): FeedbackDelivery {
+  const byId = new Map(artifact.submissions.map((item) => [item.id, item]));
+  const feedback = receipt.items.map((item) => {
+    const { id, revision, source, instruction, reviews } = byId.get(
+      item.submission,
+    )!;
+    const included = new Set(item.reviews);
     return {
-      ...item,
-      reviews: reviewIds.map((id) => deliveredReview(reviews.get(id)!)),
+      id,
+      revision,
+      source,
+      ...(instruction ? { instruction: instruction.text } : {}),
+      reportInstruction: item.instruction,
+      reviews: reviews.filter(({ id }) => included.has(id)).map(reviewContent),
     };
   });
   return {
     status: 'feedback',
-    source: sourceOf(session),
-    receipt: session.receipt.id,
+    source: sourceOf(artifact),
+    attempt: artifact.attempt!.id,
+    receipt: receipt.id,
     feedback,
   };
+}
+
+function* queryItems(
+  artifact: Artifact,
+  { submission, tool, state }: QueryFilter,
+): Generator<QueryItem> {
+  for (const {
+    id,
+    revision,
+    source,
+    instruction,
+    reviews,
+  } of artifact.submissions) {
+    if (submission && id !== submission) continue;
+    const context = {
+      submission: id,
+      revision,
+      source,
+      ...(instruction ? { instruction: instruction.text } : {}),
+    };
+    const instructionOutcome = instruction?.outcome;
+    if (
+      !tool &&
+      instruction &&
+      !instruction.cleared &&
+      (!state || (instructionOutcome?.state ?? 'pending') === state)
+    )
+      yield { ...context, instructionOutcome };
+    for (const review of reviews)
+      if (
+        (!tool || tool === review.tool) &&
+        (!state || (review.outcome?.state ?? 'pending') === state)
+      )
+        yield {
+          ...context,
+          review: reviewContent(review),
+          outcome: review.outcome,
+          instructionOutcome,
+        };
+  }
+}
+
+export function queryView(artifact: Artifact, query: QueryFilter): QueryResult {
+  const limit = Math.max(1, Math.min(100, Number(query.limit ?? 25)));
+  const cursor = Number(query.cursor ?? 0);
+  const items = queryItems(artifact, query)
+    .drop(cursor)
+    .take(limit + 1)
+    .toArray();
+  return items.length > limit
+    ? { items: items.slice(0, limit), next: String(cursor + limit) }
+    : { items };
 }

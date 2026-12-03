@@ -2,6 +2,9 @@
 export type {
   Change,
   Context,
+  Outcome,
+  OutcomeState,
+  QueryResult,
   Review,
   Summary,
   Target,
@@ -19,6 +22,7 @@ export type {
   WaitEvent,
   WaitResult,
 } from '@humagent/contracts/wire';
+export { PROTOCOL_VERSION } from '@humagent/contracts/wire';
 import type { Input, Name, Output } from '@humagent/contracts/operations';
 import type { AgentName as AllowedAgentName } from '@humagent/core/access';
 

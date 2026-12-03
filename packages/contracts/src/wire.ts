@@ -21,6 +21,9 @@ export type {
   WaitResult,
 } from './schemas';
 
+export const PROTOCOL_VERSION = '2';
+export const PROTOCOL_HEADER = 'x-humagent-protocol';
+
 export const RESERVED_PATH = '/__humagent';
 export const WAIT_CONTENT_TYPE = 'application/x-ndjson';
 export const RPC_PATH = `${RESERVED_PATH}/rpc`;
@@ -32,7 +35,7 @@ export const LIVE_HEARTBEAT_MS = 5000;
 export const OWNER_KEY_STORAGE = 'humagent.sessionKey';
 export const OWNER_KEY_HEADER = 'x-humagent-session';
 /** Offer this subprotocol first, followed by the prefixed session key. */
-export const LIVE_PROTOCOL = 'humagent.v1';
+export const LIVE_PROTOCOL = `humagent.v${PROTOCOL_VERSION}`;
 export const LIVE_KEY_PREFIX = 'humagent.key.';
 
 export interface OwnerBootstrap {

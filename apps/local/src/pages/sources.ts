@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
-import type { Session } from '@humagent/core/session';
+import type { Artifact } from '@humagent/core/session';
 import { ensure, Failure } from '@humagent/server/validation';
 
 import type { Fallback } from '#local/listener';
@@ -71,7 +71,7 @@ export async function fileSourceOf(
   value: string,
   directory: string,
   network = false,
-): Promise<Session['source']> {
+): Promise<Artifact['source']> {
   ensure(isHtml(value), 'Specify an HTML file or a localhost app');
   const canonical = await fs
     .realpath(path.resolve(value))

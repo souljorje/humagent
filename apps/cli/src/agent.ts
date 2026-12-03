@@ -25,8 +25,19 @@ type Runner<K extends AgentName> = (
 
 const REPLY_TIMEOUT = 65000;
 
+const artifactId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+function sourceArgument(value: string) {
+  if (artifactId.test(value) || isUrl(value)) return value;
+  ensure(
+    isHtml(value),
+    'Specify an HTML file, HTTP localhost app, or artifact ID',
+  );
+  return path.resolve(value);
+}
+
 function openedText(opened: OpenedSession) {
-  return `Open this private URL in your browser:\n${opened.url}\n\nSession: ${opened.session}\nSource: ${opened.source.value}\n\n${opened.note}`;
+  return `Open this private URL in your browser:\n${opened.url}\n\nArtifact: ${opened.session}${opened.attempt ? '\nProcessing attempt: ' + opened.attempt : ''}\nSource: ${opened.source.value}\n\n${opened.note}`;
 }
 
 function announce(
@@ -35,7 +46,7 @@ function announce(
   waiting: boolean,
 ) {
   process.stderr.write(
-    `${openedText(opened)}\n${waiting ? 'Waiting until the user sends feedback or ends the session.\n' : ''}`,
+    `${openedText(opened)}\n${waiting ? 'Waiting until the user sends feedback or ends the artifact.\n' : ''}`,
   );
   if (shouldOpen && !opened.viewing) openBrowser(opened.url);
 }
@@ -54,23 +65,33 @@ export async function wait(
   ensure(result, 'The wait ended without a result');
   await output(
     result,
-    'url' in result ? openedText(result) : undefined,
+    result.status === undefined ? openedText(result) : undefined,
     flags.has('json'),
   );
 }
 
 async function runWait(input: Input<'wait'>, options: Options) {
-  const app = isUrl(input.source);
-  const source = app ? input.source : path.resolve(input.source);
-  if (!input.done && !app) {
-    ensure(isHtml(source), 'Specify an HTML file or a localhost app');
-    ensure(fs.existsSync(source), `File not found: ${source}`);
-  }
+  const source = sourceArgument(input.source);
   return wait(
     (await service(options.directory)).client,
     { ...input, source },
     options,
   );
+}
+
+function command<K extends Exclude<AgentName, 'wait' | 'status' | 'stop'>>(
+  name: K,
+): Runner<K> {
+  return async (input, { directory }) => {
+    const { client } = await service(directory);
+    const run = client[name] as (
+      value: Input<K>,
+      options: { signal: AbortSignal },
+    ) => Promise<unknown>;
+    await output(
+      await run(input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
+    );
+  };
 }
 
 async function status(input: Input<'status'>, { directory }: Options) {
@@ -87,9 +108,10 @@ async function status(input: Input<'status'>, { directory }: Options) {
     dataDirectory: directory,
     filesPresent: fs.existsSync(MANIFEST),
     serverRunning: !!connection,
+    protocol: connection?.protocol ?? null,
     serverVersion: record?.origin === undefined ? null : record.version,
     ...(online ?? {
-      note: 'The server is stopped. Use wait to resume a saved source.',
+      note: 'The server is stopped. Use wait to open a saved artifact.',
     }),
   });
 }
@@ -108,17 +130,16 @@ async function stop(_: Input<'stop'>, { directory }: Options) {
 export const agentRunners: { [K in AgentName]: Runner<K> } = {
   wait: runWait,
   status,
-  async end(input, { directory }) {
-    const { client } = await service(directory);
-    await output(
-      await client.end(input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
-    );
-  },
-  async clean(input, { directory }) {
-    const { client } = await service(directory);
-    await output(
-      await client.clean(input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
-    );
-  },
+  end: command('end'),
+  clean: command('clean'),
+  query: command('query'),
+  report: command('report'),
+  release: command('release'),
+  rebind: (input, options) =>
+    command('rebind')(
+      { ...input, source: sourceArgument(input.source) },
+      options,
+    ),
+  transfer: command('transfer'),
   stop,
 };

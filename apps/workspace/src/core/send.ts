@@ -1,3 +1,5 @@
+import type { Input } from '@humagent/contracts/operations';
+
 import type { Page } from '#workspace/page/page';
 import { effect, signal } from '#workspace/signal';
 
@@ -12,6 +14,7 @@ export interface DraftAvailability {
 }
 
 type SendState = 'Send' | 'Sending…' | 'Sent';
+type SendIntent = Input<'send'>;
 
 interface InstructionEdit {
   readonly value: string;
@@ -26,6 +29,7 @@ interface SendFlow {
   readonly editorDirty: () => boolean;
   /** The drafts that the latest page inspection did not find. */
   readonly missing: () => ReadonlySet<string>;
+  readonly uncertain: ReturnType<typeof signal<SendIntent | undefined>>;
   readonly edit: ReturnType<typeof signal<InstructionEdit | undefined>>;
   readonly status: ReturnType<typeof signal<string>>;
   readonly state: ReturnType<typeof signal<SendState>>;
@@ -85,10 +89,13 @@ function scheduleSave(flow: SendFlow) {
 function blocked(flow: SendFlow) {
   const { session } = flow;
   if (flow.state() === 'Sending…') return 'Send is in progress.';
-  const reason = writeBlock(session, !!flow.queue.pending() || !!flow.saving);
+  const reason = writeBlock(
+    session,
+    !!flow.queue.pending() || !!flow.saving,
+    !!flow.uncertain(),
+  );
   if (reason) return reason;
-  if (!session.activity()?.canSend)
-    return 'Connect an agent to send your feedback';
+  if (flow.uncertain()) return;
   if (
     !flow.queue.pending() &&
     !instruction(flow).trim() &&
@@ -119,11 +126,44 @@ function sendReady(flow: SendFlow, saving?: SendFlow['saving']) {
     const view = session.snapshot()?.session;
     if (!view) return false;
     const { missing } = page.lookup(view.pending, view.sent);
-    const ids = view.pending.flatMap(({ id }) =>
-      sendable(id, missing) ? [id] : [],
+    const checked = view.pending.flatMap(({ id, draftVersion: version }) =>
+      sendable(id, missing) ? [{ id, version }] : [],
     );
-    if (!ids.length && !view.instruction.trim()) return false;
-    return session.send({ revision: page.route.revision, checked: ids });
+    if (!checked.length && !view.instruction.trim()) return false;
+    return accept(flow, view.id, {
+      operation: crypto.randomUUID(),
+      revision: page.route.revision,
+      checked,
+      instructionVersion: view.instructionVersion,
+    });
+  });
+}
+
+function intentKey(id: string) {
+  return 'humagent.send.' + id;
+}
+
+function readIntent(id: string) {
+  try {
+    const saved = sessionStorage.getItem(intentKey(id));
+    return saved ? (JSON.parse(saved) as SendIntent) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function accept(flow: SendFlow, id: string, input: SendIntent) {
+  flow.uncertain.set(input);
+  try {
+    sessionStorage.setItem(intentKey(id), JSON.stringify(input));
+  } catch {
+    // The current page can still repeat this operation.
+  }
+  return flow.session.send(input, () => {
+    flow.uncertain.set(undefined);
+    try {
+      sessionStorage.removeItem(intentKey(id));
+    } catch {}
   });
 }
 
@@ -135,7 +175,12 @@ async function deliver(flow: SendFlow) {
   state.set('Sending…');
   let saved = false;
   try {
-    saved = await sendReady(flow, flow.saving);
+    const intent = flow.uncertain();
+    const artifact = flow.session.snapshot()?.session.id;
+    saved =
+      intent && artifact
+        ? await accept(flow, artifact, intent)
+        : await sendReady(flow, flow.saving);
   } finally {
     state.set(saved ? 'Sent' : 'Send');
     if (saved) flow.sentTimer = setTimeout(() => state.set('Send'), 900);
@@ -158,24 +203,24 @@ export function sendFlow(
     page,
     editorDirty,
     missing,
+    uncertain: signal(undefined),
     edit: signal(undefined),
     status: signal(''),
     state: signal('Send'),
   };
+  let artifact: string | undefined;
   effect(() => {
-    const snapshot = session.snapshot()?.session;
-    if (!snapshot) return;
-    if (snapshot.ended) {
-      clearTimeout(flow.timer);
-      flow.edit.set(undefined);
-      flow.status.set('');
-    }
+    const id = session.snapshot()?.session.id;
+    if (!id || artifact === id) return;
+    artifact = id;
+    flow.uncertain.set(readIntent(id));
   });
   return {
     instruction: () => instruction(flow),
     dirty: () => !!flow.edit(),
     status: flow.status,
     state: flow.state,
+    uncertain: () => !!flow.uncertain(),
     edit(value: string) {
       flow.edit.set({ value, saveAt: performance.now() + 300 });
       flow.status.set('');
@@ -183,10 +228,6 @@ export function sendFlow(
     },
     blocked: () => blocked(flow),
     send: () => deliver(flow),
-    async end() {
-      clearTimeout(flow.timer);
-      await session.endSession();
-    },
   };
 }
 

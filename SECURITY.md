@@ -32,9 +32,9 @@ The proxy can reach the app's normal APIs. Do not attach privileged internal ser
 
 Keep session URLs private. Their fragments carry the session key. The join page moves it to local storage on the session origin and removes the fragment.
 
-That credential permits drafts, the instruction, Send, and session ending. The client checks every review from the page against the rules of its tool. The server checks only the review envelope and the limits. A client with the session key can therefore save any JSON as review data. Only the separate control token permits opening sources, waits, and receipt completion.
+That credential permits drafts, the instruction, Send, and removal of Completed results from that artifact. The client checks every review from the page against the rules of its tool. The server checks only the review envelope and the limits. A client with the session key can therefore save any JSON as review data. The separate control token permits opening and rebinding artifacts, processing work, ending artifacts, and CLI cleanup.
 
-Each session uses a separate file under `sessions/` in the data directory. That file stores drafts, the instruction, and feedback. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
+Each artifact has a file under `sessions/` in the data directory. That file includes captured review context, drafts, accepted work, processing attempts, and outcomes. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
 
 Where supported, the data directory uses `0700`. Control and atomic session files use `0600`.
 

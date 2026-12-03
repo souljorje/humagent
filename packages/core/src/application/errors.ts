@@ -2,8 +2,7 @@ import type { SessionErrorCode } from '#session';
 
 export type ErrorCode =
   | SessionErrorCode
-  | 'AGENT_UNAVAILABLE'
-  | 'CORRUPT_SESSION'
+  | 'CORRUPT_ARTIFACT'
   | 'FORBIDDEN'
   | 'INTERNAL_ERROR'
   | 'INTERRUPTED'

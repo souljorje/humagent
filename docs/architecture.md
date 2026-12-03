@@ -1,6 +1,6 @@
 # Architecture
 
-Humagent adds a feedback layer to a local page. The owner sends feedback from the page. The agent applies it to the source and completes a receipt.
+Humagent adds a feedback layer to a local page. The owner sends feedback from the page. The agent applies it to the source and reports outcomes.
 
 ## Runtime
 
@@ -11,10 +11,10 @@ flowchart TD
     Browser -->|Owner RPC| Bridge[Hono bridge]
     CLI <-->|Agent RPC and wait stream| Bridge
     Bridge --> Core[Application operations]
-    Core --> Model[Pure session model]
+    Core --> Model[Pure artifact model]
     Core --> Ports[Application ports]
     Local[Local runtime] -. implements .-> Ports
-    Local -->|Load and persist| Disk[Session JSON]
+    Local -->|Load and persist| Disk[Artifact JSON]
     Local -->|Read or proxy| Source[HTML file or local app]
     Local -->|Page and WebSocket snapshots| Browser
     Local -->|Owner live view| Core
@@ -29,12 +29,12 @@ The agent uses the main server origin and a control token. The owner uses the se
 | Path | Responsibility |
 | --- | --- |
 | `packages/contracts/` | Defines neutral values in `src/values/`. Defines wire messages, schemas, and CLI metadata. |
-| `packages/core/` | Defines pure session transitions in `src/session/`. Owns actor policy, ports, and application operations in `src/application/`. |
+| `packages/core/` | Defines pure artifact transitions in `src/session/`. Owns actor policy, ports, and application operations in `src/application/`. |
 | `packages/client/` | Binds operations to an origin and credential. Decodes RPC replies and wait frames. |
 | `packages/server/` | Validates input, dispatches operations, maps errors, and frames the wait stream through Hono. |
 | `apps/local/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
 | `apps/local/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
-| `apps/local/src/sessions/` | Loads and persists session records. |
+| `apps/local/src/sessions/` | Loads and persists artifact records. |
 | `apps/workspace/` | Runs the browser client, the join page, and built-in plugins. |
 | `apps/workspace/src/core/` | Tracks the connection and snapshot. Saves drafts and instruction, and sends feedback. |
 | `apps/workspace/src/page/` | Captures and resolves targets. Applies and undoes previews. |
@@ -49,22 +49,24 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 ```mermaid
 flowchart LR
-    Draft[Draft] -->|Owner sends| Feedback[Feedback batch]
-    Feedback -->|Agent waits| Receipt[Delivery with receipt]
-    Receipt -->|Agent completes receipt| Cleared[Completed feedback cleared]
+    Draft[Draft] -->|Owner sends| Submission[Durable submission]
+    Submission -->|Agent acquires work| Receipt[Receipt for one processing attempt]
+    Receipt -->|Agent reports| Outcome[Review and instruction outcomes]
+    Outcome -->|Owner or agent cleans| Removed[Reported work removed]
 ```
 
-- A session holds reviews, the unsent instruction, feedback, and receipt state.
-- A review records its tool, summary, page, and revision. It can carry targets, changes, or other data.
-- A target locates an element and can identify a text position. A change refers to a target by index.
-- Send groups selected drafts and any instruction into one feedback batch. A receipt can cover several batches.
-- The agent completes the receipt with `humagent wait SOURCE --done RECEIPT`. The session keeps delivered feedback until completion.
+- An artifact has a stable ID and one current source binding. Rebinding preserves existing review context and retires access on the old origin.
+- Every review keeps its captured source, page, revision, and targets. The runtime stores no source snapshot.
+- A submission stores the Send operation ID, revision, and original draft and instruction versions. An identical Send returns its ID while the submission remains.
+- A processing attempt owns its receipts until release or transfer. A receipt identifies its reviews and any instruction that needs an outcome.
+- Owner views and agent queries project the durable record. A new connection receives the current state.
+- See [command and storage rules](reference.md#commands) for processing and cleanup.
 
 ## Boundaries
 
 - The bridge applies the role policy before it parses the request body. The application uses the same policy and scopes owner operations to the actor's session.
-- Application operations use ports for effects. They persist the accepted transition before they notify the owner or deliver feedback.
-- `apply(session, write)` calculates a state transition. The disk adapter loads and persists session records.
+- Application operations use ports for storage, notifications, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
+- `apply(artifact, write)` calculates a state transition. Operations load authoritative records through the storage port.
 - Each workspace package declares its dependencies and exports. The root publishes the built product.
 - The lint rules check value and type imports. The core imports neutral contracts and can import wire result types.
 - The core and contracts compile with ECMAScript ambient types only. The browser build checks the modules that reach its entries.

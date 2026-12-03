@@ -9,11 +9,11 @@ Start from your agent with `/humagent ./page.html` or `/humagent http://localhos
 The composer sits in the corner of the page. Its **Give feedback** button shows the agent status as a dot and counts your pending drafts. The instruction field and **Send** stay next to it.
 
 - **Agent connected:** the agent waits for your feedback.
-- **Agent working:** the agent received your feedback and has not completed it.
-- **Feedback sent:** later feedback waits for the working agent.
-- **No agent connected:** no agent waits and no feedback remains unfinished.
+- **Agent working:** The agent has unfinished work.
+- **Feedback queued:** The runtime accepted work for the agent.
+- **No agent connected:** No agent waits, and no work is queued.
 
-New sends require a waiting agent or unfinished feedback. Accepted feedback remains stored if the agent disconnects.
+You can send feedback whenever the runtime is connected. The runtime keeps accepted feedback for the agent.
 
 ## Comment and edit
 
@@ -34,27 +34,26 @@ Select **Give feedback** again, or press Escape, to return to Browse mode. Saved
 
 ## Send feedback
 
-Collect comments, text edits, or form answers. Type an instruction when useful. Choose **Send** to deliver them as one feedback.
+Collect comments, text edits, or form answers. Type an instruction when useful. Choose **Send** to accept them as one submission.
 
 A page form keeps one draft that follows its fields. The **Give feedback** button counts it. Delete that draft in the composer to reset the form.
 
 The open composer lists your pending drafts and the agent status. Errors appear above the composer, also while it is closed. Hover a draft to highlight its target. Text edits appear as an inline diff. Form drafts show their answers.
 
-A failed send keeps the drafts. The client then reads the current server state again. Sent drafts and their markers leave the list. Text previews remain until the agent completes the receipt or the source revision changes.
+Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Each text preview lasts until an outcome arrives or the source revision changes.
 
-The agent reports results in its own chat. Completion does not grant permission for additional actions.
+Open a **Needs input** result. Choose **Reply with review** to add a linked Comment on the same target if the page can find it. Choose **Clear completed** to remove **Completed** results from this artifact. Other results remain until the agent runs [cleanup](reference.md#server-and-storage).
 
 ## Refresh and recovery
 
-The server stores drafts and the instruction in the session file. This input survives browser reloads, other browsers, and server restarts while the data directory stays the same. Several tabs can edit one session.
+The runtime saves drafts, the instruction, and accepted work in the artifact file. This input survives browser reloads and runtime restarts in the same data directory.
 
 - **Changed source:** a page from an HTML file reloads on its own about 1 second after the file changes. Unsaved input delays the reload: an open editor, an unsaved instruction, a page form save, or a Send in progress. A page from a local app does not reload on its own. Its dev server reloads it through the proxy.
 - **Drafts from an older revision:** Send delivers them when the page finds their targets. Each review keeps its revision in `context.revision`.
 - **Missing target:** the composer shows **Not found on this page**. Send skips that draft, and it stays pending. See [targets](reference.md#targets-and-revisions).
 - **Unfinished input:** confirm or cancel it before reloading. The server does not store open editors.
 - **Save error:** keep the tab open until the server saves your input.
-- **Server restart:** run `humagent SOURCE` again. It reuses the saved session. Use the new URL.
-
-The open composer can also end the session. Ending discards pending drafts after you confirm. Unfinished sent feedback stays for the agent. The ended session rejects new sends.
+- **Unknown Send result:** Select **Retry Send** to check the result of the same operation.
+- **Runtime restart:** Run `humagent wait SOURCE --no-wait` again. Use the URL from the command.
 
 See the [reference](reference.md#status) for status meanings and the [security limits](../SECURITY.md).

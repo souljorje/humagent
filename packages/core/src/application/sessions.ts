@@ -2,102 +2,108 @@ import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/values';
 
 import {
   apply,
+  type Artifact,
   isIdleExpired,
   ownerView,
-  type Session,
   type Write,
 } from '#session';
-import { agentState, canSend } from '#session/views';
+import { agentState } from '#session/views';
 
 import { type Actor, authorize, type Owner } from './access';
 import { ensure, OperationError } from './errors';
 import type { ApplicationPorts, Waiter } from './ports';
 
-export function getSession(ports: ApplicationPorts, id: string) {
-  const failure = ports.readErrors.find((entry) => entry.id === id);
-  if (failure) throw new OperationError('CORRUPT_SESSION', failure.message);
-  const session = ports.sessions.get(id);
-  ensure(session, 'NOT_FOUND', 'Session not found');
-  return session;
+export function getArtifact(
+  { storage }: Pick<ApplicationPorts, 'storage'>,
+  id: string,
+) {
+  const artifact = storage.load(id);
+  ensure(artifact, 'NOT_FOUND', 'Artifact not found');
+  return artifact;
 }
 
-export function ownerSession(ports: ApplicationPorts, actor: Owner) {
-  return getSession(ports, actor.session);
+export function ownerArtifact(
+  ports: Pick<ApplicationPorts, 'storage'>,
+  actor: Owner,
+) {
+  const artifact = getArtifact(ports, actor.session);
+  ensure(
+    artifact.sessionKey === actor.key,
+    'FORBIDDEN',
+    'This source binding has changed',
+  );
+  return artifact;
 }
 
-export function ownerSnapshot(session: Session): OwnerSnapshot {
-  return { version: session.version, session: ownerView(session) };
+export function ownerSnapshot(artifact: Artifact): OwnerSnapshot {
+  return { version: artifact.version, session: ownerView(artifact) };
 }
 
-export function view(ports: ApplicationPorts, actor: Actor) {
+export function view(ports: Pick<ApplicationPorts, 'storage'>, actor: Actor) {
   authorize('view', actor);
-  return ownerSnapshot(ownerSession(ports, actor));
+  return ownerSnapshot(ownerArtifact(ports, actor));
 }
 
-function liveSnapshot(ports: ApplicationPorts, session: Session): LiveSnapshot {
-  const { waiting, working } = ports.presence(session.id);
+function liveSnapshot(
+  ports: Pick<ApplicationPorts, 'waiters'>,
+  artifact: Artifact,
+): LiveSnapshot {
   return {
-    ...ownerSnapshot(session),
-    agent: agentState(session, waiting, working),
-    canSend: canSend(session, waiting),
+    ...ownerSnapshot(artifact),
+    agent: agentState(artifact, !!ports.waiters.current(artifact.id)),
   };
 }
 
-export function liveView(ports: ApplicationPorts, actor: Actor) {
+export function liveView(
+  ports: Pick<ApplicationPorts, 'storage' | 'waiters'>,
+  actor: Actor,
+) {
   authorize('liveView', actor);
-  const session = ports.sessions.get(actor.session);
-  return session && liveSnapshot(ports, session);
+  const artifact = ports.storage.load(actor.session);
+  if (artifact?.sessionKey === actor.key) return liveSnapshot(ports, artifact);
 }
 
 export function publish(
-  ports: ApplicationPorts,
-  session: Session,
-  removed = false,
+  ports: Pick<ApplicationPorts, 'notifications' | 'waiters'>,
+  artifact: Artifact,
 ) {
-  ports.publish(session.id, () => liveSnapshot(ports, session), removed);
+  ports.notifications.publish(artifact.id, liveSnapshot(ports, artifact));
 }
 
-export function publishCurrent(ports: ApplicationPorts, id: string) {
-  const session = ports.sessions.get(id);
-  if (session) publish(ports, session);
+export function publishCurrent(
+  ports: Pick<ApplicationPorts, 'storage' | 'notifications' | 'waiters'>,
+  id: string,
+) {
+  const artifact = ports.storage.load(id);
+  if (artifact) publish(ports, artifact);
 }
 
-export function interrupt(ports: ApplicationPorts, id: string, waiter: Waiter) {
+export function interrupt(
+  ports: Pick<ApplicationPorts, 'storage' | 'notifications' | 'waiters'>,
+  id: string,
+  waiter: Waiter,
+) {
   if (waiter.resolve({ status: 'interrupted', session: id }))
     publishCurrent(ports, id);
 }
 
-function settleEnded(ports: ApplicationPorts, id: string) {
-  ports.waiter(id)?.resolve({ status: 'ended', session: id });
-}
-
-function remove(ports: ApplicationPorts, session: Session) {
-  const { id } = session;
-  ports.persist(id, null);
-  ports.setWorking(id, false);
-  const snapshot = {
-    ...session,
-    ended: true,
-    version: session.version + 1,
-    reviews: [],
-    feedback: [],
-    instruction: '',
-  };
-  settleEnded(ports, id);
-  publish(ports, snapshot, true);
-  return snapshot;
-}
-
-export function sweepIdle(ports: ApplicationPorts, startup = false) {
+export function sweepIdle(
+  ports: Pick<
+    ApplicationPorts,
+    'storage' | 'notifications' | 'waiters' | 'now'
+  >,
+) {
   const at = ports.now();
-  for (const session of ports.sessions.values()) {
-    if (!isIdleExpired(session, at)) continue;
-    try {
-      remove(ports, session);
-    } catch (error) {
-      if (startup) throw error;
-      // Keep the session intact and retry at the next sweep.
-    }
+  for (const artifact of ports.storage.scan().artifacts) {
+    const { id } = artifact;
+    if (
+      !isIdleExpired(artifact, at) ||
+      ports.waiters.current(id) ||
+      ports.notifications.viewing(id)
+    )
+      continue;
+    ports.storage.remove(id);
+    ports.notifications.retire(id);
   }
 }
 
@@ -105,31 +111,34 @@ export type WriteInput<T extends Write['type']> = Omit<
   Extract<Write, { type: T }>,
   'type' | 'at'
 >;
-
 type WithoutTime<T = Write> = T extends Write ? Omit<T, 'at'> : never;
-
-export function write(
-  ports: ApplicationPorts,
-  session: Session,
-  input: WithoutTime,
-) {
-  const result = apply(session, { ...input, at: ports.now() });
-  if (!result.ok) throw new OperationError(result.code, result.message);
-  if (result.session && result.session !== session)
-    ports.persist(session.id, result.session);
-  return result;
-}
+type ChangePorts = Pick<
+  ApplicationPorts,
+  'storage' | 'notifications' | 'waiters' | 'now'
+>;
 
 export function change(
-  ports: ApplicationPorts,
-  session: Session,
+  ports: ChangePorts,
+  artifact: Artifact,
   input: WithoutTime,
 ) {
-  const result = write(ports, session, input);
-  const next = result.session;
-  if (!next) return { ...result, snapshot: remove(ports, session) };
-  if (!next.receipt) ports.setWorking(session.id, false);
-  if (input.type === 'end') settleEnded(ports, session.id);
-  if (next !== session) publish(ports, next);
-  return { ...result, snapshot: next };
+  const result = apply(artifact, { ...input, at: ports.now() });
+  if (!result.ok) throw new OperationError(result.code, result.message);
+  const next = result.artifact;
+  const { id } = artifact;
+  if (!next) {
+    ports.storage.remove(id);
+    ports.notifications.retire(id);
+  } else if (next !== artifact) {
+    ports.storage.save(next);
+    if (input.type === 'rebind') ports.notifications.retire(id);
+    if (input.type === 'end')
+      ports.waiters.current(id)?.resolve({ status: 'ended', session: id });
+    if (input.type === 'release')
+      ports.waiters
+        .current(id)
+        ?.resolve({ status: 'interrupted', session: id });
+    if (input.type !== 'rebind' && input.type !== 'take') publish(ports, next);
+  }
+  return result;
 }

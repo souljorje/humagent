@@ -1,61 +1,76 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { SessionReadError } from '@humagent/contracts/values';
-import type { Session } from '@humagent/core/session';
+import {
+  errorMessage,
+  type SessionReadError,
+} from '@humagent/contracts/values';
+import { OperationError } from '@humagent/core/errors';
+import type { ArtifactStorage } from '@humagent/core/ports';
+import type { Artifact } from '@humagent/core/session';
 import { ensure } from '@humagent/server/validation';
 
 import { writeJson } from '#local/storage';
 
-import { FORMAT, readSession } from './record';
+import { FORMAT, readArtifact } from './record';
 
 const ALPHABET = /^[\w-]+$/;
 
-export interface Store {
-  readonly directory: string;
-  readonly sessions: Map<string, Session>;
-  readonly errors: SessionReadError[];
+function artifactFile(directory: string, id: string) {
+  ensure(ALPHABET.test(id), 'Invalid artifact ID');
+  return path.join(directory, id + '.json');
 }
 
-const sessionFile = (store: Store, id: string) =>
-  path.join(store.directory, id + '.json');
+function load(directory: string, id: string) {
+  const file = artifactFile(directory, id);
+  try {
+    ensure(fs.lstatSync(file).isFile(), 'Expected an artifact file');
+    return readArtifact(JSON.parse(fs.readFileSync(file, 'utf8')), id);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new OperationError(
+      'CORRUPT_ARTIFACT',
+      `Artifact ${id}: ${errorMessage(error)}`,
+    );
+  }
+}
 
-export function openStore(home: string): Store {
+function scan(directory: string) {
+  const artifacts: Artifact[] = [];
+  const errors: SessionReadError[] = [];
+  for (const file of fs.readdirSync(directory)) {
+    const id = path.basename(file, '.json');
+    if (!file.endsWith('.json') || !ALPHABET.test(id)) continue;
+    try {
+      const artifact = load(directory, id);
+      if (artifact) artifacts.push(artifact);
+    } catch (error) {
+      errors.push({ id, message: errorMessage(error) });
+    }
+  }
+  return { artifacts, errors };
+}
+
+export function openStore(home: string): ArtifactStorage {
   const directory = path.join(home, 'sessions');
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   ensure(
     fs.lstatSync(directory).isDirectory(),
-    'Expected a private sessions directory',
+    'Expected a private artifact directory',
   );
-  const store: Store = { directory, sessions: new Map(), errors: [] };
-  for (const file of fs.readdirSync(directory)) {
-    const id = path.basename(file, '.json');
-    if (!file.endsWith('.json') || !ALPHABET.test(id)) continue;
-    const name = sessionFile(store, id);
-    let session: Session;
-    try {
-      const stat = fs.lstatSync(name);
-      ensure(stat.isFile(), 'Expected a session file');
-      session = readSession(JSON.parse(fs.readFileSync(name, 'utf8')), id);
-    } catch {
-      store.errors.push({
-        id,
-        message: 'Stored session is unreadable or unsupported.',
+  return {
+    load: (id) => load(directory, id),
+    scan: () => scan(directory),
+    save(artifact) {
+      // Validate an existing record before replacing it.
+      load(directory, artifact.id);
+      writeJson(artifactFile(directory, artifact.id), {
+        format: FORMAT,
+        artifact,
       });
-      continue;
-    }
-    store.sessions.set(id, session);
-  }
-  return store;
-}
-
-export function commit(store: Store, session: Session | null, id: string) {
-  const file = sessionFile(store, id);
-  if (session) {
-    writeJson(file, { format: FORMAT, session });
-    store.sessions.set(id, session);
-  } else {
-    fs.rmSync(file);
-    store.sessions.delete(id);
-  }
+    },
+    remove(id) {
+      if (load(directory, id)) fs.rmSync(artifactFile(directory, id));
+    },
+  };
 }

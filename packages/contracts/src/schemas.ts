@@ -1,13 +1,48 @@
 import * as z from 'zod/mini';
 
 import {
-  AGENT_STATES,
   DRAFT_EDIT_FIELDS,
   type DraftPatch,
   hasValidChangeTargets,
+  OUTCOME_LABELS,
+  type OutcomeState,
   type Review,
   type ReviewInput,
 } from './values/index';
+
+export const sourceBinding = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('file'),
+    value: z.string(),
+    network: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal('url'),
+    value: z.string(),
+    network: z.literal(true),
+    host: z.string(),
+  }),
+]);
+export const outcomeState = z.enum(
+  Object.keys(OUTCOME_LABELS) as OutcomeState[],
+);
+export const outcome = z.strictObject({
+  state: outcomeState,
+  note: z.optional(z.string()),
+});
+export const acceptance = z.strictObject({
+  operation: z.string().check(z.minLength(1)),
+  revision: z.string().check(z.minLength(1)),
+  checked: z.readonly(
+    z.array(
+      z.strictObject({
+        id: z.string(),
+        version: z.int().check(z.positive()),
+      }),
+    ),
+  ),
+  instructionVersion: z.int().check(z.nonnegative()),
+});
 
 export const jsonValue = z.json();
 
@@ -48,6 +83,7 @@ const reviewFields = {
     page: z.string(),
     revision: z.string(),
     title: z.optional(z.string()),
+    source: z.optional(sourceBinding),
     viewport: z.optional(
       z.strictObject({
         width: z.number(),
@@ -57,6 +93,7 @@ const reviewFields = {
     ),
   }),
   data: z.optional(jsonValue),
+  relatedTo: z.optional(z.string()),
 };
 
 const inputFields = z.strictObject({
@@ -71,12 +108,29 @@ export const draftPatch: z.ZodMiniType<DraftPatch, DraftPatch> = z.partial(
   z.pick(inputFields, DRAFT_EDIT_FIELDS),
 );
 
+const savedContent = {
+  ...reviewFields,
+  id: z.string(),
+  changes: z.array(z.strictObject({ ...changeFields, order: z.number() })),
+};
+
 export const review: z.ZodMiniType<Review> = z
-  .object({
-    ...reviewFields,
-    id: z.string(),
-    changes: z.array(z.object({ ...changeFields, order: z.number() })),
-  })
+  .strictObject(savedContent)
+  .check(z.refine(hasValidChangeTargets));
+
+const draftFields = {
+  ...savedContent,
+  draftVersion: z.int().check(z.positive()),
+  key: z.optional(z.string()),
+  marker: z.optional(marker),
+  local: z.optional(jsonValue),
+};
+
+export const savedReview = z
+  .strictObject(draftFields)
+  .check(z.refine(hasValidChangeTargets));
+export const acceptedReview = z
+  .strictObject({ ...draftFields, outcome: z.optional(outcome) })
   .check(z.refine(hasValidChangeTargets));
 
 const source = z.object({
@@ -90,6 +144,7 @@ export const opened = z.object({
   // Private join URL with the session key in its fragment.
   url: z.string(),
   viewing: z.boolean(),
+  attempt: z.optional(z.string()),
   source,
   note: z.string(),
 });
@@ -99,36 +154,14 @@ export const errorBody = z.object({ error: z.string(), message: z.string() });
 const feedbackBatch = z.object({
   id: z.string(),
   revision: z.string(),
+  source: sourceBinding,
   instruction: z.optional(z.string()),
-  deliveries: z.number(),
+  reportInstruction: z.boolean(),
   reviews: z.readonly(z.array(review)),
 });
 
-const agentViewFields = z.partial(
-  z.object({
-    id: z.string(),
-    title: z.string(),
-    createdAt: z.number(),
-    ended: z.boolean(),
-    instruction: z.string(),
-    pending: z.readonly(z.array(review)),
-    sent: z.readonly(
-      z.array(
-        z.object({
-          id: z.string(),
-          reviewIds: z.readonly(z.array(z.string())),
-          revision: z.string(),
-          status: z.enum(['queued', 'delivered']),
-        }),
-      ),
-    ),
-    agent: z.enum(AGENT_STATES),
-  }),
-);
-
 export const openOnlyResult = z.object({
   ...opened.shape,
-  ...agentViewFields.shape,
   status: z.optional(z.never()),
 });
 
@@ -138,6 +171,7 @@ export const delivery = z.object({
   status: z.literal('feedback'),
   source,
   receipt: z.string(),
+  attempt: z.string(),
   feedback: z.readonly(z.array(feedbackBatch)),
 });
 
@@ -147,6 +181,7 @@ export const waitResult = z.union([
     ...waitSession,
     status: z.enum(['ended', 'interrupted']),
   }),
+  z.object({ ...waitSession, status: z.literal('completed') }),
   openOnlyResult,
 ]);
 

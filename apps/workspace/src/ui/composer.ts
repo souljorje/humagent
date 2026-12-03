@@ -1,5 +1,5 @@
-import { LIMITS } from '@humagent/contracts/values';
-import type { SavedReview } from '@humagent/contracts/values';
+import { LIMITS, OUTCOME_LABELS } from '@humagent/contracts/values';
+import type { OwnerView, SavedReview } from '@humagent/contracts/values';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
 import { type OwnerState, writeBlock } from '#workspace/core/session';
@@ -24,6 +24,7 @@ export interface ComposerActions {
   readonly highlight: (id?: string) => void;
   readonly toolLabel: (id: string) => string;
   readonly toggle: () => void;
+  readonly clearCompleted: () => void;
 }
 
 interface Row {
@@ -50,11 +51,11 @@ interface Composer {
   readonly heading: HTMLElement;
   readonly dot: HTMLElement;
   readonly hint: HTMLElement;
-  readonly end: HTMLButtonElement;
-  readonly confirm: HTMLElement;
-  readonly question: HTMLElement;
-  readonly confirmEnd: HTMLButtonElement;
-  readonly cancel: HTMLButtonElement;
+  readonly results: HTMLElement;
+  readonly progress: HTMLElement;
+  readonly history: HTMLOListElement;
+  readonly clear: HTMLButtonElement;
+  shown?: OwnerView;
   readonly notices: HTMLElement;
   readonly message: HTMLElement;
   readonly retry: HTMLButtonElement;
@@ -67,16 +68,15 @@ interface Composer {
   readonly delivered: HTMLElement;
   readonly rows: Map<string, Row>;
   hoveredRow?: string;
-  confirming: boolean;
 }
 
 const AGENT_LABELS = {
   idle: 'No agent connected',
   connected: 'Agent connected',
-  sent: 'Feedback sent',
+  sent: 'Feedback queued',
   working: 'Agent working',
   offline: 'Connection unavailable',
-  ended: 'Session ended',
+  ended: 'Artifact ended',
   connecting: 'Connecting…',
 };
 const SEND_ICONS = {
@@ -195,17 +195,41 @@ function showRows(
   }
 }
 
-function askEnd(view: Composer, confirming: boolean, focus = true) {
-  view.confirming = confirming;
-  view.confirm.hidden = !confirming;
-  if (focus)
-    (confirming ? view.cancel : view.end).focus({ preventScroll: true });
-}
-
-export function dismissEnd(view: Composer) {
-  if (!view.confirming) return false;
-  askEnd(view, false);
-  return true;
+function showResults(view: Composer, snapshot: OwnerView | undefined) {
+  const progress = snapshot?.progress;
+  view.results.hidden = !progress?.total;
+  view.clear.hidden =
+    !snapshot?.sent.some(({ outcome }) => outcome?.state === 'completed') &&
+    !snapshot?.instructions.some(
+      ({ outcome }) => outcome?.state === 'completed',
+    );
+  view.clear.disabled = !!writeBlock(view.session, false, true);
+  if (!snapshot || view.shown === snapshot) return;
+  view.shown = snapshot;
+  setText(
+    view.progress,
+    `Outcomes (${snapshot.progress.reported}/${snapshot.progress.total})`,
+  );
+  const items = snapshot.sent.map(({ id, summary, outcome }, index) => {
+    const label = outcome ? OUTCOME_LABELS[outcome.state] : 'Awaiting outcome';
+    const open = button(`${index + 1}. ${summary.title} · ${label}`);
+    view.on('click', open, () => view.actions.open(id, open));
+    const item = createElement('li', { className: 'result' });
+    item.append(open);
+    return item;
+  });
+  for (const { instruction, outcome } of snapshot.instructions) {
+    const label = outcome ? OUTCOME_LABELS[outcome.state] : 'Awaiting outcome';
+    items.push(
+      createElement('li', {
+        className: 'result',
+        textContent: [`Instruction · ${label}`, instruction, outcome?.note]
+          .filter(Boolean)
+          .join(' — '),
+      }),
+    );
+  }
+  view.history.replaceChildren(...items);
 }
 
 export function createComposer(
@@ -236,34 +260,30 @@ export function createComposer(
   const agent = createElement('div', { className: 'agent-status' });
   const heading = createElement('h2', { role: 'status' });
   const headingDot = dot();
-  const end = button('', 'power', 'end round-icon');
-  end.ariaLabel = 'End session';
   agent.append(headingDot, heading);
-  connection.append(agent, tooltipAnchor(end));
-  const hint = createElement('p', { className: 'agent-hint' });
-  hint.append(
-    'Start ',
-    createElement('code', { textContent: '/humagent' }),
-    ' in your agent chat to connect.',
-  );
-  const confirm = createElement('div', {
-    className: 'confirm',
-    role: 'group',
-    ariaLabel: 'End session',
-    hidden: true,
+  connection.append(agent);
+  const hint = createElement('p', {
+    className: 'agent-hint',
+    textContent: 'Send feedback for your agent to pick up later.',
   });
-  const question = createElement('p');
-  const cancel = button('Cancel');
-  const confirmEnd = button('End session', undefined, 'primary');
-  const confirmActions = createElement('div', { className: 'actions' });
-  confirmActions.append(tooltipAnchor(cancel), tooltipAnchor(confirmEnd));
-  confirm.append(question, confirmActions);
   const pending = createElement('h3', { className: 'pending-count' });
   const list = createElement('ol', {
     className: 'pending',
     ariaLabel: 'Pending drafts',
   });
-  content.append(connection, confirm, hint, pending, list);
+  const results = createElement('section', {
+    className: 'results',
+    ariaLabel: 'Feedback outcomes',
+    hidden: true,
+  });
+  const progress = createElement('h3', { className: 'pending-count' });
+  const history = createElement('ol', {
+    className: 'pending',
+    ariaLabel: 'Accepted work',
+  });
+  const clear = button('Clear completed');
+  results.append(progress, history, clear);
+  content.append(connection, hint, pending, list, results);
   details.append(content);
 
   const controls = createElement('div', { className: 'composer-controls' });
@@ -310,11 +330,10 @@ export function createComposer(
     heading,
     dot: headingDot,
     hint,
-    end,
-    confirm,
-    question,
-    confirmEnd,
-    cancel,
+    results,
+    progress,
+    history,
+    clear,
     notices,
     message,
     retry,
@@ -325,17 +344,11 @@ export function createComposer(
     saved,
     delivered,
     rows: new Map(),
-    confirming: false,
     composing: false,
   };
   on('click', retry, actions.retry);
   on('click', toggle, actions.toggle);
-  on('click', end, () => askEnd(view, true));
-  on('click', cancel, () => askEnd(view, false));
-  on('click', confirmEnd, () => {
-    askEnd(view, false);
-    actions.feedback.end();
-  });
+  on('click', clear, actions.clearCompleted);
   on('click', send, () => actions.feedback.send());
   on('input', instruction, (event) => {
     autosize(instruction);
@@ -404,16 +417,7 @@ export function updateComposer(
   view.count.hidden = view.pending.hidden = view.list.hidden = !drafts.length;
   setText(view.count, String(drafts.length));
   setText(view.pending, `Pending (${drafts.length})`);
-  view.end.disabled = !writable;
-  view.confirmEnd.disabled = !writable;
-  if (view.confirming && (!open || transport === 'stopped' || snapshot?.ended))
-    askEnd(view, false, false);
-  setText(
-    view.question,
-    drafts.length
-      ? `End the session and discard ${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}?`
-      : 'End the session?',
-  );
+  showResults(view, snapshot);
   showRows(view, drafts, availability, writable);
   highlightRow(view);
   const value = feedback.instruction();
@@ -430,7 +434,10 @@ export function updateComposer(
   setText(view.delivered, state === 'Send' ? '' : state);
   const blocked = feedback.blocked();
   send.disabled = !!blocked;
-  const tooltip = blocked ?? 'Send your feedback to your agent';
+  send.ariaLabel = feedback.uncertain() ? 'Retry Send' : 'Send';
+  const tooltip =
+    blocked ??
+    (feedback.uncertain() ? 'Repeat the previous Send' : 'Send feedback');
   if (send.dataset.tooltip !== tooltip) {
     send.dataset.tooltip = tooltip;
     updateTooltip(send);

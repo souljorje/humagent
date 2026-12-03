@@ -1,5 +1,6 @@
 import type { Json } from './json';
 import type { MarkerPosition } from './marker';
+import type { Source } from './snapshots';
 
 type TextAnchor = {
   readonly start?: number;
@@ -26,6 +27,7 @@ export interface Context {
   readonly page: string;
   readonly revision: string;
   readonly title?: string;
+  readonly source?: Source;
   readonly viewport?: {
     readonly width: number;
     readonly height: number;
@@ -65,6 +67,7 @@ export interface ReviewInput {
   readonly summary: Summary;
   readonly context: Context;
   readonly data?: Json;
+  readonly relatedTo?: string;
 }
 
 export const DRAFT_EDIT_FIELDS = {
@@ -94,12 +97,44 @@ export interface SavedReview extends Review {
   readonly local?: Json;
 }
 
-export interface Feedback {
+export const OUTCOME_LABELS = {
+  completed: 'Completed',
+  'needs-input': 'Needs input',
+  failed: 'Failed',
+} as const;
+
+export type OutcomeState = keyof typeof OUTCOME_LABELS;
+
+export interface Outcome {
+  readonly state: OutcomeState;
+  readonly note?: string;
+}
+
+export interface Progress {
+  readonly total: number;
+  readonly reported: number;
+}
+
+export interface AcceptedReview extends SavedReview {
+  readonly outcome?: Outcome;
+}
+
+export interface InstructionResult {
+  readonly submission: string;
+  readonly instruction: string;
+  readonly outcome?: Outcome;
+}
+
+export interface DraftVersion {
   readonly id: string;
+  readonly version: number;
+}
+
+export interface AcceptanceIntent {
+  readonly operation: string;
   readonly revision: string;
-  readonly instruction?: string;
-  readonly reviewIds: readonly string[];
-  readonly deliveries: number;
+  readonly checked: readonly DraftVersion[];
+  readonly instructionVersion: number;
 }
 
 export function hasValidChangeTargets({

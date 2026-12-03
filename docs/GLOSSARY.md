@@ -9,6 +9,7 @@ Change the glossary first when a name changes.
 | human | The person who gives feedback on a page. Agent instructions call this person the user. |
 | agent | The AI coding agent that receives the feedback and changes the source. |
 | source | The HTML file or local app that the owner reviews. |
+| artifact | A durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | actor | The authenticated agent or the authenticated owner of one session. |
@@ -17,8 +18,9 @@ Change the glossary first when a name changes.
 | client controller | The client code that executes owner actions and prevents conflicting commands. |
 | toolbar | The tool controls inside the compact selection editor. |
 | composer | The glass panel that shows agent activity, pending drafts, the instruction, and Send. |
-| session | One source with its saved reviews, instruction, and feedback. |
-| feedback | The instruction and reviews that one Send delivers to the agent. |
+| session | The owner's authenticated access to an artifact. |
+| feedback | The reviews and instruction the owner sends to the agent. |
+| submission | The immutable reviews and applicable instruction accepted by one Send. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |
 | page form | A form in the app's page that the app author marks with `data-humagent-form`. The owner's answers become one draft for each form key, with the tool ID `form`. |
 | summary | The title and optional details a plugin shows for a draft. |
@@ -26,9 +28,14 @@ Change the glossary first when a name changes.
 | tool | A control the owner activates to make a review. A plugin supplies the tool. |
 | guidance | The text that tells the agent how to read and apply the reviews of one tool. `humagent tools` prints it. |
 | target | The page element that a review refers to. |
-| draft | A saved review that the owner can send. |
+| draft | A saved review that the owner has not sent. |
 | instruction | The human's text for the whole feedback. |
-| receipt | The agent's hold on delivered feedback. The agent completes the receipt after it applies the feedback. |
+| processing attempt | A durable claim to process one artifact. The agent can resume it to receive more work. |
+| receipt | The exact work delivered to one processing attempt. |
+| outcome | A report for one accepted review or one submission's instruction. |
+| Completed | The agent applied the feedback. |
+| Needs input | The agent needs more information or a decision from the owner. |
+| Failed | The agent could not apply the feedback. |
 | Browse mode | The default mode. Page controls act normally. A tool can open through its trigger. |
 | Select mode | The mode in which a click on the page selects an element. Page clicks, presses, and releases do not reach the page. |
 | selection | The ordered list of targets the owner selected. Each target can resolve to an element after the page changes. |

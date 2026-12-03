@@ -1,9 +1,19 @@
 /** The inputs and results for each RPC operation. */
 import * as z from 'zod/mini';
 
-import { draftPatch, jsonValue, marker, reviewInput } from './schemas';
-import { LIMITS } from './values/index';
-import type { Feedback } from './values/index';
+import {
+  acceptance,
+  draftPatch,
+  jsonValue,
+  marker,
+  outcomeState,
+  reviewInput,
+} from './schemas';
+import {
+  OUTCOME_LABELS,
+  type OutcomeState,
+  type QueryResult,
+} from './values/index';
 import type { AgentView, OwnerSnapshot, StatusResult, WaitEvent } from './wire';
 
 interface CliOptions<Field extends string = string> {
@@ -24,7 +34,14 @@ export interface Operation {
 
 const output = <T>() => undefined as T;
 const nonempty = () => z.string().check(z.minLength(1));
-const sessionId = () => z.string().check(z.regex(/^[\w-]+$/));
+const identifier = () => z.string().check(z.regex(/^[\w-]{1,200}$/));
+const artifact = () =>
+  identifier().check(z.meta({ description: 'Artifact ID' }));
+const attempt = () =>
+  identifier().check(z.meta({ description: 'Processing attempt ID' }));
+const attemptFlag = { name: 'attempt', field: 'attempt' } as const;
+const artifactPosition = { field: 'session' } as const;
+const pageNumber = () => z.string().check(z.regex(/^\d{1,9}$/));
 
 function defineOperations<const T extends Record<string, Operation>>(
   entries: T & {
@@ -42,8 +59,11 @@ export const operations = defineOperations({
       'Open an HTML file or localhost app, complete a receipt, and wait for feedback.',
     input: z.strictObject({
       source: nonempty().check(
-        z.meta({ description: 'HTML file or HTTP localhost app' }),
+        z.meta({
+          description: 'HTML file, HTTP localhost app, or artifact ID',
+        }),
       ),
+      attempt: z.optional(attempt()),
       done: z.optional(nonempty()).check(
         z.meta({
           title: 'receipt',
@@ -64,6 +84,7 @@ export const operations = defineOperations({
     cli: {
       positional: { field: 'source' },
       flags: [
+        attemptFlag,
         { name: 'done', field: 'done' },
         { name: 'network', field: 'network' },
         { name: 'no-wait', field: 'openOnly' },
@@ -72,22 +93,22 @@ export const operations = defineOperations({
     output: output<WaitEvent>(),
   },
   status: {
-    description: 'Show all sessions or one session.',
+    description: 'Show all artifacts or one artifact.',
     input: z.strictObject({
-      session: z
-        .optional(sessionId())
-        .check(z.meta({ description: 'Session ID' })),
+      session: z.optional(artifact()),
     }),
     cli: { positional: { field: 'session' } },
     output: output<StatusResult>(),
   },
   end: {
-    description: 'End a session and retain unfinished feedback.',
+    description: 'End an artifact and retain accepted work.',
     input: z.strictObject({
-      session: sessionId().check(z.meta({ description: 'Session ID' })),
+      session: artifact(),
       discard: z
         .optional(z.boolean())
-        .check(z.meta({ description: 'Discard pending drafts.' })),
+        .check(
+          z.meta({ description: 'Discard drafts and the draft instruction.' }),
+        ),
     }),
     cli: {
       positional: { field: 'session' },
@@ -96,10 +117,104 @@ export const operations = defineOperations({
     output: output<AgentView & { readonly ended: true }>(),
   },
   clean: {
-    description: 'Remove ended sessions.',
-    input: z.strictObject({}),
-    cli: {},
+    description: 'Remove reported work and empty ended artifacts.',
+    input: z.strictObject({ session: z.optional(artifact()) }),
+    cli: { positional: artifactPosition },
     output: output<{ readonly removed: number }>(),
+  },
+  rebind: {
+    description: 'Bind an artifact to a new source.',
+    input: z.strictObject({
+      session: artifact(),
+      source: nonempty().check(
+        z.meta({ description: 'New HTML file or HTTP localhost app' }),
+      ),
+      network: z.optional(z.boolean()),
+    }),
+    cli: {
+      positional: artifactPosition,
+      flags: [
+        { name: 'source', field: 'source' },
+        { name: 'network', field: 'network' },
+      ],
+    },
+    output: output<AgentView>(),
+  },
+  report: {
+    description:
+      'Report an outcome for one review or instruction in a receipt.',
+    input: z.strictObject({
+      session: artifact(),
+      attempt: attempt(),
+      receipt: identifier(),
+      review: z.optional(identifier()),
+      instruction: z
+        .optional(identifier())
+        .check(
+          z.meta({ description: 'Submission ID for an instruction outcome' }),
+        ),
+      state: outcomeState,
+      note: z.optional(z.string()),
+    }),
+    cli: {
+      positional: artifactPosition,
+      flags: [
+        attemptFlag,
+        { name: 'receipt', field: 'receipt' },
+        { name: 'review', field: 'review' },
+        { name: 'instruction', field: 'instruction' },
+        { name: 'state', field: 'state' },
+        { name: 'note', field: 'note' },
+      ],
+    },
+    output: output<AgentView>(),
+  },
+  transfer: {
+    description: 'Transfer unfinished work to a new processing attempt.',
+    input: z.strictObject({
+      session: artifact(),
+      attempt: attempt(),
+      to: attempt(),
+    }),
+    cli: {
+      positional: artifactPosition,
+      flags: [
+        { name: 'from', field: 'attempt' },
+        { name: 'to', field: 'to' },
+      ],
+    },
+    output: output<AgentView>(),
+  },
+  release: {
+    description:
+      'Release a processing attempt and return unfinished work to the queue.',
+    input: z.strictObject({ session: artifact(), attempt: attempt() }),
+    cli: { positional: artifactPosition, flags: [attemptFlag] },
+    output: output<AgentView>(),
+  },
+  query: {
+    description: 'Read a bounded page of accepted work.',
+    input: z.strictObject({
+      session: artifact(),
+      submission: z.optional(identifier()),
+      tool: z.optional(identifier()),
+      state: z.optional(
+        z.enum([...(Object.keys(OUTCOME_LABELS) as OutcomeState[]), 'pending']),
+      ),
+      limit: z.optional(pageNumber()),
+      cursor: z.optional(pageNumber()),
+    }),
+    cli: {
+      positional: artifactPosition,
+      flags: [
+        { name: 'submission', field: 'submission' },
+        { name: 'tool', field: 'tool' },
+        { name: 'state', field: 'state' },
+        { name: 'limit', field: 'limit' },
+        { name: 'cursor', field: 'cursor' },
+      ],
+    },
+    output: output<QueryResult>(),
   },
   stop: {
     description: 'Stop the server and retain saved sessions.',
@@ -137,23 +252,14 @@ export const operations = defineOperations({
     output: output<OwnerSnapshot>(),
   },
   send: {
-    description: 'Send the checked drafts and instruction to the agent.',
-    input: z.strictObject({
-      revision: nonempty(),
-      checked: z.readonly(
-        z.array(nonempty()).check(z.maxLength(LIMITS.pending)),
-      ),
-    }),
-    output: output<OwnerSnapshot & { readonly feedback: Feedback }>(),
-  },
-  endSession: {
     description:
-      'End the current session. Unfinished sent feedback stays for the agent.',
-    input: z.strictObject({
-      discard: z
-        .optional(z.boolean())
-        .check(z.meta({ description: 'Discard pending drafts.' })),
-    }),
+      'Accept the selected draft versions and applicable instruction.',
+    input: acceptance,
+    output: output<OwnerSnapshot & { readonly submission: string }>(),
+  },
+  clearCompleted: {
+    description: 'Clear Completed outcomes from this artifact.',
+    input: z.strictObject({}),
     output: output<OwnerSnapshot>(),
   },
   view: {

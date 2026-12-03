@@ -11,7 +11,7 @@ export function createOwnerClient(origin: string, key: string) {
     removeDraft: unary(config, 'removeDraft'),
     setInstruction: unary(config, 'setInstruction'),
     send: unary(config, 'send'),
-    endSession: unary(config, 'endSession'),
+    clearCompleted: unary(config, 'clearCompleted'),
   };
 }
 

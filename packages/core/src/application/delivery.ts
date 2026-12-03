@@ -1,70 +1,95 @@
-import type { Session } from '#session';
-import { canSend } from '#session/views';
+import type { AcceptanceIntent, Outcome } from '@humagent/contracts/values';
+
+import { agentView, type Artifact } from '#session';
 
 import { type Actor, authorize } from './access';
-import { ensure } from './errors';
 import type { ApplicationPorts } from './ports';
 import {
   change,
-  ownerSession,
+  getArtifact,
+  ownerArtifact,
   ownerSnapshot,
   publish,
   publishCurrent,
-  write,
   type WriteInput,
 } from './sessions';
 
-export function deliver(ports: ApplicationPorts, session: Session) {
-  const { id } = session;
-  const waiter = ports.waiter(id);
+type DeliveryPorts = Pick<
+  ApplicationPorts,
+  'storage' | 'notifications' | 'waiters' | 'ids' | 'now'
+>;
+
+export function deliver(
+  ports: DeliveryPorts,
+  artifact: Artifact,
+  resume: boolean,
+) {
+  const { id } = artifact;
+  const waiter = ports.waiters.current(id);
   if (!waiter) return;
   try {
-    const { delivery, session: taken } = write(ports, session, {
+    const result = change(ports, artifact, {
       type: 'take',
-      receipt: ports.newId(),
+      receipt: ports.ids.next(),
+      resume,
     });
-    if (delivery && taken) {
-      ports.setWorking(id, true);
-      waiter.resolve({ ...delivery, session: id });
-      publish(ports, taken);
+    if (result.delivery) {
+      waiter.resolve({ ...result.delivery, session: id });
+      publish(ports, result.artifact!);
+    } else if (artifact.ended) {
+      waiter.resolve({ status: 'ended', session: id });
+      publish(ports, artifact);
     }
   } catch (error) {
     if (waiter.reject(error)) publishCurrent(ports, id);
   }
 }
 
+export function send(
+  ports: DeliveryPorts,
+  actor: Actor,
+  input: AcceptanceIntent,
+) {
+  authorize('send', actor);
+  const artifact = ownerArtifact(ports, actor);
+  const result = change(ports, artifact, { ...input, type: 'send' });
+  const accepted = result.artifact!;
+  if (accepted !== artifact) deliver(ports, accepted, false);
+  return { ...ownerSnapshot(accepted), submission: result.submission! };
+}
+
 export function complete(
-  ports: ApplicationPorts,
+  ports: DeliveryPorts,
   actor: Actor,
   id: string,
   receipt: string,
+  attempt?: string,
 ) {
-  authorize('complete', actor);
-  const session = ports.sessions.get(id);
-  return (
-    session && change(ports, session, { type: 'complete', receipt }).session
-  );
+  authorize('wait', actor);
+  return change(ports, getArtifact(ports, id), {
+    type: 'complete',
+    receipt,
+    attempt,
+  }).artifact!;
 }
 
-export function send(
-  ports: ApplicationPorts,
-  actor: Actor,
-  input: Omit<WriteInput<'send'>, 'id'>,
-) {
-  authorize('send', actor);
-  const session = ownerSession(ports, actor);
-  ensure(!session.ended, 'ENDED', 'Session has ended');
-  ensure(
-    canSend(session, ports.presence(session.id).waiting),
-    'AGENT_UNAVAILABLE',
-    'Start an agent wait before sending feedback',
-  );
-  const { snapshot: sent } = change(ports, session, {
-    ...input,
-    type: 'send',
-    id: ports.newId(),
+type ReportInput = Omit<WriteInput<'report'>, 'outcome'> &
+  Outcome & { readonly session: string };
+
+export function report(ports: DeliveryPorts, actor: Actor, input: ReportInput) {
+  authorize('report', actor);
+  const { session, state, note, ...target } = input;
+  const result = change(ports, getArtifact(ports, session), {
+    type: 'report',
+    ...target,
+    outcome: { state, ...(note === undefined ? {} : { note }) },
   });
-  const feedback = sent.feedback.at(-1)!;
-  deliver(ports, sent);
-  return { ...ownerSnapshot(sent), feedback };
+  return agentStatus(ports, result.artifact!);
+}
+
+export function agentStatus(
+  ports: Pick<ApplicationPorts, 'waiters'>,
+  artifact: Artifact,
+) {
+  return agentView(artifact, !!ports.waiters.current(artifact.id));
 }

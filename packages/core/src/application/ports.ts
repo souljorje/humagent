@@ -5,11 +5,22 @@ import type {
   Source,
 } from '@humagent/contracts/values';
 
-import type { Session } from '#session';
+import type { Artifact } from '#session';
 
-export interface Presence {
-  readonly waiting: boolean;
-  readonly working: boolean;
+export interface ArtifactStorage {
+  load(id: string): Artifact | undefined;
+  scan(): {
+    readonly artifacts: readonly Artifact[];
+    readonly errors: readonly SessionReadError[];
+  };
+  save(artifact: Artifact): void;
+  remove(id: string): void;
+}
+
+export interface Notifications {
+  publish(id: string, snapshot: LiveSnapshot): void;
+  viewing(id: string): boolean;
+  retire(id: string): void;
 }
 
 export interface WaitSignal {
@@ -28,6 +39,16 @@ export interface Waiter {
   reject(error: unknown): boolean;
 }
 
+export interface Waiters {
+  current(id: string): Waiter | undefined;
+  reserve(
+    id: string,
+    signal: WaitSignal,
+    onAbort: (waiter: Waiter) => void,
+  ): Waiter;
+  conflict(id: string, from: string, to: string): string;
+}
+
 export type SourceTarget =
   | { readonly kind: 'file'; readonly value: string }
   | {
@@ -41,26 +62,29 @@ export interface OpenPage {
   opened(entry?: string): OpenedSession;
 }
 
-export interface ApplicationPorts {
-  readonly sessions: ReadonlyMap<string, Session>;
-  readonly readErrors: readonly SessionReadError[];
-  persist(id: string, session: Session | null): void;
-  now(): number;
-  newId(): string;
-  newSessionKey(): string;
-  sourceTitle(source: Source): string;
-  identifySource(value: string): SourceTarget;
+export interface Sources {
+  title(source: Source): string;
+  identify(value: string): SourceTarget;
   resolveFile(value: string, network?: boolean): Promise<Source>;
-  openPage(session: Session, target: SourceTarget): Promise<OpenPage>;
-  presence(id: string): Presence;
-  setWorking(id: string, working: boolean): void;
-  waiter(id: string): Waiter | undefined;
-  reserve(
-    id: string,
-    signal: WaitSignal,
-    onAbort: (waiter: Waiter) => void,
-  ): Waiter;
-  publish(id: string, snapshot: () => LiveSnapshot, removed: boolean): void;
+  open(artifact: Artifact): Promise<OpenPage>;
+}
+
+export interface Ids {
+  next(): string;
+  credential(): string;
+}
+
+export interface RuntimeControl {
   closing(): boolean;
   stop(): void;
+}
+
+export interface ApplicationPorts {
+  readonly storage: ArtifactStorage;
+  readonly notifications: Notifications;
+  readonly sources: Sources;
+  readonly waiters: Waiters;
+  readonly ids: Ids;
+  readonly runtime: RuntimeControl;
+  now(): number;
 }

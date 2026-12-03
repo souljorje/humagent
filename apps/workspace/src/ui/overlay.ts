@@ -1,5 +1,11 @@
-import { errorMessage, formTool, LIMITS } from '@humagent/contracts/values';
+import {
+  errorMessage,
+  formTool,
+  LIMITS,
+  OUTCOME_LABELS,
+} from '@humagent/contracts/values';
 import type {
+  AcceptedReview,
   Context,
   MarkerPosition,
   SavedReview,
@@ -39,7 +45,7 @@ import {
 } from '#workspace/reviews';
 import { effect, type Signal, signal } from '#workspace/signal';
 
-import { createComposer, dismissEnd, updateComposer } from './composer';
+import { createComposer, updateComposer } from './composer';
 import {
   autosize,
   button,
@@ -69,7 +75,7 @@ interface Editor extends DraftEditor {
   save?: { readonly input: DraftInput | undefined; readonly label: string };
 }
 
-type OpenPanel = Editor | { readonly review: SavedReview };
+type OpenPanel = Editor | { readonly review: AcceptedReview };
 
 /** The open tool editor. A sent review opens read-only, without one. */
 function editorOf(view: { readonly open: () => OpenPanel | undefined }) {
@@ -132,6 +138,7 @@ interface Overlay {
   };
   readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
   readonly detail: HTMLParagraphElement;
+  readonly reply: HTMLButtonElement;
   readonly error: HTMLParagraphElement;
   readonly close: HTMLButtonElement;
   readonly save: HTMLButtonElement;
@@ -341,7 +348,7 @@ function keyCommand(view: Overlay, event: KeyboardEvent) {
       clearCursor(view);
       view.page.clearHover();
       updateBoxes(view);
-    } else if (!dismissEnd(view.composer)) {
+    } else {
       if (!view.expanded()) return;
       setExpanded(view, false);
     }
@@ -649,7 +656,7 @@ function openReview(view: Overlay, id: string, source: HTMLElement) {
 
 function updateMarkers(
   view: Overlay,
-  reviews: readonly SavedReview[],
+  reviews: readonly AcceptedReview[],
   pendingCount: number,
   points: PageInspection['points'],
 ) {
@@ -661,7 +668,7 @@ function updateMarkers(
     // A removed marker gets no blur event, so it stops highlighting here.
     if (view.markerFocus() === id) view.markerFocus.set(undefined);
   }
-  reviews.forEach(({ id, tool, summary }, index) => {
+  reviews.forEach(({ id, tool, summary, outcome }, index) => {
     const point = points.get(id);
     if (!point) return;
     let marker = markerNodes.get(id);
@@ -682,7 +689,9 @@ function updateMarkers(
     }
     const sent = index >= pendingCount;
     marker.dataset.sent = String(sent);
-    const label = `Review ${index + 1}: ${toolLabel(view, tool)}`;
+    const outcomeLabel = outcome ? OUTCOME_LABELS[outcome.state] : '';
+    marker.dataset.outcome = outcomeLabel;
+    const label = `Review ${index + 1}: ${toolLabel(view, tool)}${outcomeLabel ? ' · ' + outcomeLabel : ''}`;
     marker.ariaDescription = summaryText(summary);
     setText(marker, String(index + 1));
     marker.style.left = Math.round(point.x) + 'px';
@@ -719,6 +728,33 @@ function editSelection(view: Overlay, review: SavedReview) {
       editor: { plugin, draft, error: signal('') },
       selection: captureSelection(draft.context, selections),
     };
+}
+
+function replyToReview(view: Overlay) {
+  const current = view.open();
+  if (!current || !('review' in current) || writeBlock(view.session)) return;
+  const { review } = current;
+  const context = view.page.route.context();
+  if (
+    review.outcome?.state !== 'needs-input' ||
+    context.page !== review.context.page
+  )
+    return;
+  const selections = review.targets.length
+    ? view.page.relatedSelections(review)
+    : [];
+  if (!selections) {
+    view.session.error.set(TARGET_UNAVAILABLE);
+    return;
+  }
+  const source = view.restoreFocus;
+  if (!closePanel(view, false)) return;
+  view.restoreFocus = source;
+  openEditor(
+    view,
+    { plugin: comment, relatedTo: review.id, error: signal('') },
+    captureSelection(context, selections),
+  );
 }
 
 function dockPoint({ dock, panel }: Overlay): MarkerPosition {
@@ -800,11 +836,21 @@ function updatePanel(view: Overlay) {
   remove.hidden = !editing || !current.draft;
   remove.disabled = !!blocked;
   detail.hidden = editing;
+  view.reply.hidden =
+    editing || current.review.outcome?.state !== 'needs-input';
+  view.reply.disabled =
+    !!blocked ||
+    (!editing && current.review.context.page !== view.page.route.address());
   if (!editing) {
     panel.ariaLabel = toolLabel(view, current.review.tool);
     field.hidden = true;
     save.hidden = true;
-    setText(detail, summaryText(current.review.summary));
+    const { summary, outcome } = current.review;
+    const label = outcome && OUTCOME_LABELS[outcome.state];
+    setText(
+      detail,
+      [label, outcome?.note, summaryText(summary)].filter(Boolean).join('\n'),
+    );
     error.hidden = true;
     focus = close;
   } else {
@@ -894,7 +940,7 @@ function updatePage(view: Overlay, measure: boolean) {
   const editor = view.open();
   if (editor && 'plugin' in editor) {
     const review = sent.find(({ id }) => id === editor.draft?.id);
-    if (review) {
+    if (review && !dirty(view, editor)) {
       const source = view.restoreFocus;
       if (closePanel(view, false)) {
         view.restoreFocus = source;
@@ -902,12 +948,13 @@ function updatePage(view: Overlay, measure: boolean) {
       }
     } else if (owner?.ended) closePanel(view);
   }
-  const inspection = view.page.inspect(
-    pending,
-    sent,
-    view.selection() ?? view.cursor,
-    measure,
-  );
+  const inspection =
+    view.page.inspect(
+      pending,
+      sent,
+      view.selection() ?? view.cursor,
+      measure,
+    ) ?? view.inspection();
   if (!inspection) return;
   const { points, selected } = inspection;
   if (view.cursor) {
@@ -924,12 +971,13 @@ function updatePage(view: Overlay, measure: boolean) {
     }
   }
   const current = view.open();
-  if (
-    current &&
-    'review' in current &&
-    ![...pending, ...sent].some(({ id }) => id === current.review.id)
-  )
-    closePanel(view);
+  if (current && 'review' in current) {
+    const review = [...pending, ...sent].find(
+      ({ id }) => id === current.review.id,
+    );
+    if (!review) closePanel(view);
+    else if (current.review !== review) view.open.set({ review });
+  }
   updateMarkers(view, [...pending, ...sent], pending.length, points);
   // The bar can resize before the pill measures it.
   view.inspection.set(inspection);
@@ -1097,6 +1145,7 @@ export function createOverlay(
   });
   const composer = createComposer(shadow, session, on, {
     ...actions,
+    clearCompleted: actions.drafts.session.clearCompleted,
     delete: (id) => {
       deleteReview(view, id);
     },
@@ -1143,6 +1192,7 @@ export function createOverlay(
     role: 'alert',
     hidden: true,
   });
+  const reply = button('Reply with review');
   const close = button('', 'close', 'pill-close compact-icon');
   const save = button('', 'check', 'pill-save round-icon primary');
   const remove = button('', 'trash', 'pill-delete compact-icon');
@@ -1150,6 +1200,7 @@ export function createOverlay(
   const panelActions = createElement('div', { className: 'pill-actions' });
   panelActions.append(
     tooltipAnchor(remove),
+    tooltipAnchor(reply),
     tooltipAnchor(close),
     tooltipAnchor(save),
   );
@@ -1158,7 +1209,6 @@ export function createOverlay(
   const markers = createElement('div', { className: 'markers' });
   const boxes = createElement('div', { className: 'boxes' });
   shadow.append(boxes, markers, dock, panel, hint);
-  // A tooltip of the bottom row covers no control above it, such as End.
   const updateTooltip = installTooltips(
     shadow,
     (control) => control.parentElement === markers,
@@ -1192,6 +1242,7 @@ export function createOverlay(
     panel,
     field,
     detail,
+    reply,
     custom: { host, root, content, styles },
     sheets,
     error,
@@ -1208,6 +1259,7 @@ export function createOverlay(
     if (event.animationName === 'shake') panel.classList.remove('shake');
   });
   on('click', close, () => closePanel(view));
+  on('click', reply, () => replyToReview(view));
   on('click', remove, () => {
     const draft = editorOf(view)?.draft;
     if (draft) deleteReview(view, draft.id);

@@ -1,4 +1,5 @@
 import type {
+  AcceptedReview,
   Context,
   MarkerPosition,
   SavedReview,
@@ -95,7 +96,7 @@ interface PageState {
   /** The draft version of each draft whose preview failed. It stays without preview until it changes. */
   readonly broken: Map<string, number>;
   pending: readonly SavedReview[];
-  sent: readonly SavedReview[];
+  sent: readonly AcceptedReview[];
   page: string;
   elements: ReadonlySet<Element>;
   locators: readonly ReturnType<typeof watchLocator>[];
@@ -456,7 +457,7 @@ function drawSource(state: PageState) {
   const locators: ReturnType<typeof watchLocator>[] = [];
   const previews: PreviewChange[] = [];
   const owners: PreviewOwner[] = [];
-  const reviews = [...state.pending, ...state.sent];
+  const reviews: readonly AcceptedReview[] = [...state.pending, ...state.sent];
   for (const review of reviews) {
     if (review.context.page !== page) continue;
     const validChanges = state.ingress.changes(review);
@@ -482,7 +483,7 @@ function drawSource(state: PageState) {
       covered: new Set<number>(),
     };
     located.set(review.id, match);
-    const changes = collectChanges(state, review, match);
+    const changes = review.outcome ? [] : collectChanges(state, review, match);
     previews.push(...changes);
     for (const { element } of changes) owners.push({ id: review.id, element });
   }
@@ -527,14 +528,16 @@ function withSource<T>(state: PageState, read: () => T, notify = false) {
 }
 
 function sameReviews(
-  previous: readonly SavedReview[],
-  next: readonly SavedReview[],
+  previous: readonly AcceptedReview[],
+  next: readonly AcceptedReview[],
 ) {
   return (
     previous.length === next.length &&
     previous.every(
-      ({ id, draftVersion }, index) =>
-        id === next[index]?.id && draftVersion === next[index]?.draftVersion,
+      ({ id, draftVersion, outcome }, index) =>
+        id === next[index]?.id &&
+        draftVersion === next[index]?.draftVersion &&
+        outcome?.state === next[index]?.outcome?.state,
     )
   );
 }
@@ -542,7 +545,7 @@ function sameReviews(
 function refresh(
   state: PageState,
   pending: readonly SavedReview[],
-  sent: readonly SavedReview[],
+  sent: readonly AcceptedReview[],
 ) {
   readPageMutations();
   if (
@@ -572,7 +575,7 @@ function select(state: PageState, selection: SelectionContext | undefined) {
 function inspectPage(
   state: PageState,
   pending: readonly SavedReview[],
-  sent: readonly SavedReview[],
+  sent: readonly AcceptedReview[],
   selection: SelectionContext | undefined,
   measure: boolean,
 ) {
@@ -920,13 +923,13 @@ export function createPage(
     route,
     inspect: (
       pending: readonly SavedReview[],
-      sent: readonly SavedReview[],
+      sent: readonly AcceptedReview[],
       selection: SelectionContext | undefined,
       measure: boolean,
     ) => inspectPage(state, pending, sent, selection, measure),
     elements: (selection: SelectionContext | undefined) =>
       selectedElements(state, selection),
-    lookup(drafts: readonly SavedReview[], sent: readonly SavedReview[]) {
+    lookup(drafts: readonly SavedReview[], sent: readonly AcceptedReview[]) {
       if (refresh(state, drafts, sent)) schedule();
       return resolutionReport(state);
     },
@@ -935,11 +938,23 @@ export function createPage(
     selections(
       draft: SavedReview,
       pending: readonly SavedReview[],
-      sent: readonly SavedReview[],
+      sent: readonly AcceptedReview[],
       text: boolean,
     ) {
       if (refresh(state, pending, sent)) schedule();
       return savedSelections(state, draft, text);
+    },
+    relatedSelections(review: AcceptedReview) {
+      return withSource(state, () => {
+        const selections = savedSelections(state, review, false);
+        const captured = selections?.flatMap(({ element }) => {
+          const target = keyboardTarget(element);
+          return target ? [target] : [];
+        });
+        return captured?.length === review.targets.length
+          ? captured
+          : undefined;
+      });
     },
     inline: (node: Text, editor: HTMLElement) =>
       mountInline(state, node, editor),
