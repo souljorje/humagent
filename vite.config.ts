@@ -12,6 +12,8 @@ export default defineConfig({
   environments: {
     client: {
       build: {
+        // Browsers download the client, so minify it. The Node runtime stays readable.
+        minify: true,
         outDir: '../dist/client',
         manifest: true,
         rolldownOptions: {
