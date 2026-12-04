@@ -47,7 +47,7 @@ export function expired({ state }: ItemLifecycle, at: number) {
   return state.kind === 'completed' && state.expiresAt <= at;
 }
 
-export function liveItems(artifact: Artifact, at: number) {
+export function retainedItems(artifact: Artifact, at: number) {
   return items(artifact).filter(({ lifecycle }) => !expired(lifecycle, at));
 }
 
@@ -57,7 +57,7 @@ export function requireItem(
   at: number,
 ) {
   const key = itemKey(item);
-  const entry = liveItems(artifact, at).find(
+  const entry = retainedItems(artifact, at).find(
     (entry) => itemKey(entry.item) === key,
   );
   ensure(entry, 'Item is missing or expired', 'ITEM_NOT_FOUND');

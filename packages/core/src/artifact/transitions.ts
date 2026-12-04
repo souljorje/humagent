@@ -12,7 +12,7 @@ import { OPERATION_EXPIRED } from '@humagent/shared/operation-id';
 import { ensure } from '#errors';
 
 import { reply } from './clarification';
-import { liveItems } from './items';
+import { retainedItems } from './items';
 import {
   priorOperation,
   pruneOperations,
@@ -114,7 +114,7 @@ function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
     context: { ...input.context, source: artifact.source },
   });
   if (review.relatedTo !== undefined) {
-    const original = liveItems(artifact, at).find(
+    const original = retainedItems(artifact, at).find(
       (entry) => entry.review?.id === review.relatedTo,
     )?.review;
     ensure(
@@ -242,7 +242,10 @@ function confirm(
       id: operation,
       revision: saved.content.context.revision,
       source: artifact.source,
-      intent: { kind: 'live' },
+      intent: {
+        kind: 'confirm',
+        ...(previous === undefined ? {} : { previous }),
+      },
       page: saved.content.context.page,
       reviews: [acceptedReview(saved)],
     },

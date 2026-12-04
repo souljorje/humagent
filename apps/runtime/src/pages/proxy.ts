@@ -10,10 +10,10 @@ import { MIMEType } from 'node:util';
 import {
   CACHE_CONTROL_HEADER,
   CONTENT_TYPE_HEADER,
-  LIVE_KEY_PREFIX,
-  LIVE_PROTOCOL,
   NO_STORE,
   OWNER_KEY_HEADER,
+  WATCH_KEY_PREFIX,
+  WATCH_PROTOCOL,
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
 import { ensure, OperationError } from '@humagent/core/errors';
@@ -367,7 +367,8 @@ function upgradeApplication(
   const protocols = req.headers[WEBSOCKET_PROTOCOL_HEADER]?.split(',')
     .map((value) => value.trim())
     .filter(
-      (value) => value !== LIVE_PROTOCOL && !value.startsWith(LIVE_KEY_PREFIX),
+      (value) =>
+        value !== WATCH_PROTOCOL && !value.startsWith(WATCH_KEY_PREFIX),
     );
   const headers = {
     ...requestHeaders(req, origin, application),

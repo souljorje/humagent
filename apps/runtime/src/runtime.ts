@@ -2,14 +2,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 
 import {
-  type LiveSnapshot,
   OPEN_PATH,
   type OpenedArtifact,
   type WaitResult,
+  type WatchSnapshot,
 } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
 import { expireArtifacts } from '@humagent/core/cleanup';
-import { liveView } from '@humagent/core/owner';
+import { watch } from '@humagent/core/owner';
 import type {
   ApplicationPorts,
   ArtifactStorage,
@@ -80,7 +80,7 @@ async function startPage(
     id,
     sessionKey,
     runtime.assets,
-    (actor) => liveView(ports, actor),
+    (actor) => watch(ports, actor),
     (app, origin) =>
       registerRpc(app, ports, (request) =>
         authenticate(request, origin(), {
@@ -151,7 +151,7 @@ function openedArtifact(
   };
 }
 
-function publish(runtime: Runtime, id: string, snapshot: LiveSnapshot) {
+function publish(runtime: Runtime, id: string, snapshot: WatchSnapshot) {
   runtime.pages.get(id)?.page?.publish(snapshot);
 }
 

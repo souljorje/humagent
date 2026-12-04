@@ -63,10 +63,15 @@ const submission = z.readonly(
     id: acceptance.shape.operation,
     revision: acceptance.shape.revision,
     page: acceptance.shape.page,
-    intent: z.union([
-      z.omit(acceptance, { operation: true, revision: true, page: true }),
+    intent: z.discriminatedUnion('kind', [
       z.strictObject({
-        kind: z.literal('live'),
+        kind: z.literal('send'),
+        checked: acceptance.shape.checked,
+        instructionVersion: acceptance.shape.instructionVersion,
+      }),
+      z.strictObject({
+        kind: z.literal('confirm'),
+        previous: z.optional(draftVersion),
       }),
     ]),
     source: sourceBinding,
@@ -126,7 +131,7 @@ const storedArtifact = z.readonly(
   }),
 );
 
-export const ARTIFACT_FORMAT = 15;
+export const ARTIFACT_FORMAT = 16;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,

@@ -1,8 +1,8 @@
 import { clearCompleted } from '#application/artifacts/cleanup';
 import {
   getArtifact,
-  liveSnapshot,
   ownerSnapshot,
+  watchSnapshot,
 } from '#application/artifacts/queries';
 import { reply } from '#application/feedback/clarification';
 import {
@@ -52,7 +52,7 @@ export const owner = {
   view: scoped(ownerSnapshot),
 };
 
-export function liveView(ports: ApplicationPorts, actor: Owner) {
+export function watch(ports: ApplicationPorts, actor: Owner) {
   const artifact = ports.storage.load(actor.artifact);
-  if (artifact?.sessionKey === actor.key) return liveSnapshot(ports, artifact);
+  if (artifact?.sessionKey === actor.key) return watchSnapshot(ports, artifact);
 }

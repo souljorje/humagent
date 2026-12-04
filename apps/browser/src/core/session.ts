@@ -1,16 +1,16 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type {
-  LiveMessage,
   OwnerActivity,
   OwnerBootstrap,
   OwnerSnapshot,
+  WatchMessage,
 } from '@humagent/contracts/wire';
 import {
-  LIVE_HEARTBEAT_MS,
-  LIVE_KEY_PREFIX,
-  LIVE_PATH,
-  LIVE_PROTOCOL,
+  HEARTBEAT_INTERVAL_MS,
   OWNER_POLICY_CLOSE,
+  WATCH_KEY_PREFIX,
+  WATCH_PATH,
+  WATCH_PROTOCOL,
 } from '@humagent/contracts/wire';
 import {
   createOwnerClient,
@@ -63,16 +63,16 @@ interface OwnerConnection {
 }
 
 function socketUrl({ origin, page, revision }: OwnerBootstrap) {
-  const url = new URL(LIVE_PATH, origin);
+  const url = new URL(WATCH_PATH, origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.search = new URLSearchParams({ page, revision }).toString();
   return url;
 }
 
-function liveMessage(value: unknown): LiveMessage | undefined {
+function watchMessage(value: unknown): WatchMessage | undefined {
   if (typeof value !== 'string') return;
   try {
-    const message = JSON.parse(value) as LiveMessage | null;
+    const message = JSON.parse(value) as WatchMessage | null;
     if (message?.event === 'heartbeat') return message;
     if (message?.event === 'revision' && typeof message.revision === 'string')
       return message;
@@ -177,7 +177,7 @@ function reconnect(ownerConnection: OwnerConnection) {
   checkAccess(ownerConnection);
 }
 
-function expectLiveMessage(
+function expectWatchMessage(
   ownerConnection: OwnerConnection,
   socket: WebSocket,
 ) {
@@ -185,7 +185,7 @@ function expectLiveMessage(
   ownerConnection.deadline = setTimeout(() => {
     // Retry even when the old socket cannot finish its close handshake.
     if (retireSocket(ownerConnection, socket)) reconnect(ownerConnection);
-  }, LIVE_HEARTBEAT_MS * 2);
+  }, HEARTBEAT_INTERVAL_MS * 2);
 }
 
 function onMessage(
@@ -198,13 +198,13 @@ function onMessage(
     ownerConnection.connection() === 'stopped'
   )
     return;
-  const message = liveMessage(data);
+  const message = watchMessage(data);
   if (!message) return;
   if (message.event !== 'snapshot') {
     if (message.event === 'revision')
       ownerConnection.revision.set(message.revision);
     if (ownerConnection.connection() === 'connected')
-      expectLiveMessage(ownerConnection, socket);
+      expectWatchMessage(ownerConnection, socket);
     return;
   }
   if (message.serverVersion !== ownerConnection.serverVersion)
@@ -217,7 +217,7 @@ function onMessage(
   ownerConnection.attempt = 0;
   ownerConnection.connection.set('connected');
   ownerConnection.finishOpening();
-  expectLiveMessage(ownerConnection, socket);
+  expectWatchMessage(ownerConnection, socket);
 }
 
 function onClose(
@@ -252,7 +252,7 @@ function open(ownerConnection: OwnerConnection) {
     ownerConnection.socket = socket;
     socket.onmessage = (event) => onMessage(ownerConnection, socket, event);
     socket.onclose = (event) => onClose(ownerConnection, socket, event);
-    expectLiveMessage(ownerConnection, socket);
+    expectWatchMessage(ownerConnection, socket);
   } catch {
     reconnect(ownerConnection);
   }
@@ -404,7 +404,7 @@ export function ownerSession(
   const ownerConnection: OwnerConnection = {
     client,
     url: socketUrl(bootstrap),
-    protocols: [LIVE_PROTOCOL, LIVE_KEY_PREFIX + key],
+    protocols: [WATCH_PROTOCOL, WATCH_KEY_PREFIX + key],
     serverVersion,
     connection: signal('connecting'),
     snapshot: signal(undefined),

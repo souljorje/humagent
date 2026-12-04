@@ -3,7 +3,7 @@ import type {
   OpenedArtifact,
   WaitResult,
 } from '@humagent/contracts/agent';
-import type { LiveSnapshot } from '@humagent/contracts/owner';
+import type { WatchSnapshot } from '@humagent/contracts/owner';
 import type { Source } from '@humagent/contracts/primitives';
 
 import type { Artifact } from '#artifact';
@@ -19,7 +19,7 @@ export interface ArtifactStorage {
 }
 
 interface Notifications {
-  publish(id: string, snapshot: LiveSnapshot): void;
+  publish(id: string, snapshot: WatchSnapshot): void;
   retire(id: string): void;
 }
 

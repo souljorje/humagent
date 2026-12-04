@@ -123,7 +123,7 @@ export const clarificationReply: z.ZodMiniType<ClarificationReply> = z.union([
 ]);
 
 const ownerActivity = z.object({ agent: agentState });
-const liveSnapshot = z.extend(ownerSnapshotObject, ownerActivity.shape);
+const watchSnapshot = z.extend(ownerSnapshotObject, ownerActivity.shape);
 
 const ownerBootstrap = z.object({
   origin: z.string(),
@@ -132,8 +132,8 @@ const ownerBootstrap = z.object({
   serverVersion: z.string(),
 });
 const joinBootstrap = z.object({ sourcePath: z.string() });
-const liveMessage = z.discriminatedUnion('event', [
-  z.extend(liveSnapshot, {
+const watchMessage = z.discriminatedUnion('event', [
+  z.extend(watchSnapshot, {
     event: z.literal('snapshot'),
     serverVersion: z.string(),
   }),
@@ -142,9 +142,9 @@ const liveMessage = z.discriminatedUnion('event', [
 ]);
 
 export type OwnerActivity = Infer<typeof ownerActivity>;
-export type LiveSnapshot = Infer<typeof liveSnapshot>;
+export type WatchSnapshot = Infer<typeof watchSnapshot>;
 
 export type OwnerDraft = Infer<typeof ownerDraft>;
 export type OwnerBootstrap = Infer<typeof ownerBootstrap>;
 export type JoinBootstrap = Infer<typeof joinBootstrap>;
-export type LiveMessage = Infer<typeof liveMessage>;
+export type WatchMessage = Infer<typeof watchMessage>;

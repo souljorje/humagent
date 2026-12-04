@@ -6,8 +6,8 @@ import {
 } from '@humagent/contracts/errors';
 import {
   CONTENT_TYPE_HEADER,
+  HEARTBEAT_INTERVAL_MS,
   JSON_MIME,
-  LIVE_HEARTBEAT_MS,
   PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
@@ -140,7 +140,7 @@ export function registerRpc<E extends Env>(
       }),
     ],
     toFetchResponse: {
-      eventStream: { keepAlive: { interval: LIVE_HEARTBEAT_MS } },
+      eventStream: { keepAlive: { interval: HEARTBEAT_INTERVAL_MS } },
     },
     interceptors: [
       async ({ next, ...options }) => {

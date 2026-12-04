@@ -8,12 +8,12 @@ import type { Duplex } from 'node:stream';
 
 import { createNodeWebSocket } from '@hono/node-ws';
 import {
-  LIVE_HEARTBEAT_MS,
-  LIVE_PATH,
-  type LiveMessage,
-  type LiveSnapshot,
+  HEARTBEAT_INTERVAL_MS,
   OPEN_PATH,
   OWNER_POLICY_CLOSE,
+  WATCH_PATH,
+  type WatchMessage,
+  type WatchSnapshot,
 } from '@humagent/contracts/wire';
 import type { Owner } from '@humagent/core/authorization';
 import { ensure } from '@humagent/core/errors';
@@ -21,7 +21,7 @@ import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 
 import { ASSET_PREFIX, type Assets } from '#runtime/assets';
-import { authenticateLive } from '#runtime/http/auth';
+import { authenticateWatch } from '#runtime/http/auth';
 import { closeListener, type Env, listen } from '#runtime/http/listener';
 import { checkEntryPath, isReserved, requestPath } from '#runtime/http/paths';
 import {
@@ -37,19 +37,19 @@ import { version } from '#runtime/version';
 import { JOIN_POLICY, joinDocument } from './documents';
 import type { PageSource } from './sources';
 
-const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
+const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies WatchMessage);
 const EXPECTED_UPGRADE = 'Expected a WebSocket upgrade';
 
-const snapshotMessage = (view: LiveSnapshot) =>
+const snapshotMessage = (view: WatchSnapshot) =>
   JSON.stringify({
     event: 'snapshot',
     serverVersion: version,
     ...view,
-  } satisfies LiveMessage);
+  } satisfies WatchMessage);
 
 const REVISION_POLL_MS = 1000;
 
-/** A live socket's page. It hears of each change to the page's revision. */
+/** The page revision tracked by a watch socket. */
 interface Watch {
   readonly socket: WSContext;
   readonly page: string;
@@ -72,7 +72,7 @@ async function checkRevision(
   ) {
     watch.revision = revision;
     watch.socket.send(
-      JSON.stringify({ event: 'revision', revision } satisfies LiveMessage),
+      JSON.stringify({ event: 'revision', revision } satisfies WatchMessage),
     );
   }
   watch.timer = setTimeout(
@@ -122,7 +122,7 @@ function routeUpgrade(
         req.headers.upgrade?.toLowerCase() === 'websocket',
       EXPECTED_UPGRADE,
     );
-    if (route.split('?')[0] === LIVE_PATH) {
+    if (route.split('?')[0] === WATCH_PATH) {
       owner(req, socket, head);
       return;
     }
@@ -146,24 +146,24 @@ function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
 export interface PageServer {
   readonly origin: string;
   viewing(): boolean;
-  publish(snapshot: LiveSnapshot): void;
+  publish(snapshot: WatchSnapshot): void;
   close(): Promise<void>;
 }
 
-type LiveEnv = Env & { Variables: { actor: Owner } };
+type WatchEnv = Env & { Variables: { actor: Owner } };
 
 export async function startPageServer(
   { entryPath, fallback, upgrade, revision: read }: PageSource,
   artifact: string,
   key: string,
   { assets, join }: Assets,
-  snapshot: (actor: Owner) => LiveSnapshot | undefined,
-  register: (app: Hono<LiveEnv>, origin: () => string) => void,
+  snapshot: (actor: Owner) => WatchSnapshot | undefined,
+  register: (app: Hono<WatchEnv>, origin: () => string) => void,
   port = 0,
 ): Promise<PageServer> {
   let origin = '';
   let closing: Promise<void> | undefined;
-  const app = new Hono<LiveEnv>().onError(fail).notFound(notFound);
+  const app = new Hono<WatchEnv>().onError(fail).notFound(notFound);
   register(app, () => origin);
 
   const sockets = new Set<WSContext>();
@@ -176,14 +176,14 @@ export async function startPageServer(
     app,
   });
   app.get(
-    LIVE_PATH,
+    WATCH_PATH,
     async (c, next) => {
       ensure(
         c.req.header('upgrade')?.toLowerCase() === 'websocket',
         EXPECTED_UPGRADE,
         'UPGRADE_REQUIRED',
       );
-      c.set('actor', authenticateLive(c.req.raw, origin, key, artifact));
+      c.set('actor', authenticateWatch(c.req.raw, origin, key, artifact));
       await next();
     },
     upgradeWebSocket(({ req, var: { actor } }) => ({
@@ -246,7 +246,7 @@ export async function startPageServer(
   });
   const beat = setInterval(
     () => broadcast(sockets, HEARTBEAT),
-    LIVE_HEARTBEAT_MS,
+    HEARTBEAT_INTERVAL_MS,
   );
   beat.unref();
 

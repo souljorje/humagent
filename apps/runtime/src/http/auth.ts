@@ -1,9 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import {
-  LIVE_KEY_PREFIX,
-  LIVE_PROTOCOL,
   OWNER_KEY_HEADER,
+  WATCH_KEY_PREFIX,
+  WATCH_PROTOCOL,
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
 import type { Actor, Owner } from '@humagent/core/authorization';
@@ -41,7 +41,7 @@ export function authenticate(
     : { role: 'owner', artifact: access.artifact, key: access.key };
 }
 
-export function authenticateLive(
+export function authenticateWatch(
   request: Request,
   origin: string,
   key: string,
@@ -54,9 +54,9 @@ export function authenticateLive(
       ?.split(',')
       .map((value) => value.trim()) ?? [];
   ensure(
-    protocol === LIVE_PROTOCOL &&
+    protocol === WATCH_PROTOCOL &&
       !rest.length &&
-      equal(credential ?? null, LIVE_KEY_PREFIX + key),
+      equal(credential ?? null, WATCH_KEY_PREFIX + key),
     UNAUTHORIZED,
     'UNAUTHORIZED',
   );

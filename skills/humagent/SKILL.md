@@ -98,6 +98,7 @@ Use `--instruction SUBMISSION` for an `instructionItem` in the receipt. Use `--s
 Use `wait ARTIFACT --attempt ATTEMPT` after a reply. It delivers the same item with its original context and conversation in order. Transfer moves Processing items to fresh receipts. Use the replacement attempt and its receipts.
 
 Run `humagent release ARTIFACT --attempt ATTEMPT` when you stop processing. Use the same data directory.
+Run `humagent status ARTIFACT --json` to check one artifact. Read its status from `artifacts[0]` in the result.
 Use `humagent rebind ARTIFACT --source NEW_SOURCE` when the user authorizes a source move.
 Use `humagent clean ARTIFACT` when the user authorizes removal of terminal items. The result counts the removed items. Completed items also expire under the runtime's retention setting.
 

@@ -12,7 +12,7 @@ import {
 
 import { ensure } from '#errors';
 
-import { itemKey, liveItems } from './items';
+import { itemKey, retainedItems } from './items';
 import { equalJson } from './reviews';
 import type { Artifact, OperationWrite, OutcomeOf, WriteOf } from './types';
 
@@ -33,7 +33,7 @@ export function recordOperation(
 }
 
 export function sendIntent({ checked, instructionVersion }: WriteOf<'send'>) {
-  return { checked, instructionVersion };
+  return { kind: 'send', checked, instructionVersion } as const;
 }
 
 function sameConfirmation(
@@ -98,7 +98,7 @@ export function replayOperation(
 ): OutcomeOf<OperationWrite['type']> {
   const processed = { artifact, status: ALREADY_PROCESSED } as const;
   const acknowledgment = { artifact, status: 'replayed' } as const;
-  const retained = liveItems(artifact, write.at);
+  const retained = retainedItems(artifact, write.at);
   switch (record.kind) {
     case 'send': {
       const { submission } = record;

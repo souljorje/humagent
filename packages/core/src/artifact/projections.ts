@@ -9,7 +9,7 @@ import type { Review } from '@humagent/contracts/review';
 import type { AcceptedReview, DraftReview } from '@humagent/contracts/stored';
 import { ITEM_STATES } from '@humagent/shared';
 
-import { isWithdrawable, type ItemEntry, liveItems } from './items';
+import { isWithdrawable, type ItemEntry, retainedItems } from './items';
 import {
   hasPendingItems,
   hasUnfinishedReceipts,
@@ -113,7 +113,7 @@ function sentSubmissions(entries: readonly ItemEntry[]) {
 }
 
 export function ownerView(artifact: Artifact, at: number): OwnerView {
-  const entries = liveItems(artifact, at).toArray();
+  const entries = retainedItems(artifact, at).toArray();
   return {
     ...detailsOf(artifact),
     instructionVersion: artifact.instructionVersion,
@@ -157,7 +157,7 @@ export function agentView(
   waiting: boolean,
   at: number,
 ): AgentView {
-  const entries = liveItems(artifact, at).toArray();
+  const entries = retainedItems(artifact, at).toArray();
   return {
     ...detailsOf(artifact),
     pending: artifact.drafts.map(
@@ -220,7 +220,7 @@ export function queryView(
 ): QueryResult {
   const limit = Math.max(1, Math.min(100, Number(requested ?? 25)));
   const cursor = Number(start ?? 0);
-  const page = liveItems(artifact, at)
+  const page = retainedItems(artifact, at)
     .filter(
       (entry) =>
         (!submission || entry.submission.id === submission) &&

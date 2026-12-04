@@ -7,13 +7,13 @@ import http from 'node:http';
 import path from 'node:path';
 
 import {
-  LIVE_KEY_PREFIX,
-  LIVE_PATH,
-  LIVE_PROTOCOL,
   OWNER_KEY_HEADER,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
   RPC_PATH,
+  WATCH_KEY_PREFIX,
+  WATCH_PATH,
+  WATCH_PROTOCOL,
 } from '@humagent/contracts/wire';
 import { OperationError } from '@humagent/shared';
 import { createOperationId } from '@humagent/shared/operation-id';
@@ -78,7 +78,7 @@ const upgrade = (key: string, origin: string, protocols = '') => ({
   origin,
   'sec-websocket-version': '13',
   'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
-  'sec-websocket-protocol': `${protocols}${LIVE_PROTOCOL}, ${LIVE_KEY_PREFIX}${key}`,
+  'sec-websocket-protocol': `${protocols}${WATCH_PROTOCOL}, ${WATCH_KEY_PREFIX}${key}`,
 });
 
 async function openOwner(name: string) {
@@ -128,7 +128,7 @@ test('owner operations need the key on the session origin, and agent operations 
     [first.origin, first.key, second.origin, 403],
     [main.origin, first.key, main.origin, 404],
   ] as const)
-    assert.equal(await raw(origin, LIVE_PATH, upgrade(key, from)), status);
+    assert.equal(await raw(origin, WATCH_PATH, upgrade(key, from)), status);
 
   // The join URL carries the key only in its fragment. No reply repeats it.
   const join = new URL(first.session.url);

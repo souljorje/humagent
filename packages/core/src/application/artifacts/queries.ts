@@ -1,5 +1,5 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
-import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/owner';
+import type { OwnerSnapshot, WatchSnapshot } from '@humagent/contracts/owner';
 
 import type {
   ApplicationPorts,
@@ -29,10 +29,10 @@ export function ownerSnapshot(
   };
 }
 
-export function liveSnapshot(
+export function watchSnapshot(
   ports: ApplicationPorts,
   artifact: Artifact,
-): LiveSnapshot {
+): WatchSnapshot {
   return {
     ...ownerSnapshot(ports, artifact),
     agent: agentState(artifact, !!ports.waiters.current(artifact.id)),
@@ -54,8 +54,9 @@ export function status(
   },
   { artifact }: AgentInput<'status'>,
 ) {
-  if (artifact) return agentStatus(ports, getArtifact(ports, artifact));
-  const { artifacts, errors } = ports.storage.scan();
+  const { artifacts, errors } = artifact
+    ? { artifacts: [getArtifact(ports, artifact)], errors: [] }
+    : ports.storage.scan();
   return {
     artifacts: artifacts.map((artifact) => agentStatus(ports, artifact)),
     errors,

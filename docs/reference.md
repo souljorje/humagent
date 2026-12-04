@@ -101,7 +101,9 @@ humagent stop
 humagent server --port N
 ```
 
-`status` reports the runtime, protocol, artifacts, and counts for each item state. When the runtime is stopped, `status` reads artifacts from disk and leaves the runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
+`status` returns `{ artifacts, errors }` in machine output and RPC results. With an artifact ID, a successful result contains one entry in `artifacts` and an empty `errors` list. Without an ID, terminal output also shows the runtime and protocol summary. When the runtime is stopped, `status` reads artifacts from disk and leaves the runtime stopped.
+
+`rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
 
 `clean` removes Completed, Failed, and Withdrawn items. The `removed` count reports how many items it removed. `stop` keeps saved artifacts.
 
@@ -118,7 +120,7 @@ The runtime reads the retention setting at startup. Autostart uses the environme
 
 Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic maintenance remove expired detail. Clear completed removes Completed items early.
 
-Artifact files live under `artifacts/` and use format 15. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
+The runtime stores artifact files under `artifacts/` in format 16. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
 
 Retention and cleanup preserve the artifact record, its session port, and current processing ownership. They keep operation records through the [operation deadline](architecture.md#feedback-lifecycle). See [artifact identity](architecture.md#artifact).
 
@@ -172,7 +174,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 10 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 10`.
+Protocol 12 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 12`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
@@ -188,7 +190,7 @@ Wait streams events over server-sent events. When a page opens, wait yields `eve
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v10`.
+Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v12`.
 Sent reviews omit `local` and `key`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.

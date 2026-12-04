@@ -125,7 +125,10 @@ function command<K extends Exclude<AgentName, 'wait' | 'status' | 'stop'>>(
   };
 }
 
-async function status(input: AgentInput<'status'>, { directory }: Options) {
+async function status(
+  input: AgentInput<'status'>,
+  { directory, flags }: Options,
+) {
   const connection = await connect(directory);
   const result = connection
     ? await connection.client.status(input, {
@@ -134,7 +137,7 @@ async function status(input: AgentInput<'status'>, { directory }: Options) {
     : offlineStatus(directory, input);
   if (input.artifact) return output(result);
   const record = readRecord(directory);
-  await output({
+  const summary = {
     version,
     runtime: runtimeName,
     runtimeVersion,
@@ -147,7 +150,12 @@ async function status(input: AgentInput<'status'>, { directory }: Options) {
       note: 'The server is stopped. Use wait to open a saved artifact.',
     }),
     ...result,
-  });
+  };
+  await output(
+    result,
+    JSON.stringify(summary, null, 2),
+    flags.has(globalOptions.json.name),
+  );
 }
 
 async function stop(_: AgentInput<'stop'>, { directory }: Options) {

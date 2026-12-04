@@ -121,16 +121,12 @@ const artifactReadError = z.object({
   path: z.string(),
   reason: z.string(),
 });
-const statusList = z.object({
+const statusResultObject = z.object({
   artifacts: z.array(agentView),
   errors: z.array(artifactReadError),
 });
-interface StatusList extends Infer<typeof statusList> {}
-export type StatusResult = AgentView | StatusList;
-export const statusResult: z.ZodMiniType<StatusResult> = z.union([
-  agentView,
-  statusList,
-]);
+export interface StatusResult extends Infer<typeof statusResultObject> {}
+export const statusResult: z.ZodMiniType<StatusResult> = statusResultObject;
 const queryItemObject = z.extend(itemProjectionObject, {
   item: itemSelector,
   submission: z.string(),

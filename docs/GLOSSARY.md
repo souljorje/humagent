@@ -37,7 +37,8 @@ Change the glossary first when a name changes.
 | toolbar | The tool controls inside the compact selection editor. |
 | composer | The glass panel that shows agent activity, pending drafts, the instruction, the feedback mode, and Send. |
 | session | The owner's authenticated access to an artifact. |
-| owner connection (`OwnerConnection`) | The browser client's state for the session socket, owner requests, and latest snapshot. |
+| watch | The channel that sends owner snapshots and page revision events. |
+| owner connection (`OwnerConnection`) | The browser client's state for watch, owner requests, and the latest snapshot. |
 | session port | The TCP port of a session origin. The runtime saves the last port for each artifact. |
 | feedback | The reviews and instruction the owner sends to the agent. |
 | submission | The immutable reviews and applicable instruction accepted by Send or by Confirm in Live. |
