@@ -85,7 +85,6 @@ interface PreviewOwner {
 export interface SelectionContext {
   readonly context: Context;
   readonly selections: readonly Selection[];
-  readonly capturedAt: number;
   readonly invalidated?: boolean;
 }
 
@@ -902,7 +901,6 @@ function listenForPageEvents(
   keyCommand: (event: KeyboardEvent) => void,
 ) {
   window.__humagentCapture!((event) => {
-    if (event instanceof PopStateEvent) return state.route.sync();
     if (event instanceof KeyboardEvent) return keyCommand(event);
     onPageClick(state, event, clickFor, pick, refuse);
   });

@@ -1,4 +1,4 @@
-type CapturedEvent = MouseEvent | KeyboardEvent | PopStateEvent;
+type CapturedEvent = MouseEvent | KeyboardEvent;
 
 declare global {
   interface Window {
@@ -22,7 +22,6 @@ declare global {
     'click',
     'dblclick',
     'keydown',
-    'popstate',
   ] as const)
     window.addEventListener(type, forward, true);
 })();

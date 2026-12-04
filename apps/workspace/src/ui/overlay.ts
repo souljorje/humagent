@@ -625,19 +625,15 @@ function selectedIndex(view: Overlay, picked: Selection) {
   return view.page.elements(view.selection()).indexOf(picked.element);
 }
 
-function clearSelectionOnRouteChange(
-  view: Overlay,
-  destination: string,
-  hashChangeAt?: number,
-) {
+function clearSelectionOnRouteChange(view: Overlay, destination: string) {
   const editing = view.selection();
   const selection = editing ?? view.cursor;
-  if (!selection || selection.invalidated) return;
-  const stillCurrent =
-    hashChangeAt === undefined
-      ? selection.context.page === destination
-      : selection.capturedAt >= hashChangeAt;
-  if (stillCurrent) return;
+  if (
+    !selection ||
+    selection.invalidated ||
+    selection.context.page === destination
+  )
+    return;
   clearCursor(view);
   if (!editing) return;
   // Keep the editor and its input open, but invalidate its targets.
@@ -650,7 +646,7 @@ function captureSelection(
   context: Context,
   selections: readonly Selection[],
 ): SelectionContext {
-  return { context, selections, capturedAt: performance.now() };
+  return { context, selections };
 }
 
 function pick(
@@ -1359,8 +1355,8 @@ export function createOverlay(
   on('keydown', field, (event) => saveEditor(view, event));
   for (const type of ['keydown', 'keyup', 'blur'])
     window.addEventListener(type, (event) => passThrough(view, event), true);
-  page.route.watch((destination, hashChangeAt) => {
-    clearSelectionOnRouteChange(view, destination, hashChangeAt);
+  page.route.watch((destination) => {
+    clearSelectionOnRouteChange(view, destination);
     const current = view.open();
     if (current && 'review' in current) updatePanel(view);
   });

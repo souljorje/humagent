@@ -270,7 +270,7 @@ A target whose element is gone, or whose text changed, is missing. The composer 
 
 A hidden target is on the page, but the app hides it. The composer shows **Hidden**, or **Hidden by another draft** when a text preview covers it. A draft from another page of a local app shows **Other page**. Send delivers hidden drafts and drafts from other pages.
 
-For a local app, the page address includes the fragment only for a hash route that starts with `#/` or `#!`. Other fragments, such as `#pricing`, stay on the same page.
+Local app review requires a browser with the Navigation API. The page address includes the fragment only for a hash route that starts with `#/` or `#!`. Other fragments, such as `#pricing`, stay on the same page.
 
 Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP revision follows the attached document, not nested frames, fragments, or status reads. File changes also trigger revision checks. After an HTML file changes, its page reloads once no unsaved input remains. See [refresh and recovery](usage.md#refresh-and-recovery).
 
