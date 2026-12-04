@@ -4,7 +4,6 @@ sortPackageJson = true
 sortImports = true
 ignorePatterns = [
   "/*",
-  "!/src/",
   "!/apps/",
   "!/packages/",
   "!/examples/",

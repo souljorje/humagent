@@ -42,7 +42,7 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `apps/workspace/src/ui/` | Renders the composer, selection editor, and review markers. The `kit/` holds common controls and styles. |
 | `apps/workspace/src/forms/` | Defines plugin fields and reads page form controls. |
 | `apps/cli/` | Opens the owner's page and reports results to the agent. |
-| `src/protocol.ts` | Assembles the public `humagent/protocol` entry. |
+| `packages/contracts/src/protocol.ts` | Assembles the public `humagent/protocol` entry. |
 | `examples/`, `test/` | Hold the demo and smoke suite. |
 | `vite.config.ts` | Builds the browser entries, the CLI, and the public protocol. |
 

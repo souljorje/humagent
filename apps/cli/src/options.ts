@@ -24,32 +24,34 @@ export interface Flag {
   readonly alias?: string;
 }
 
-export const globalFlags: readonly Flag[] = [
-  {
+export const globalOptions = {
+  home: {
     name: 'home',
     type: 'string',
     value: 'directory',
     expected: 'a nonempty directory path',
     description: 'Choose a private data directory.',
   },
-  {
+  json: {
     name: 'json',
     type: 'boolean',
     description: 'Print machine-readable output.',
   },
-  {
+  help: {
     name: 'help',
     type: 'boolean',
     alias: '-h',
     description: 'Show this help.',
   },
-  {
+  version: {
     name: 'version',
     type: 'boolean',
     alias: '-v',
     description: 'Show the installed version.',
   },
-];
+} as const satisfies Record<string, Flag>;
+
+export const globalFlags: readonly Flag[] = Object.values(globalOptions);
 
 export const noOpen = {
   name: 'no-open',
@@ -111,10 +113,14 @@ export function parse(
       if (!inline.length) i++;
     }
   }
-  if (flags.get('home') === '')
-    invalidArgument('--home', '', 'a nonempty directory path');
+  if (flags.get(globalOptions.home.name) === '')
+    invalidArgument(
+      '--' + globalOptions.home.name,
+      '',
+      'a nonempty directory path',
+    );
   const directory = path.resolve(
-    flags.get('home') ??
+    flags.get(globalOptions.home.name) ??
       process.env.HUMAGENT_HOME ??
       path.join(os.homedir(), '.humagent'),
   );

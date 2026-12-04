@@ -19,6 +19,8 @@ function browserBoundary(): Plugin {
   };
 }
 
+const protocolEntry = 'packages/contracts/src/protocol.ts';
+
 export default defineConfig({
   base: '/__humagent/',
   plugins: [browserBoundary()],
@@ -48,9 +50,9 @@ export default defineConfig({
         rolldownOptions: {
           input: {
             cli: '@humagent/cli',
-            protocol: 'src/protocol.ts',
+            protocol: protocolEntry,
           },
-          plugins: [dts({ generator: 'tsrs', entry: 'src/protocol.ts' })],
+          plugins: [dts({ generator: 'tsrs', entry: protocolEntry })],
           preserveEntrySignatures: 'strict',
           output: { chunkFileNames: '[name]-[hash].js' },
         },

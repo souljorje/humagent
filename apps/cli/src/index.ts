@@ -5,7 +5,13 @@ import { ensure } from '@humagent/shared';
 
 import { commands } from './commands';
 import { help } from './help';
-import { globalFlags, invalidArgument, type Options, parse } from './options';
+import {
+  globalFlags,
+  globalOptions,
+  invalidArgument,
+  type Options,
+  parse,
+} from './options';
 import { output, outputError } from './output';
 
 const knownFlags = new Map(
@@ -50,13 +56,13 @@ function resolveCommand(first: string, { flags, positional }: Options) {
 
 async function run(options: Options) {
   const { flags, positional } = options;
-  if (flags.has('version')) {
-    if (flags.has('json')) await output({ version });
+  if (flags.has(globalOptions.version.name)) {
+    if (flags.has(globalOptions.json.name)) await output({ version });
     else console.log(version);
     return;
   }
   const [first] = positional;
-  if (!first || first === 'help' || flags.has('help')) {
+  if (!first || first === 'help' || flags.has(globalOptions.help.name)) {
     console.log(help());
     return;
   }
@@ -84,12 +90,13 @@ async function main(args: readonly string[]) {
   } catch (error) {
     // A malformed invocation can fail before the parser returns its flags.
     const end = args.indexOf('--');
+    const jsonFlag = '--' + globalOptions.json.name;
     const json =
-      options?.flags.has('json') ??
+      options?.flags.has(globalOptions.json.name) ??
       (end === -1 ? args : args.slice(0, end)).some(
-        (arg) => arg === '--json' || arg.startsWith('--json='),
+        (arg) => arg === jsonFlag || arg.startsWith(jsonFlag + '='),
       );
-    await outputError(rpcError(error), json);
+    await outputError(rpcError(error), json, options?.directory);
     process.exitCode = 1;
   }
 }

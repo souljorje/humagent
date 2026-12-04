@@ -91,7 +91,7 @@ export async function opened(
 ): Promise<OpenOnlyResult> {
   const [first, final, ...rest] = await Array.fromAsync(await events);
   assert.equal(first?.event, 'opened');
-  assert.ok(final?.event === 'result' && 'url' in final.result);
+  assert.ok(final?.event === 'result' && final.result.status === 'opened');
   assert.equal(rest.length, 0);
   return final.result;
 }

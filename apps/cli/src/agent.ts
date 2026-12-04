@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { Client } from '@humagent/client';
-import type { Input, Output } from '@humagent/contracts/operations';
+import {
+  cliFlagName,
+  type Input,
+  type Output,
+} from '@humagent/contracts/operations';
 import type { AgentName } from '@humagent/contracts/roles';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import { MANIFEST } from '@humagent/local/assets';
@@ -13,7 +17,12 @@ import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
 import { ensure, errorMessage, isArtifactId } from '@humagent/shared';
 
 import { openBrowser } from './browser';
-import { invalidArgument, type Options } from './options';
+import {
+  globalOptions,
+  invalidArgument,
+  noOpen,
+  type Options,
+} from './options';
 import { output } from './output';
 import { service } from './service';
 
@@ -24,8 +33,8 @@ type Runner<K extends AgentName> = (
 
 const REPLY_TIMEOUT = 65000;
 
-function sourceArgument(value: string, name: '<source>' | '--source') {
-  if (name === '<source>' && isArtifactId(value)) return value;
+function sourceArgument(value: string, name: string, allowArtifact = false) {
+  if (allowArtifact && isArtifactId(value)) return value;
   if (isUrl(value)) {
     try {
       appUrl(value);
@@ -42,7 +51,7 @@ function sourceArgument(value: string, name: '<source>' | '--source') {
     invalidArgument(
       name,
       value,
-      name === '<source>'
+      allowArtifact
         ? 'an HTML file, HTTP localhost app, or artifact ID'
         : 'an HTML file or HTTP localhost app',
     );
@@ -72,19 +81,19 @@ export async function wait(
   let result: WaitResult | undefined;
   for await (const frame of await client.wait(input)) {
     if (frame.event === 'opened')
-      announce(frame, !frame.ended && !flags.has('no-open'), !input.openOnly);
+      announce(frame, !frame.ended && !flags.has(noOpen.name), !input.openOnly);
     else result = frame.result;
   }
   ensure(result, 'The wait ended without a result', 'ERROR');
   await output(
     result,
-    result.status === undefined ? openedText(result) : undefined,
-    flags.has('json'),
+    result.status === 'opened' ? openedText(result) : undefined,
+    flags.has(globalOptions.json.name),
   );
 }
 
 async function runWait(input: Input<'wait'>, options: Options) {
-  const source = sourceArgument(input.source, '<source>');
+  const source = sourceArgument(input.source, '<source>', true);
   return wait(
     (await service(options.directory)).client,
     { ...input, source },
@@ -154,7 +163,13 @@ export const agentRunners: { [K in AgentName]: Runner<K> } = {
   release: command('release'),
   rebind: (input, options) =>
     command('rebind')(
-      { ...input, source: sourceArgument(input.source, '--source') },
+      {
+        ...input,
+        source: sourceArgument(
+          input.source,
+          '--' + cliFlagName('rebind', 'source'),
+        ),
+      },
       options,
     ),
   transfer: command('transfer'),

@@ -1,5 +1,5 @@
 import type { Input } from '@humagent/contracts/operations';
-import type { SavedReview } from '@humagent/contracts/schemas';
+import type { SavedReview, SentReview } from '@humagent/contracts/schemas';
 import {
   changeInput,
   continueChanges,
@@ -29,8 +29,8 @@ export interface DraftController {
 
 export interface DraftEditor {
   readonly plugin: Plugin;
-  draft?: SavedReview;
-  sent?: SavedReview;
+  draft?: SavedReview | SentReview;
+  sent?: SentReview;
   readonly relatedTo?: string;
   readonly error: Signal<string>;
   submitting?: boolean;
@@ -122,7 +122,8 @@ async function saveConfirmation(
     editor.confirmation = undefined;
   });
   editor.confirmation = undefined;
-  const { pending, sent } = reply.artifact;
+  const { pending, sent } = (session.snapshot() ?? reply).artifact;
+  // Keep the accepted draft context so the editor can switch to its read-only review.
   editor.draft =
     pending.find(({ id }) => id === reply.reviewId) ??
     (request.mode === 'collect'
@@ -139,7 +140,7 @@ async function reconcileConfirmation(
   const { pending, sent } = (await session.view()).artifact;
   if (view.active() !== editor) return false;
   if (earlier.mode === 'collect') {
-    const saved = [...pending, ...sent].find(
+    const saved = pending.find(
       ({ confirmationId }) => confirmationId === earlier.operation,
     );
     if (!saved) await saveConfirmation(session, editor, earlier);

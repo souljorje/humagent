@@ -67,7 +67,17 @@ export function ownerView(artifact: Artifact): OwnerView {
     ),
     pending: [...artifact.drafts],
     sent: artifact.submissions.flatMap(({ id, reviews }) =>
-      reviews.map((review) => ({ ...review, submission: id })),
+      reviews.map(
+        ({
+          local: _local,
+          confirmationId: _confirmationId,
+          key: _key,
+          ...review
+        }) => ({
+          ...review,
+          submission: id,
+        }),
+      ),
     ),
     instructions: artifact.submissions.flatMap(({ id, instruction }) =>
       instruction && !instruction.cleared

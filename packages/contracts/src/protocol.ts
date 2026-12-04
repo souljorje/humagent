@@ -8,9 +8,9 @@ export type {
   Review,
   Summary,
   Target,
-} from '@humagent/contracts/schemas';
-export type { AgentState } from '@humagent/contracts/schemas';
-export type { Json } from '@humagent/contracts/schemas';
+} from './schemas';
+export type { AgentState } from './schemas';
+export type { Json } from './schemas';
 export type {
   AgentView,
   DeliveredFeedback as Feedback,
@@ -21,11 +21,11 @@ export type {
   StatusResult,
   WaitEvent,
   WaitResult,
-} from '@humagent/contracts/wire';
-export { PROTOCOL_VERSION } from '@humagent/contracts/wire';
-export type { AttemptConflict } from '@humagent/contracts/schemas';
-import type { Input, Output } from '@humagent/contracts/operations';
-import type { AgentName } from '@humagent/contracts/roles';
+} from './wire';
+export { PROTOCOL_VERSION } from './wire';
+export type { AttemptConflict } from './schemas';
+import type { Input, Output } from './operations';
+import type { AgentName } from './roles';
 
 export type { AgentName };
 export type AgentInput<K extends AgentName> = Input<K>;
@@ -36,4 +36,4 @@ export {
   errorBody as errorBodySchema,
   review as reviewSchema,
   waitResult as waitResultSchema,
-} from '@humagent/contracts/schemas';
+} from './schemas';

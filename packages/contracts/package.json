@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./protocol": "./src/protocol.ts",
     "./wire": "./src/wire.ts",
     "./operations": "./src/operations.ts",
     "./schemas": "./src/schemas.ts",

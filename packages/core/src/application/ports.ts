@@ -1,7 +1,6 @@
 import type { Roles } from '@humagent/contracts/roles';
 import type {
   ArtifactReadError,
-  AttemptConflict,
   LiveSnapshot,
   OpenedArtifact,
   Source,
@@ -49,11 +48,6 @@ export interface Waiters {
     signal: WaitSignal,
     onAbort: (waiter: Waiter) => void,
   ): Waiter;
-  conflictCommands(
-    id: string,
-    from: string,
-    to: string,
-  ): Pick<AttemptConflict, 'transferCommand' | 'waitCommand'>;
 }
 
 export type SourceTarget =

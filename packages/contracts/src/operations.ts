@@ -1,3 +1,4 @@
+import { ensure } from '@humagent/shared';
 import {
   type AnySchema,
   asyncIteratorObject,
@@ -41,20 +42,38 @@ function reply<S extends z.ZodMiniType>(_schema: S) {
   return trustedOutput<Infer<S>>((output) => output);
 }
 
-interface CliOptions<Field extends string = string> {
-  readonly positional?: { readonly field: Field };
-  readonly flags?: readonly {
-    readonly field: Field;
+interface CliOptions<Field extends string> {
+  readonly positional?: Field;
+  readonly rename?: Readonly<Partial<Record<Field, string>>>;
+}
+
+interface CliMetadata {
+  readonly positional?: string;
+  readonly flags: readonly {
+    readonly field: string;
     readonly name: string;
   }[];
+}
+
+function cliMetadata(
+  shape: z.ZodMiniObject['shape'],
+  { positional, rename = {} }: CliOptions<string>,
+): CliMetadata {
+  const flags = Object.keys(shape)
+    .filter((field) => field !== positional)
+    .map((field) => ({
+      field,
+      name:
+        rename[field] ??
+        field.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()),
+    }));
+  return { positional, flags };
 }
 
 const nonempty = () => z.string().check(z.minLength(1));
 const artifact = () => identifier.check(z.meta({ description: 'Artifact ID' }));
 const attempt = () =>
   identifier.check(z.meta({ description: 'Processing attempt ID' }));
-const attemptFlag = { name: 'attempt', field: 'attempt' } as const;
-const artifactPosition = { field: 'artifact' } as const;
 const pageNumber = z.string().check(z.regex(/^\d{1,9}$/));
 const networkFlag = z
   .optional(z.boolean())
@@ -62,7 +81,7 @@ const networkFlag = z
 
 interface CapabilityMetadata {
   readonly description: string;
-  readonly cli?: CliOptions;
+  readonly cli?: CliMetadata;
 }
 
 const [describe, getDescription] = defineMeta(
@@ -79,7 +98,7 @@ function capability<S extends z.ZodMiniObject, O extends AnySchema>(
   return oc
     .input(input as Schema<ReadonlyData<z.input<S>>, ReadonlyData<z.output<S>>>)
     .output(output)
-    .meta(describe({ description, cli }));
+    .meta(describe({ description, cli: cli && cliMetadata(input.shape, cli) }));
 }
 
 export const contract = oc.errors(rpcErrors).router({
@@ -107,13 +126,8 @@ export const contract = oc.errors(rpcErrors).router({
     asyncIteratorObject(waitEvent as Schema<WaitEvent, WaitEvent>),
     'Open an HTML file or localhost app, complete a receipt, and wait for feedback.',
     {
-      positional: { field: 'source' },
-      flags: [
-        attemptFlag,
-        { name: 'done', field: 'done' },
-        { name: 'network', field: 'network' },
-        { name: 'no-wait', field: 'openOnly' },
-      ],
+      positional: 'source',
+      rename: { openOnly: 'no-wait' },
     },
   ),
   status: capability(
@@ -122,7 +136,7 @@ export const contract = oc.errors(rpcErrors).router({
     }),
     reply(statusResult),
     'Show all artifacts or one artifact.',
-    { positional: { field: 'artifact' } },
+    { positional: 'artifact' },
   ),
   end: capability(
     z.strictObject({
@@ -135,16 +149,13 @@ export const contract = oc.errors(rpcErrors).router({
     }),
     reply(endedView),
     'End an artifact and retain accepted work.',
-    {
-      positional: { field: 'artifact' },
-      flags: [{ name: 'discard', field: 'discard' }],
-    },
+    { positional: 'artifact' },
   ),
   clean: capability(
     z.strictObject({ artifact: z.optional(artifact()) }),
     reply(cleanResult),
     'Remove reported work and empty ended artifacts.',
-    { positional: artifactPosition },
+    { positional: 'artifact' },
   ),
   rebind: capability(
     z.strictObject({
@@ -156,13 +167,7 @@ export const contract = oc.errors(rpcErrors).router({
     }),
     reply(agentView),
     'Bind an artifact to a new source.',
-    {
-      positional: artifactPosition,
-      flags: [
-        { name: 'source', field: 'source' },
-        { name: 'network', field: 'network' },
-      ],
-    },
+    { positional: 'artifact' },
   ),
   report: capability(
     z.strictObject({
@@ -184,17 +189,7 @@ export const contract = oc.errors(rpcErrors).router({
     }),
     reply(agentView),
     'Report an outcome for one review or instruction in a receipt.',
-    {
-      positional: artifactPosition,
-      flags: [
-        attemptFlag,
-        { name: 'receipt', field: 'receipt' },
-        { name: 'review', field: 'review' },
-        { name: 'instruction', field: 'instruction' },
-        { name: 'state', field: 'state' },
-        { name: 'note', field: 'note' },
-      ],
-    },
+    { positional: 'artifact' },
   ),
   transfer: capability(
     z.strictObject({
@@ -206,19 +201,13 @@ export const contract = oc.errors(rpcErrors).router({
     }),
     reply(agentView),
     'Transfer unfinished work to a new processing attempt.',
-    {
-      positional: artifactPosition,
-      flags: [
-        { name: 'from', field: 'attempt' },
-        { name: 'to', field: 'to' },
-      ],
-    },
+    { positional: 'artifact', rename: { attempt: 'from' } },
   ),
   release: capability(
     z.strictObject({ artifact: artifact(), attempt: attempt() }),
     reply(agentView),
     'Release a processing attempt and return unfinished work to the queue.',
-    { positional: artifactPosition, flags: [attemptFlag] },
+    { positional: 'artifact' },
   ),
   query: capability(
     z.strictObject({
@@ -243,16 +232,7 @@ export const contract = oc.errors(rpcErrors).router({
     }),
     reply(queryResult),
     'Read a bounded page of accepted work.',
-    {
-      positional: artifactPosition,
-      flags: [
-        { name: 'submission', field: 'submission' },
-        { name: 'tool', field: 'tool' },
-        { name: 'state', field: 'state' },
-        { name: 'limit', field: 'limit' },
-        { name: 'cursor', field: 'cursor' },
-      ],
-    },
+    { positional: 'artifact' },
   ),
   stop: capability(
     z.strictObject({}),
@@ -327,4 +307,15 @@ export function cliCapability<K extends Name>(name: K) {
     ...getDescription(procedure)!,
     input: procedure['~orpc'].inputSchemas![0] as z.ZodMiniType<Input<K>>,
   };
+}
+
+export function cliFlagName<K extends Name>(
+  operation: K,
+  field: Extract<keyof Input<K>, string>,
+) {
+  const flag = cliCapability(operation).cli?.flags.find(
+    (item) => item.field === field,
+  );
+  ensure(flag, `Unknown CLI flag for ${operation}.${field}`, 'ERROR');
+  return flag.name;
 }

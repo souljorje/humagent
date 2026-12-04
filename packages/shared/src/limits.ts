@@ -1,4 +1,5 @@
 export const LIMITS = {
+  rpcBody: 256 * 1024,
   pending: 100,
   feedback: 2000,
   feedbackPerReceipt: 100,

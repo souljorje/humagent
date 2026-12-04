@@ -57,3 +57,4 @@ Change the glossary first when a name changes.
 | workspace package | A private package that defines the imports available to other packages in this repository. |
 | shared package | Constants and pure helpers that use Web-standard APIs. |
 | contracts | Schemas, inferred types, and operation definitions for stored data and messages. |
+| `LIMIT_REACHED` | The error code when a write exceeds an artifact limit. |

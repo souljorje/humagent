@@ -1,4 +1,4 @@
-import { DEFAULT_ERROR_CODE } from '@humagent/shared';
+import { DEFAULT_ERROR_CODE, LIMITS } from '@humagent/shared';
 
 import { attemptConflict } from './schemas';
 
@@ -21,17 +21,17 @@ export const rpcErrors = {
   INVALID_JSON: rpcError(400, 'Malformed JSON'),
   INVALID_PATH: rpcError(400),
   INVALID_SELECTION: rpcError(400),
+  LIMIT_REACHED: rpcError(413),
   LISTENER_ACTIVE: { status: 409, data: attemptConflict },
   NOT_FOUND: rpcError(404),
   OPERATION_CONFLICT: rpcError(409),
   PROTOCOL_MISMATCH: rpcError(409),
-  SESSION_FULL: rpcError(413),
   SERVER_ACTIVE: rpcError(409),
   STALE_ATTEMPT: rpcError(409),
   STALE_DRAFT: rpcError(409),
   STALE_MODE: rpcError(409),
   STALE_RECEIPT: rpcError(409),
-  TOO_LARGE: rpcError(413, 'Body exceeds 256 KiB'),
+  TOO_LARGE: rpcError(413, `Body exceeds ${LIMITS.rpcBody / 1024} KiB`),
   UNAUTHORIZED: rpcError(401),
   UPGRADE_REQUIRED: rpcError(426),
   UPSTREAM: rpcError(502),

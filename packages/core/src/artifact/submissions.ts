@@ -74,7 +74,7 @@ export function appendSubmission(artifact: Artifact, submission: Submission) {
   ensure(
     artifact.submissions.length < LIMITS.feedback,
     'Submission limit reached',
-    'SESSION_FULL',
+    'LIMIT_REACHED',
   );
   return {
     ...artifact,

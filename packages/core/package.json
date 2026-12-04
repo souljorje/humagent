@@ -19,7 +19,9 @@
     "./sources": "./src/application/sources.ts"
   },
   "dependencies": {
-    "@humagent/contracts": "workspace:*",
     "@humagent/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@humagent/contracts": "workspace:*"
   }
 }

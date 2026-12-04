@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { cliFlagName } from '@humagent/contracts/operations';
 import { demoSource, EXAMPLES } from '@humagent/local/assets';
 import { createServer } from '@humagent/local/server';
 import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
@@ -8,7 +9,7 @@ import { commentTool, formTool } from '@humagent/shared';
 import textEdit from '@humagent/workspace/text-edit.json';
 
 import { wait } from './agent';
-import { invalidArgument, noOpen, type Options } from './options';
+import { globalOptions, invalidArgument, type Options } from './options';
 import { output } from './output';
 import { service } from './service';
 
@@ -28,14 +29,6 @@ export const local = {
   },
   demo: {
     description: 'Open the editable demo.',
-    flags: [
-      {
-        name: 'network',
-        type: 'boolean',
-        description: 'Allow external resources in trusted HTML.',
-      },
-      noOpen,
-    ],
     run: demo,
   },
   tools: {
@@ -52,7 +45,7 @@ async function tools(_argument: string | undefined, { flags }: Options) {
   const text = TOOLS.map(
     ({ id, label, guidance }) => `${label} (${id})\n  ${guidance}`,
   ).join('\n\n');
-  await output(TOOLS, text, flags.has('json'));
+  await output(TOOLS, text, flags.has(globalOptions.json.name));
 }
 
 async function demo(_argument: string | undefined, options: Options) {
@@ -63,7 +56,7 @@ async function demo(_argument: string | undefined, options: Options) {
     {
       source,
       openOnly: true,
-      network: options.flags.has('network'),
+      network: options.flags.has(cliFlagName('wait', 'network')),
     },
     options,
   );

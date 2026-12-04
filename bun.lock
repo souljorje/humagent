@@ -89,8 +89,10 @@
       "name": "@humagent/core",
       "version": "0.0.0",
       "dependencies": {
-        "@humagent/contracts": "workspace:*",
         "@humagent/shared": "workspace:*",
+      },
+      "devDependencies": {
+        "@humagent/contracts": "workspace:*",
       },
     },
     "packages/server": {

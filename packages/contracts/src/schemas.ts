@@ -227,7 +227,7 @@ const storedArtifact = z.readonly(
   }),
 );
 
-export const ARTIFACT_FORMAT = 9;
+export const ARTIFACT_FORMAT = 10;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,
@@ -260,8 +260,7 @@ export const attemptConflict = z.strictObject({
   attempt: identifier,
   unfinishedReceipts: z.boolean(),
   waiting: z.boolean(),
-  transferCommand: z.string(),
-  waitCommand: z.string(),
+  replacement: identifier,
 });
 export type AttemptConflict = Infer<typeof attemptConflict>;
 
@@ -276,10 +275,7 @@ const feedbackBatch = z.object({
   reviews: z.readonly(z.array(review)),
 });
 
-const openOnlyResult = z.object({
-  ...opened.shape,
-  status: z.optional(z.never()),
-});
+const openOnlyResult = z.extend(opened, { status: z.literal('opened') });
 
 /** What a wait returns when the owner sends feedback. */
 export const delivery = z.object({
@@ -291,14 +287,13 @@ export const delivery = z.object({
   feedback: z.readonly(z.array(feedbackBatch)),
 });
 
-export const waitResult = z.union([
+export const waitResult = z.discriminatedUnion('status', [
+  openOnlyResult,
   delivery,
   z.object({
     ...waitArtifact,
-    status: z.enum(['ended', 'interrupted']),
+    status: z.enum(['ended', 'interrupted', 'completed']),
   }),
-  z.object({ ...waitArtifact, status: z.literal('completed') }),
-  openOnlyResult,
 ]);
 
 export const waitEvent = z.discriminatedUnion('event', [
@@ -334,7 +329,10 @@ const instructionResult = z.object({
   instruction: z.string(),
   outcome: z.optional(outcome),
 });
-const sentReview = z.extend(acceptedContent, { submission: z.string() });
+const sentReview = z.extend(
+  z.omit(acceptedContent, { local: true, confirmationId: true, key: true }),
+  { submission: z.string() },
+);
 const ownerView = z.extend(artifactView, {
   mode: feedbackMode,
   instructionVersion: count,
@@ -416,6 +414,7 @@ const liveMessage = z.discriminatedUnion('event', [
   z.object({ event: z.literal('revision'), revision: z.string() }),
 ]);
 
+export type SentReview = Infer<typeof sentReview>;
 export type OwnerSnapshot = Infer<typeof ownerSnapshot>;
 export type OwnerView = Infer<typeof ownerView>;
 export type AgentState = Infer<typeof agentState>;

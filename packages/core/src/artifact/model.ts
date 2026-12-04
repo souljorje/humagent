@@ -166,7 +166,7 @@ function saveDraft(artifact: Artifact, write: WriteOf<'saveDraft'>): Result {
     ensure(
       drafts.length < LIMITS.pending,
       'Draft limit reached',
-      'SESSION_FULL',
+      'LIMIT_REACHED',
     );
   }
   return saveReview(
@@ -282,7 +282,7 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
     ensure(
       draft || artifact.drafts.length < LIMITS.pending,
       'Draft limit reached',
-      'SESSION_FULL',
+      'LIMIT_REACHED',
     );
     return saveReview(
       artifact,

@@ -5,6 +5,7 @@ import {
 } from '@humagent/contracts/errors';
 import { contract, type Name } from '@humagent/contracts/operations';
 import {
+  LIVE_HEARTBEAT_MS,
   privateHeaders,
   PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
@@ -33,7 +34,12 @@ import {
 } from '@humagent/core/lifecycle';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import { rebind } from '@humagent/core/sources';
-import { cloneJson, errorMessage, OperationError } from '@humagent/shared';
+import {
+  cloneJson,
+  errorMessage,
+  LIMITS,
+  OperationError,
+} from '@humagent/shared';
 import { implement, ORPCError } from '@orpc/server';
 import { BodyLimitPlugin, RPCHandler } from '@orpc/server/fetch';
 import type { Env, Hono } from 'hono';
@@ -131,11 +137,13 @@ export function registerRpc<E extends Env>(
     errorStatuses: rpcErrorStatuses,
     plugins: [
       new BodyLimitPlugin({
-        maxBodySize: 256 * 1024,
+        maxBodySize: LIMITS.rpcBody,
         error: () => new ORPCError('TOO_LARGE', rpcErrors.TOO_LARGE),
       }),
     ],
-    toFetchResponse: { eventStream: { keepAlive: { interval: 5000 } } },
+    toFetchResponse: {
+      eventStream: { keepAlive: { interval: LIVE_HEARTBEAT_MS } },
+    },
     interceptors: [
       async ({ next, ...options }) => {
         try {

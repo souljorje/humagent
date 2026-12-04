@@ -25,6 +25,7 @@ Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to re
 
 | Result | Action |
 | --- | --- |
+| `opened` | Use the private URL from the result. The command exited after opening the page with `--no-wait`. |
 | `feedback` | Process the named work and report its outcomes. |
 | `completed` | The command reported the receipt with `--done` and `--no-wait`. |
 | `ended` | Stop waiting. An ended artifact can still have queued work. |
@@ -43,7 +44,7 @@ humagent query ARTIFACT --tool comment --state blocked --limit 10
 
 Use either `--review REVIEW` or `--instruction SUBMISSION` per report. Use the receipt's attempt. Outcome states are **Completed**, **Blocked**, and **Failed**.
 
-A wait conflict includes `artifact`, `attempt`, `unfinishedReceipts`, and `waiting` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
+A CLI wait conflict includes `artifact`, `attempt`, `unfinishedReceipts`, and `waiting` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
 
 Release returns unfinished work to the queue. Transfer also assigns the next attempt. Both invalidate the old receipts. The runtime advances a generation at each claim or transfer.
 
@@ -110,7 +111,7 @@ humagent server --port N
 
 The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding. App URLs with the same port share one binding across loopback names. The proxy uses the Host from the recorded binding.
 
-Artifact files live under `artifacts/` and use format 9. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+Artifact files live under `artifacts/` and use format 10. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
 
 The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, outcomes, or active processing attempt.
 
@@ -164,20 +165,23 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 5 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 5`.
-Protocol 5 names the durable record `artifact` in agent inputs, wait events, and owner snapshots. Status lists use `artifacts`.
+Protocol 6 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 6`.
+The runtime refuses incompatible protocol versions.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
 The oRPC envelope carries the input or result in `json`. RPC requests have a 256 KiB body limit.
-On an RPC error, `json` contains a stable `code` and a readable `message`. Wait conflicts carry their fields in `data`.
+On an RPC error, `json` contains a stable `code` and a readable `message`.
+Both wait conflict codes carry the replacement attempt ID in `data.replacement`. The CLI uses that ID to build the recovery commands.
 The clients send each write once.
 
 Use `errorBodySchema` and `ErrorBody` from `humagent/protocol` for JSON errors from non-RPC routes, such as page and open routes.
 These errors contain `error` and `message` at the top level.
 
-Wait streams events over server-sent events. When a page opens, wait yields `opened` before it yields `result`.
+Wait streams events over server-sent events. When a page opens, wait yields `event: 'opened'` before it yields `event: 'result'`.
+Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v5`.
+The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v6`.
+Sent reviews omit `local`, `confirmationId`, and `key`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.
 `AgentOutput<'wait'>` describes one wait event. The CLI prints the result as JSON when you use `--json`.

@@ -499,6 +499,7 @@
                   "!@humagent/local/sources",
                   "!@humagent/local/version",
                   "!@humagent/workspace/text-edit.json",
+                  "!@humagent/contracts/errors",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "!node:*/**",
@@ -508,48 +509,6 @@
                   "./**/../**"
                 ],
                 "message": "Import only from this layer and its declared package entry points."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/protocol.ts"
-      ],
-      "rules": {
-        "typescript/consistent-type-imports": [
-          "error",
-          {
-            "disallowTypeAnnotations": true
-          }
-        ],
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": [
-                  "*",
-                  "!./**",
-                  "!@humagent/contracts/roles",
-                  "!@humagent/contracts/wire",
-                  "!@humagent/contracts/operations",
-                  "!@humagent/contracts/schemas",
-                  "./..",
-                  "./../**",
-                  "./**/..",
-                  "./**/../**"
-                ],
-                "message": "Import only from this layer and its declared package entry points."
-              }
-            ],
-            "paths": [
-              {
-                "name": "@humagent/contracts/operations",
-                "allowTypeImports": true,
-                "message": "Import only the types from this entry point."
               }
             ]
           }

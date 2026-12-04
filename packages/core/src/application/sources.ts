@@ -134,7 +134,7 @@ function checkWait(
     attempt: current,
     unfinishedReceipts: hasUnfinishedReceipts(artifact),
     waiting,
-    ...ports.waiters.conflictCommands(artifact.id, current, replacement),
+    replacement,
   };
   throw new OperationError(
     attempt ? 'LISTENER_ACTIVE' : 'ATTEMPT_CONFLICT',
@@ -179,7 +179,7 @@ async function openOnly(
   checkExplicitAttempt(current.attempt?.id, attempt);
   const opened = page.opened(target?.kind === 'url' ? target.entry : undefined);
   change(ports, current, { type: 'open' });
-  return { opened, result: Promise.resolve(opened) };
+  return { opened, result: Promise.resolve({ ...opened, status: 'opened' }) };
 }
 
 function interrupt(ports: ApplicationPorts, id: string, waiter: Waiter) {

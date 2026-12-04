@@ -53,6 +53,7 @@ These principles constrain every change. [Architecture](architecture.md) describ
 - Delivery can repeat. Stable IDs and exact receipts prevent double processing.
 - A reconnecting client loads a fresh snapshot of the runtime's state. It does not depend on each notification.
 - Identify the stored format and the protocol version. Report unsupported or damaged data clearly, and keep it on disk. Never replace it with empty state.
+- Bump the protocol version for each wire shape change. Bump the stored format version for each stored shape change.
 - Breaking changes are allowed. Do not add migrations, adapters, or compatibility copies.
 - Do not add compatibility code: fallbacks, aliases, deprecated fields, or handling for older data, protocols, or runtimes.
 

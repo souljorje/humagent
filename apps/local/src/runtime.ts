@@ -212,10 +212,6 @@ function identifySource(input: string): SourceTarget {
   return { kind: 'url', value: source, entry, host };
 }
 
-function shellQuote(value: string) {
-  return "'" + value.replaceAll("'", "'\\''") + "'";
-}
-
 function applicationPorts(runtime: Runtime): ApplicationPorts {
   const ports: ApplicationPorts = {
     roles,
@@ -243,13 +239,6 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
     waiters: {
       current: (id) => runtime.waiting.get(id),
       reserve: (id, signal, onAbort) => reserve(runtime, id, signal, onAbort),
-      conflictCommands: (id, from, to) => {
-        const home = shellQuote(runtime.directory);
-        return {
-          transferCommand: `humagent transfer ${id} --from ${from} --to ${to} --home ${home}`,
-          waitCommand: `humagent wait ${id} --attempt ${to} --home ${home}`,
-        };
-      },
     },
     runtime: {
       closing: () => !!runtime.closing,

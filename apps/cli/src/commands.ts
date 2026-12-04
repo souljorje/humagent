@@ -1,4 +1,4 @@
-import { cliCapability } from '@humagent/contracts/operations';
+import { cliCapability, cliFlagName } from '@humagent/contracts/operations';
 import type { AgentName } from '@humagent/contracts/roles';
 import { ensure } from '@humagent/shared';
 import { toJSONSchema } from 'zod/mini';
@@ -36,7 +36,7 @@ function shape(property: {
 function agentEntry<K extends AgentName>(name: K): Command {
   const operation = cliCapability(name);
   const { properties, required } = toJSONSchema(operation.input);
-  const field = operation.cli?.positional?.field;
+  const field = operation.cli?.positional;
   const position = field ? properties?.[field] : undefined;
   const positional = field && {
     field,
@@ -102,9 +102,20 @@ function agentEntry<K extends AgentName>(name: K): Command {
   };
 }
 
+const wait = agentEntry('wait');
+const network = cliFlagName('wait', 'network');
+
 export const commands = new Map<string, Command>([
   ...(Object.keys(agentRunners) as AgentName[]).map(
-    (name) => [name, agentEntry(name)] as const,
+    (name) => [name, name === 'wait' ? wait : agentEntry(name)] as const,
   ),
-  ...Object.entries(local),
+  ...Object.entries({
+    ...local,
+    demo: {
+      ...local.demo,
+      flags: wait.flags.filter(
+        ({ name }) => name === network || name === noOpen.name,
+      ),
+    },
+  }),
 ]);
