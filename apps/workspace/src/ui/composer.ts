@@ -8,7 +8,7 @@ import {
   showWriteError,
   writeBlock,
 } from '#workspace/core/session';
-import { createElement, setText } from '#workspace/dom';
+import { createElement, isComposing, setText } from '#workspace/dom';
 
 import {
   autosize,
@@ -390,7 +390,7 @@ export function createComposer(
     if (
       !(event instanceof KeyboardEvent) ||
       event.defaultPrevented ||
-      event.isComposing ||
+      isComposing(event) ||
       view.composing ||
       event.key !== 'Enter' ||
       !(event.ctrlKey || event.metaKey) ||

@@ -7,10 +7,10 @@ import {
   type ArtifactReadError,
 } from '@humagent/contracts/schemas';
 import type { Artifact } from '@humagent/core/artifact';
+import { ensure, OperationError } from '@humagent/core/errors';
 import type { ArtifactStorage } from '@humagent/core/ports';
 import { errorMessage, isArtifactId } from '@humagent/shared';
 
-import { ensure, OperationError } from '#local/errors';
 import { writeJson } from '#local/storage';
 
 import { readArtifact } from './record';

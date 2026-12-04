@@ -69,7 +69,11 @@ async function run(options: Options) {
     return;
   }
   const [first] = positional;
-  if (!first || flags.has(globalOptions.help.name)) {
+  if (
+    !first ||
+    first === globalOptions.help.name ||
+    flags.has(globalOptions.help.name)
+  ) {
     console.log(help());
     return;
   }

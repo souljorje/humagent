@@ -4,8 +4,8 @@ import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
 import type { Artifact } from '@humagent/core/artifact';
+import { ensure, OperationError } from '@humagent/core/errors';
 
-import { ensure, OperationError } from '#local/errors';
 import type { Fallback } from '#local/listener';
 
 export { appUrl } from '#local/app-url';

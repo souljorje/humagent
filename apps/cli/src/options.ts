@@ -19,6 +19,7 @@ export interface Flag {
   readonly name: string;
   readonly type: 'string' | 'boolean';
   readonly description: string;
+  readonly short?: string;
   readonly value?: string;
   readonly expected?: string;
 }
@@ -38,11 +39,13 @@ export const globalOptions = {
   },
   help: {
     name: 'help',
+    short: '-h',
     type: 'boolean',
     description: 'Show this help.',
   },
   version: {
     name: 'version',
+    short: '-v',
     type: 'boolean',
     description: 'Show the installed version.',
   },
@@ -62,6 +65,11 @@ export const END_OF_OPTIONS = '--';
 export const POSITIONAL_ARGUMENT = 'Positional argument';
 export const SERVER_COMMAND = 'server';
 const LISTED_FLAG = `a flag listed by humagent ${flagArgument(globalOptions.help.name)}`;
+const shortFlags = new Map(
+  globalFlags.flatMap(({ short, name }) =>
+    short ? [[short, flagArgument(name)] as const] : [],
+  ),
+);
 
 export interface Options {
   flags: ReadonlyMap<string, string>;
@@ -77,11 +85,12 @@ export function parse(
   const flags = new Map<string, string>();
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!;
-    if (arg === END_OF_OPTIONS) {
+    const token = args[i]!;
+    if (token === END_OF_OPTIONS) {
       positional.push(...args.slice(i + 1));
       break;
     }
+    const arg = shortFlags.get(token) ?? token;
     if (!arg.startsWith('-')) {
       positional.push(arg);
       continue;

@@ -5,9 +5,9 @@ import path from 'node:path';
 
 import { JSON_MIME } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
+import { ensure } from '@humagent/core/errors';
 
 import type { DocumentAssets } from '#local/assets';
-import { ensure } from '#local/errors';
 import { checkSegments } from '#local/paths';
 import {
   CONTENT_LENGTH_HEADER,

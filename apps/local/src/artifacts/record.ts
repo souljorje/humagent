@@ -3,9 +3,9 @@ import {
   ARTIFACT_FORMAT,
   artifactFile,
 } from '@humagent/contracts/schemas';
+import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';
 
-import { ensure } from '#local/errors';
 import { object } from '#local/validation';
 
 const INVALID_RECEIPT_MEMBERSHIP = 'Invalid stored receipt membership';

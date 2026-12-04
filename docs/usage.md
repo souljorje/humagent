@@ -2,6 +2,9 @@
 
 Open an existing local page or an agent-generated interface. See the [quick start](../README.md#quick-start).
 
+Humagent supports Chrome 128+, Edge 128+, Firefox 147+, and Safari 26.2+ on desktop.
+Support for `currententrychange` and `caretPositionFromPoint()` sets these minimum versions. [Navigation event support](https://caniuse.com/mdn-api_navigation_currententrychange_event), [caret position support](https://caniuse.com/mdn-api_document_caretpositionfrompoint).
+
 ## Connect an agent
 
 Start from your agent with `/humagent ./page.html` or `/humagent http://localhost:3000`. The agent opens the page and waits for your feedback.

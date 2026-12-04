@@ -7,8 +7,7 @@ import {
   privateHeaders,
   rpcResponseHeaders,
 } from '@humagent/contracts/wire';
-
-import { OperationError } from '#local/errors';
+import { OperationError } from '@humagent/core/errors';
 
 export const HTML_MIME = 'text/html';
 export const HTML_UTF8 = `${HTML_MIME}; charset=utf-8`;

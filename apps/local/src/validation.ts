@@ -1,7 +1,6 @@
 import type { ObjectValue } from '@humagent/contracts/schemas';
+import { ensure } from '@humagent/core/errors';
 import { isObjectValue } from '@humagent/shared';
-
-import { ensure } from '#local/errors';
 
 export function object(
   value: unknown,

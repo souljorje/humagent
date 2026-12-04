@@ -3,8 +3,8 @@ import { minimumRuntime, version } from '@humagent/local/version';
 import { commands } from './commands';
 import { type Flag, flagArgument, globalFlags } from './options';
 
-function flagLabel({ name, value }: Flag) {
-  const label = flagArgument(name);
+function flagLabel({ name, short, value }: Flag) {
+  const label = (short ? `${short}, ` : '') + flagArgument(name);
   return value ? `${label} <${value}>` : label;
 }
 

@@ -1,7 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 
-import { ensure, OperationError } from '#local/errors';
+import { ensure, OperationError } from '@humagent/core/errors';
+
 import { CONTENT_ENCODING_HEADER } from '#local/response';
 
 import { DOCUMENT_LIMIT, documentLimitMessage } from './documents';

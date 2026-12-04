@@ -7,8 +7,7 @@ import {
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
 import type { Actor, Owner } from '@humagent/core/access';
-
-import { ensure } from '#local/errors';
+import { ensure } from '@humagent/core/errors';
 
 export const INVALID_ORIGIN = 'Invalid origin';
 const UNAUTHORIZED = 'Unauthorized';

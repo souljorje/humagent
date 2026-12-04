@@ -2,9 +2,9 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { getRequestListener, RequestError } from '@hono/node-server';
+import { OperationError } from '@humagent/core/errors';
 import type { Hono } from 'hono';
 
-import { OperationError } from '#local/errors';
 import { fail } from '#local/response';
 
 import {

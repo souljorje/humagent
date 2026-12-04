@@ -10,6 +10,7 @@
   },
   "exports": {
     "./artifact": "./src/artifact/index.ts",
+    "./errors": "./src/errors.ts",
     "./access": "./src/application/access.ts",
     "./delivery": "./src/application/delivery.ts",
     "./drafts": "./src/application/drafts.ts",

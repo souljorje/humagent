@@ -1,8 +1,0 @@
-import type { ErrorCode } from '@humagent/contracts/errors';
-import {
-  ensure as assert,
-  OperationError as SharedOperationError,
-} from '@humagent/shared';
-
-export const ensure: typeof assert<ErrorCode> = assert;
-export const OperationError = SharedOperationError<ErrorCode>;

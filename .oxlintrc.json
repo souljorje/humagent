@@ -395,6 +395,7 @@
                   "!@humagent/client",
                   "!@humagent/server/rpc",
                   "!@humagent/core/artifact",
+                  "!@humagent/core/errors",
                   "!@humagent/core/access",
                   "!@humagent/core/delivery",
                   "!@humagent/core/drafts",

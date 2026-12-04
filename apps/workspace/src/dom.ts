@@ -9,6 +9,11 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
   if (dataset) Object.assign(element.dataset, dataset);
   return Object.assign(element, properties);
 }
+
+/** WebKit bug 165004: Safari can report IME confirmation with key code 229 and `isComposing` false. */
+export const isComposing = (event: KeyboardEvent) =>
+  event.isComposing || event.keyCode === 229;
+
 /** Write text only when it changes, so live regions do not announce it again. */
 export function setText(el: Element, text: string) {
   if (el.textContent !== text) el.textContent = text;

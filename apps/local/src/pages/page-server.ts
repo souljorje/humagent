@@ -16,12 +16,12 @@ import {
   OWNER_POLICY_CLOSE,
 } from '@humagent/contracts/wire';
 import type { Owner } from '@humagent/core/access';
+import { ensure } from '@humagent/core/errors';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 
 import { ASSET_PREFIX, type Assets } from '#local/assets';
 import { authenticateLive } from '#local/auth';
-import { ensure } from '#local/errors';
 import { closeListener, type Env, listen } from '#local/listener';
 import { checkEntryPath, isReserved, requestPath } from '#local/paths';
 import {

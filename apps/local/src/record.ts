@@ -9,8 +9,7 @@ import {
   directoryRecord,
   type ServerRecord,
 } from '@humagent/contracts/local';
-
-import { ensure } from '#local/errors';
+import { ensure } from '@humagent/core/errors';
 
 import { writeJson } from './storage';
 

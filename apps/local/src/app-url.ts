@@ -1,4 +1,4 @@
-import { ensure } from '#local/errors';
+import { ensure } from '@humagent/core/errors';
 
 import { checkEntryPath, hasControlCharacter } from './paths';
 
@@ -34,7 +34,7 @@ export function tryAppUrl(value: string): URL | undefined {
   }
 }
 
-/** Read the session source, entry path, and configured Host from one URL. */
+/** Read the artifact source, entry path, and configured Host from one URL. */
 export function appTarget(value: string) {
   const { url, host } = parseAppUrl(value);
   return {

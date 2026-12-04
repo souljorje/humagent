@@ -2,8 +2,7 @@
 import type { IncomingMessage } from 'node:http';
 
 import { RESERVED_PATH } from '@humagent/contracts/wire';
-
-import { ensure, OperationError } from '#local/errors';
+import { ensure, OperationError } from '@humagent/core/errors';
 
 export function hasControlCharacter(value: string) {
   for (const char of value) if (char < ' ' || char === '\x7f') return true;

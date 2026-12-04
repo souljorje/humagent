@@ -1,3 +1,4 @@
+import { isComposing } from '#workspace/dom';
 import type { DraftInput, Plugin, ViewContext } from '#workspace/plugin-api';
 
 import manifest from './humagent.json';
@@ -72,7 +73,7 @@ function editorKey(
   save: () => void,
 ) {
   event.stopPropagation();
-  if (event.isComposing) return;
+  if (isComposing(event)) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     context.cancel();

@@ -55,7 +55,8 @@ These principles constrain every change. [Architecture](architecture.md) describ
 - Identify the stored format and the protocol version. Report unsupported or damaged data clearly, and keep it on disk. Never replace it with empty state.
 - Bump the protocol version for each wire shape change. Bump the stored format version for each stored shape change.
 - Breaking changes are allowed. Do not add migrations, adapters, or compatibility copies.
-- Do not add compatibility code: fallbacks, aliases, deprecated fields, or handling for older data, protocols, or runtimes.
+- Do not add compatibility code: fallbacks for older runtimes or browsers, aliases for old names, deprecated fields, or handling for older data or protocols.
+- A workaround for a bug in a supported browser or runtime is not compatibility code. Name the bug in a comment.
 
 ## Context and authority
 

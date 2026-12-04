@@ -16,11 +16,11 @@ import {
   OWNER_KEY_HEADER,
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
+import { ensure, OperationError } from '@humagent/core/errors';
 
 import { appUrl, tryAppUrl } from '#local/app-url';
 import type { DocumentAssets } from '#local/assets';
 import { INVALID_ORIGIN } from '#local/auth';
-import { ensure, OperationError } from '#local/errors';
 import {
   CONTENT_ENCODING_HEADER,
   CONTENT_LENGTH_HEADER,
