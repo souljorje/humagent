@@ -8,13 +8,13 @@ export function withdraw(
   { item, at }: WriteOf<'withdraw'>,
 ) {
   const entry = requireItem(artifact, item, at);
-  if (entry.lifecycle.state.kind === 'withdrawn') return artifact;
+  if (entry.state.kind === 'withdrawn') return artifact;
   ensure(
-    isWithdrawable(entry.lifecycle),
+    isWithdrawable(entry),
     'Only an item that was never acquired can be withdrawn',
     'NOT_WITHDRAWABLE',
   );
-  return updateItems(artifact, [entry], (lifecycle) => ({
+  return updateItems(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     state: { kind: 'withdrawn', at },
   }));

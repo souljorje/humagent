@@ -5,49 +5,43 @@ import {
 import * as z from 'zod/mini';
 
 import type { Infer } from './infer';
+import { projectedInstruction, projectedReview } from './item';
 import {
   agentState,
   artifactView,
   blockToken,
   count,
   draftVersion,
-  itemProjectionObject,
-  itemSelector,
+  itemId,
   operationId,
   progress,
-  sentFeedback,
-  sourceBinding,
+  submissionSummary,
 } from './primitives';
-import { draftOnly, reviewContent, reviewEnvelope } from './review';
+import { draftOnly, marker, reviewContent, reviewEnvelope } from './review';
 
 const ownerReview = z.safeExtend(reviewContent, reviewEnvelope);
 const ownerDraft = z.safeExtend(ownerReview, draftOnly);
 
-const instructionResultObject = z.extend(itemProjectionObject, {
-  submission: z.string(),
-  instruction: z.optional(z.string()),
-  page: z.string(),
-  revision: z.string(),
-  source: sourceBinding,
-});
-interface InstructionResult extends Infer<typeof instructionResultObject> {}
-const instructionResult: z.ZodMiniType<InstructionResult> =
-  instructionResultObject;
-const sentReviewObject = z.safeExtend(ownerReview, {
-  ...itemProjectionObject.shape,
-  submission: z.string(),
-  instruction: z.optional(z.string()),
-});
-export interface SentReview extends Infer<typeof sentReviewObject> {}
-const sentReview: z.ZodMiniType<SentReview> = sentReviewObject;
+const ownerItem = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...projectedReview.shape,
+    marker: z.optional(marker),
+    withdrawable: z.boolean(),
+  }),
+  z.strictObject({
+    ...projectedInstruction.shape,
+    withdrawable: z.boolean(),
+  }),
+]);
+export type OwnerItem = Infer<typeof ownerItem>;
+export type OwnerReviewItem = Extract<OwnerItem, { kind: 'review' }>;
 
 const ownerViewObject = z.extend(artifactView, {
   instructionVersion: count,
   progress,
-  submissions: z.array(sentFeedback),
-  instructions: z.array(instructionResult),
+  submissions: z.array(submissionSummary),
+  items: z.array(ownerItem),
   pending: z.array(ownerDraft),
-  sent: z.array(sentReview),
 });
 export interface OwnerView extends Infer<typeof ownerViewObject> {}
 const ownerView: z.ZodMiniType<OwnerView> = ownerViewObject;
@@ -111,7 +105,7 @@ export const sendReply: z.ZodMiniType<SendReply> = z.union([
 ]);
 const replyAcknowledged = z.extend(ownerSnapshotObject, {
   ...acknowledged,
-  item: itemSelector,
+  item: itemId,
   block: blockToken,
 });
 interface ReplyAcknowledged extends Infer<typeof replyAcknowledged> {}

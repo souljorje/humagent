@@ -28,7 +28,12 @@ import { claim, release, take } from './receipts';
 import { complete, report, respond } from './reporting';
 import { clean, expire } from './retention';
 import { equalJson, orderChanges, readReview } from './reviews';
-import { accept, acceptedReview, appendSubmission } from './submissions';
+import {
+  accept,
+  acceptedReview,
+  appendSubmission,
+  ensureNewItem,
+} from './submissions';
 import type {
   Artifact,
   ArtifactDetails,
@@ -63,6 +68,7 @@ export function createArtifact({
     drafts: [],
     instruction: '',
     instructionVersion: 0,
+    items: [],
     submissions: [],
     operations: [],
     attemptGeneration: 0,
@@ -118,9 +124,9 @@ function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
     context: { ...input.context, source: artifact.source },
   });
   if (review.relatedTo !== undefined) {
-    const original = retainedItems(artifact, at).find(
-      (entry) => entry.review?.id === review.relatedTo,
-    )?.review;
+    const original = retainedItems(artifact, at)
+      .filter((item) => item.kind === 'review')
+      .find((item) => item.id === review.relatedTo);
     ensure(
       isSamePageReply(original?.content, review.context.page),
       'Related review must refer to an accepted review on the same page',
@@ -152,7 +158,7 @@ function saveDraft(
     ensure(review.targets.length, 'A marker requires a target');
   if (!previous) {
     text(write.id, 'Review ID', LIMITS.key);
-    ensureNewReview(artifact, write.id);
+    ensureNewItem(artifact, write.id);
     ensure(
       drafts.length < LIMITS.pending,
       DRAFT_LIMIT_REACHED,
@@ -177,17 +183,6 @@ function saveDraft(
   };
 }
 
-function ensureNewReview(artifact: Artifact, id: string) {
-  ensure(
-    !artifact.drafts.some((draft) => draft.id === id) &&
-      !artifact.submissions.some(({ reviews }) =>
-        reviews.some((review) => review.id === id),
-      ),
-    'Review ID already exists',
-    'OPERATION_CONFLICT',
-  );
-}
-
 function capture({ tool, targets, context, relatedTo }: ReviewInput) {
   return { tool, targets, context: ownerContext(context), relatedTo };
 }
@@ -205,7 +200,7 @@ function confirm(
       ? editReview(draft, review, previous.version)
       : captureReview(artifact, review, at);
   const id = draft?.id ?? operation;
-  if (!draft) ensureNewReview(artifact, id);
+  if (!draft) ensureNewItem(artifact, id);
   if (intent === 'save-draft')
     ensure(
       draft || artifact.drafts.length < LIMITS.pending,
@@ -251,8 +246,8 @@ function confirm(
         ...(previous === undefined ? {} : { previous }),
       },
       page: saved.content.context.page,
-      reviews: [acceptedReview(saved)],
     },
+    [acceptedReview(operation, saved)],
   );
   return {
     status: 'accepted',

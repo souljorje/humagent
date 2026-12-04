@@ -5,6 +5,7 @@ import {
 } from '@humagent/shared/operation-id';
 
 import type { Page } from '#browser/page/page';
+import { reviewItems } from '#browser/reviews';
 import { effect, signal } from '#browser/signal';
 
 import type { DraftSaveQueue, SaveBase } from './draft-save-queue';
@@ -152,7 +153,7 @@ async function sendReady(flow: SendFlow): Promise<SendIntent | undefined> {
     throw new Error('Save or cancel your review before sending.');
   const view = session.snapshot()?.artifact;
   if (!view) return;
-  const { missing } = page.lookup(view.pending, view.sent);
+  const { missing } = page.lookup(view.pending, reviewItems(view));
   const checked = view.pending.flatMap(({ id, draftVersion: version }) =>
     sendable(id, missing) ? [{ id, version }] : [],
   );

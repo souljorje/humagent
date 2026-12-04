@@ -1,6 +1,5 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
-import type { SentReview } from '@humagent/contracts/owner';
-import type { ItemSelector } from '@humagent/contracts/primitives';
+import type { OwnerReviewItem } from '@humagent/contracts/owner';
 import { isSamePageReply } from '@humagent/shared';
 import {
   createOperationId,
@@ -17,19 +16,19 @@ import {
 export type ReplyTarget = Pick<OwnerInput<'reply'>, 'item' | 'block'>;
 
 export function reviewReplyAction(
-  review: SentReview | undefined,
+  review: OwnerReviewItem | undefined,
   page: string,
 ) {
   if (!review) return;
-  if (review.requestedAction?.humanRequired)
+  if (review.state.kind === 'blocked' && review.state.humanRequired)
     return {
       kind: 'reply' as const,
       target: {
-        item: { kind: 'review' as const, id: review.id },
-        block: review.requestedAction.block,
+        item: review.id,
+        block: review.state.block,
       },
     };
-  if (isSamePageReply(review, page))
+  if (isSamePageReply(review.content, page))
     return { kind: 'related' as const, review };
 }
 
@@ -37,11 +36,8 @@ interface ReplyEditor {
   replyIntent?: OwnerInput<'reply'>;
 }
 
-function findItem(session: OwnerSession, { kind, id }: ItemSelector) {
-  const artifact = session.snapshot()?.artifact;
-  return kind === 'review'
-    ? artifact?.sent.find((review) => review.id === id)
-    : artifact?.instructions.find(({ submission }) => submission === id);
+function findItem(session: OwnerSession, id: string) {
+  return session.snapshot()?.artifact.items.find((item) => item.id === id);
 }
 
 export async function reply(
@@ -62,8 +58,12 @@ export async function reply(
     () => {
       if (!current()) throw new Error('The reply editor is closed.');
       if (retry) return;
-      const action = findItem(session, item)?.requestedAction;
-      if (!action?.humanRequired || action.block !== block)
+      const action = findItem(session, item)?.state;
+      if (
+        action?.kind !== 'blocked' ||
+        !action.humanRequired ||
+        action.block !== block
+      )
         throw new Error('The requested action is no longer available.');
     },
   );
@@ -72,21 +72,20 @@ export async function reply(
 
 export function withdrawAction(session: OwnerSession) {
   const pending = new Set<string>();
-  return async (item: ItemSelector) => {
-    const key = item.kind + ':' + item.id;
+  return async (item: string) => {
     if (
-      pending.has(key) ||
+      pending.has(item) ||
       writeBlock(session) ||
       !findItem(session, item)?.withdrawable
     )
       return;
-    pending.add(key);
+    pending.add(item);
     try {
       await session.withdraw({ item });
     } catch (cause) {
       showWriteError(session, cause);
     } finally {
-      pending.delete(key);
+      pending.delete(item);
     }
   };
 }

@@ -1,4 +1,9 @@
-import type { OwnerDraft } from '@humagent/contracts/owner';
+import type {
+  OwnerDraft,
+  OwnerItem,
+  OwnerReviewItem,
+  OwnerView,
+} from '@humagent/contracts/owner';
 import type { Target } from '@humagent/contracts/review';
 import type { OwnerSnapshot } from '@humagent/contracts/wire';
 import {
@@ -50,12 +55,32 @@ function validateChange(plugin: Plugin | undefined, change: ChangeInput) {
   return { type, values: { api: pluginApi, value, oldValue } };
 }
 
-export function draftForView(draft: OwnerDraft): Draft {
+export type ReviewEntry = OwnerDraft | OwnerReviewItem;
+
+function isReviewItem(item: OwnerItem): item is OwnerReviewItem {
+  return item.kind === 'review';
+}
+
+export function reviewItems(artifact: OwnerView | undefined) {
+  return artifact?.items.filter(isReviewItem) ?? [];
+}
+
+export function findReviewItem(artifact: OwnerView | undefined, id: string) {
+  const item = artifact?.items.find((item) => item.id === id);
+  return item && isReviewItem(item) ? item : undefined;
+}
+
+export function reviewContentOf(review: ReviewEntry) {
+  return 'content' in review ? review.content : review;
+}
+
+export function draftForView(draft: ReviewEntry): Draft {
+  const { changes, data, summary } = reviewContentOf(draft);
   return {
     id: draft.id,
-    changes: draft.changes.map(changeInput),
-    data: draft.data,
-    comment: draft.summary.comment,
+    changes: changes.map(changeInput),
+    data,
+    comment: summary.comment,
   };
 }
 
@@ -79,30 +104,28 @@ interface ValidatedReview {
 function savedShape(
   plugin: Plugin | undefined,
   fields: FieldEntries | undefined,
-  review: OwnerDraft,
+  review: ReviewEntry,
 ): ValidatedReview {
-  if (review.tool === FORM_TOOL)
+  const { tool, targets, changes, data } = reviewContentOf(review);
+  if (tool === FORM_TOOL)
     return {
-      editable:
-        !review.targets.length &&
-        !review.changes.length &&
-        isPageFormAnswers(review.data),
+      editable: !targets.length && !changes.length && isPageFormAnswers(data),
       changes: [],
     };
 
   try {
-    validateDraft(plugin, fields, draftForView(review), review.targets);
+    validateDraft(plugin, fields, draftForView(review), targets);
   } catch {
     return { editable: false, changes: [] };
   }
-  const changes = review.changes.map((change) => {
+  const validated = changes.map((change) => {
     try {
       return validateChange(plugin, change);
     } catch {
       return undefined;
     }
   });
-  return { editable: changes.every(Boolean), changes };
+  return { editable: validated.every(Boolean), changes: validated };
 }
 
 /** The message for an error that plugin code throws. */
@@ -144,30 +167,27 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
       failures.set(plugin.id, pluginFailure(plugin.label, cause));
     }
   }
-  const validated = new WeakMap<OwnerDraft, ValidatedReview>();
-  let previous = new Map<string, OwnerDraft>();
+  const validated = new WeakMap<ReviewEntry, ValidatedReview>();
+  let previous = new Map<string, ReviewEntry>();
   return {
     fields: (plugin: Plugin) => specs.get(plugin.id),
     failure: (plugin: Plugin) => failures.get(plugin.id),
     label: (tool: string) => plugins.get(tool)?.label ?? tool,
     accept({ artifact }: OwnerSnapshot) {
-      const next = new Map<string, OwnerDraft>();
-      for (const review of [...artifact.pending, ...artifact.sent]) {
+      const next = new Map<string, ReviewEntry>();
+      for (const review of [...artifact.pending, ...reviewItems(artifact)]) {
         const old = previous.get(review.id);
-        const shape = failures.has(review.tool)
+        const { tool } = reviewContentOf(review);
+        const shape = failures.has(tool)
           ? UNUSABLE
           : (old?.draftVersion === review.draftVersion && validated.get(old)) ||
-            savedShape(
-              plugins.get(review.tool),
-              specs.get(review.tool),
-              review,
-            );
+            savedShape(plugins.get(tool), specs.get(tool), review);
         validated.set(review, shape);
         next.set(review.id, review);
       }
       previous = next;
     },
-    changes: (review: OwnerDraft) => validated.get(review)?.changes ?? [],
+    changes: (review: ReviewEntry) => validated.get(review)?.changes ?? [],
     proposedChanges(
       plugin: Plugin,
       changes: readonly ChangeInput[],

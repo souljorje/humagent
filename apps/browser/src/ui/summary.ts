@@ -1,4 +1,4 @@
-import type { ItemProjection } from '@humagent/contracts/primitives';
+import type { OwnerItem } from '@humagent/contracts/owner';
 
 import { createElement } from '#browser/dom';
 import type { Json, Summary } from '#browser/plugin-api';
@@ -6,11 +6,8 @@ import { textDiff } from '#browser/text-diff';
 
 type Item = Summary['items'][number];
 
-export function displayedResponse({
-  requestedAction,
-  conversation,
-}: ItemProjection) {
-  const block = requestedAction?.block;
+export function displayedResponse({ state, conversation }: OwnerItem) {
+  const block = state.kind === 'blocked' ? state.block : undefined;
   return conversation.findLast(
     (entry) =>
       entry.kind === 'response' && (block === undefined || entry.id === block),

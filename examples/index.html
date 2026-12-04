@@ -250,68 +250,119 @@
         </p>
         <pre aria-label="Simplified example feedback"><code>{
   "status": "feedback",
-  "session": "artifact-id",
-  "attempt": "attempt-id",
+  "artifact": "artifact-id",
+  "attempt": "1-attempt-id",
   "source": { "kind": "file", "value": "/project/page.html" },
-  "receipt": "receipt-id",
-  "feedback": [
+  "receipt": "artifact-id:1-attempt-id:1",
+  "submissions": [
     {
-      "id": "submission-id",
+      "id": "019a236a-c000-7000-8000-000000000000",
       "revision": "page-revision",
-      "source": { "kind": "file", "value": "/project/page.html", "network": false },
       "page": "/project/page.html",
-      "instructionItem": { "state": "processing", "conversation": [] },
-      "instruction": "Keep the tone friendly.",
-      "reviews": [
-        {
-          "id": "comment-id",
-          "tool": "comment",
-          "draftVersion": 1,
-          "state": "processing",
-          "conversation": [],
-          "summary": { "title": "Comment", "items": [], "comment": "Make this shorter." },
-          "targets": [{ "id": "headline", "text": "Show your agent what you mean" }],
-          "changes": [],
-          "context": { "page": "/project/page.html", "revision": "page-revision" }
+      "source": { "kind": "file", "value": "/project/page.html", "network": false }
+    }
+  ],
+  "items": [
+    {
+      "id": "instruction-id",
+      "kind": "instruction",
+      "submission": "019a236a-c000-7000-8000-000000000000",
+      "content": { "text": "Keep the tone friendly." },
+      "state": { "kind": "processing" },
+      "conversation": []
+    },
+    {
+      "id": "comment-id",
+      "kind": "review",
+      "submission": "019a236a-c000-7000-8000-000000000000",
+      "draftVersion": 1,
+      "content": {
+        "tool": "comment",
+        "summary": {
+          "title": "Comment",
+          "items": [],
+          "comment": "Make this shorter."
         },
-        {
-          "id": "edit-id",
-          "tool": "text-edit",
-          "draftVersion": 1,
-          "state": "processing",
-          "conversation": [],
-          "summary": {
-            "title": "Text edit",
-            "items": [{ "label": "Text", "oldValue": "Ship your next idea faster.", "value": "Plan and launch in one place." }],
-            "comment": "Put the benefit first."
-          },
-          "targets": [{ "id": "mock-headline", "anchor": { "quote": "Ship your next idea faster." } }],
-          "changes": [
-            { "id": "text", "type": "text", "target": 0, "oldValue": "Ship your next idea faster.", "value": "Plan and launch in one place.", "order": 1 }
-          ],
-          "context": { "page": "/project/page.html", "revision": "page-revision" }
-        },
-        {
-          "id": "form-id",
-          "tool": "form",
-          "draftVersion": 1,
-          "state": "processing",
-          "conversation": [],
-          "summary": {
-            "title": "Build interactive plan",
-            "items": [
-              { "label": "Which layout should the first screen use?", "value": "Split" },
-              { "label": "Which button design fits best?", "value": "Solid" },
-              { "label": "What should the agent change first?", "value": "The layout" }
-            ],
-            "comment": "Apply these choices to the first screen. Do not publish anything."
-          },
-          "targets": [],
-          "changes": [],
-          "data": { "layout": "split", "button": "solid", "workflow": "layout" },
-          "context": { "page": "/project/page.html", "revision": "page-revision" }
+        "targets": [{"id": "headline", "text": "Show your agent what you mean"}],
+        "changes": [],
+        "context": {
+          "page": "/project/page.html",
+          "revision": "page-revision",
+          "source": { "kind": "file", "value": "/project/page.html", "network": false }
         }
-      ]
+      },
+      "state": { "kind": "processing" },
+      "conversation": []
+    },
+    {
+      "id": "edit-id",
+      "kind": "review",
+      "submission": "019a236a-c000-7000-8000-000000000000",
+      "draftVersion": 1,
+      "content": {
+        "tool": "text-edit",
+        "summary": {
+          "title": "Text edit",
+          "items": [
+            {
+              "label": "Text",
+              "oldValue": "Ship your next idea faster.",
+              "value": "Plan and launch in one place."
+            }
+          ],
+          "comment": "Put the benefit first."
+        },
+        "targets": [{"id": "mock-headline", "anchor": {"quote": "Ship your next idea faster."}}],
+        "changes": [{"id": "text", "type": "text", "target": 0, "oldValue": "Ship your next idea faster.", "value": "Plan and launch in one place.", "order": 1}],
+        "context": {
+          "page": "/project/page.html",
+          "revision": "page-revision",
+          "source": { "kind": "file", "value": "/project/page.html", "network": false }
+        }
+      },
+      "state": { "kind": "processing" },
+      "conversation": []
+    },
+    {
+      "id": "form-id",
+      "kind": "review",
+      "submission": "019a236a-c000-7000-8000-000000000000",
+      "draftVersion": 1,
+      "content": {
+        "tool": "form",
+        "summary": {
+          "title": "Build interactive plan",
+          "items": [
+            {
+              "label": "Which layout should the first screen use?",
+              "value": "Split"
+            },
+            {
+              "label": "Which button design fits best?",
+              "value": "Solid"
+            },
+            {
+              "label": "What should the agent change first?",
+              "value": "The layout"
+            }
+          ],
+          "comment": "Apply these choices to the first screen. Do not publish anything."
+        },
+        "targets": [],
+        "changes": [],
+        "data": {
+          "layout": "split",
+          "button": "solid",
+          "workflow": "layout"
+        },
+        "context": {
+          "page": "/project/page.html",
+          "revision": "page-revision",
+          "source": { "kind": "file", "value": "/project/page.html", "network": false }
+        }
+      },
+      "state": { "kind": "processing" },
+      "conversation": []
     }
   ]
 }</code></pre>

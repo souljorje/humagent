@@ -1,5 +1,5 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
-import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
+import type { OwnerDraft } from '@humagent/contracts/owner';
 import {
   changeInput,
   continueChanges,
@@ -16,7 +16,12 @@ import {
 
 import type { Page, SelectionContext } from '#browser/page/page';
 import type { DraftInput, Plugin } from '#browser/plugin-api';
-import type { ReviewIngress } from '#browser/reviews';
+import {
+  findReviewItem,
+  reviewContentOf,
+  type ReviewEntry,
+  type ReviewIngress,
+} from '#browser/reviews';
 import type { Signal } from '#browser/signal';
 
 import { reply, type ReplyTarget } from './item-actions';
@@ -44,7 +49,7 @@ export interface DraftController {
 
 export interface DraftEditor {
   readonly plugin: Plugin;
-  draft?: OwnerDraft | SentReview;
+  draft?: ReviewEntry;
   sent?: OwnerInput<'confirm'>['review'] & {
     readonly id: string;
     readonly reconciled?: true;
@@ -97,7 +102,7 @@ function confirmation(
   if (!selection || !page.resolveSelections(selection))
     throw new Error(TARGET_UNAVAILABLE);
   const { context, selections } = selection;
-  const saved = draft ?? sent;
+  const saved = draft ? reviewContentOf(draft) : sent;
   const before = saved?.changes.map(changeInput) ?? [];
   const changes = input.changes
     ? continueChanges(input.changes, before)
@@ -115,11 +120,11 @@ function confirmation(
     targets,
   );
   const original =
-    sent && session.snapshot()?.artifact.sent.find(({ id }) => id === sent.id);
+    sent && findReviewItem(session.snapshot()?.artifact, sent.id);
   const related = draft
-    ? draft.relatedTo
+    ? saved?.relatedTo
     : sent
-      ? isSamePageReply(original, context.page)
+      ? isSamePageReply(original?.content, context.page)
         ? sent.id
         : undefined
       : relatedTo;
@@ -165,10 +170,8 @@ async function saveConfirmation(
         throw new OperationError('INVALID_SELECTION', TARGET_UNAVAILABLE);
       const related = request.review.relatedTo;
       if (!repeat && !request.previous && related !== undefined) {
-        const accepted = session
-          .snapshot()
-          ?.artifact.sent.find(({ id }) => id === related);
-        if (!isSamePageReply(accepted, currentPage))
+        const accepted = findReviewItem(session.snapshot()?.artifact, related);
+        if (!isSamePageReply(accepted?.content, currentPage))
           throw new OperationError(
             'INVALID_INPUT',
             'The related review is no longer available on this page.',
@@ -181,15 +184,16 @@ async function saveConfirmation(
     editor.draft = undefined;
     return;
   }
-  const { pending, sent } = (session.snapshot() ?? reply).artifact;
-  const accepted = sent.find(({ id }) => id === reply.reviewId);
+  const artifact = (session.snapshot() ?? reply).artifact;
   if (reply.intent === 'publish') {
     editor.sent = { ...request.review, id: reply.reviewId };
     editor.draft = undefined;
     return;
   }
   // Keep the accepted draft context so the editor can switch to its read-only review.
-  editor.draft = pending.find(({ id }) => id === reply.reviewId) ?? accepted;
+  editor.draft =
+    artifact.pending.find(({ id }) => id === reply.reviewId) ??
+    findReviewItem(artifact, reply.reviewId);
 }
 
 async function reconcileLive(
@@ -263,7 +267,8 @@ export async function confirmInteraction(
   editor.error.set('');
   const comment =
     editor.plugin.comment === false
-      ? (editor.draft ?? editor.sent)?.summary.comment
+      ? (editor.draft ? reviewContentOf(editor.draft) : editor.sent)?.summary
+          .comment
       : view.comment().trim();
   editor.submitting = true;
   const restore = view.freeze();

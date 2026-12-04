@@ -1,4 +1,4 @@
-import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
+import type { OwnerDraft } from '@humagent/contracts/owner';
 import type { Context, MarkerPosition } from '@humagent/contracts/review';
 import { errorMessage, formTool, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
@@ -37,8 +37,12 @@ import type {
 } from '#browser/plugin-api';
 import {
   draftForView,
+  findReviewItem,
   pluginFailure,
+  reviewContentOf,
+  type ReviewEntry,
   type ReviewIngress,
+  reviewItems,
 } from '#browser/reviews';
 import { effect, type Signal, signal } from '#browser/signal';
 
@@ -73,7 +77,7 @@ interface Editor extends DraftEditor {
   save?: { readonly input: DraftInput | undefined; readonly label: string };
 }
 
-type OpenPanel = Editor | { readonly review: OwnerDraft | SentReview };
+type OpenPanel = Editor | { readonly review: ReviewEntry };
 
 /** The open tool editor. A sent review opens read-only, without one. */
 function editorOf(view: { readonly open: () => OpenPanel | undefined }) {
@@ -689,9 +693,9 @@ function useTool(view: Overlay, plugin: Plugin) {
 
 function openReview(view: Overlay, id: string, source: HTMLElement) {
   const artifact = view.session.snapshot()?.artifact;
-  const review = [...(artifact?.pending ?? []), ...(artifact?.sent ?? [])].find(
-    (item) => item.id === id,
-  );
+  const review =
+    artifact?.pending.find((item) => item.id === id) ??
+    findReviewItem(artifact, id);
   if (!review || protectInput(view)) return;
   if (view.open() && !closePanel(view, false)) return;
   view.restoreFocus = source;
@@ -707,7 +711,7 @@ function openReview(view: Overlay, id: string, source: HTMLElement) {
 
 function updateMarkers(
   view: Overlay,
-  reviews: readonly (OwnerDraft | SentReview)[],
+  reviews: readonly ReviewEntry[],
   pendingCount: number,
   points: PageInspection['points'],
 ) {
@@ -720,7 +724,8 @@ function updateMarkers(
     if (view.markerFocus() === id) view.markerFocus.set(undefined);
   }
   reviews.forEach((review, index) => {
-    const { id, tool, summary } = review;
+    const { id } = review;
+    const { tool, summary } = reviewContentOf(review);
     const point = points.get(id);
     if (!point) return;
     let marker = markerNodes.get(id);
@@ -741,7 +746,8 @@ function updateMarkers(
     }
     const sent = index >= pendingCount;
     marker.dataset.sent = String(sent);
-    const outcomeLabel = 'state' in review ? ITEM_LABELS[review.state] : '';
+    const outcomeLabel =
+      'state' in review ? ITEM_LABELS[review.state.kind] : '';
     marker.dataset.outcome = outcomeLabel;
     const label = `Review ${index + 1}: ${toolLabel(view, tool)}${outcomeLabel ? ' · ' + outcomeLabel : ''}`;
     marker.ariaDescription = summaryText(summary);
@@ -763,16 +769,16 @@ function canEditReview(view: Overlay, plugin: Plugin, draft: OwnerDraft) {
   );
 }
 
-function editSelection(view: Overlay, review: OwnerDraft) {
+function editSelection(view: Overlay, review: ReviewEntry) {
   const artifact = view.session.snapshot()?.artifact;
   const draft = artifact?.pending.find(({ id }) => review.id === id);
-  const plugin = view.plugins.get(review.tool);
+  const plugin = draft && view.plugins.get(draft.tool);
   if (!artifact || !draft || !plugin || !canEditReview(view, plugin, draft))
     return;
   const selections = view.page.selections(
     draft,
     artifact.pending,
-    artifact.sent,
+    reviewItems(artifact),
     plugin.target === 'text',
   );
   if (selections)
@@ -786,14 +792,15 @@ function replyToReview(view: Overlay) {
   const current = view.open();
   if (!current || !('review' in current) || writeBlock(view.session)) return;
   const context = view.page.route.context();
-  const review = view.session
-    .snapshot()
-    ?.artifact.sent.find(({ id }) => id === current.review.id);
+  const review = findReviewItem(
+    view.session.snapshot()?.artifact,
+    current.review.id,
+  );
   const action = reviewReplyAction(review, context.page);
   if (!action) return;
   const selections =
     action.kind === 'related'
-      ? action.review.targets.length
+      ? action.review.content.targets.length
         ? view.page.relatedSelections(action.review)
         : []
       : undefined;
@@ -895,9 +902,7 @@ function updatePanel(view: Overlay) {
   detail.hidden = editing;
   const accepted = editing
     ? undefined
-    : session
-        .snapshot()
-        ?.artifact.sent.find(({ id }) => id === current.review.id);
+    : findReviewItem(session.snapshot()?.artifact, current.review.id);
   view.reply.hidden = !accepted;
   const action = reviewReplyAction(accepted, view.page.route.address());
   view.reply.disabled = !!blocked || !action;
@@ -905,15 +910,17 @@ function updatePanel(view: Overlay) {
   view.withdraw.hidden = !accepted?.withdrawable;
   view.withdraw.disabled = !!blocked;
   if (!editing) {
-    panel.ariaLabel = toolLabel(view, current.review.tool);
+    const { review } = current;
+    const { tool, summary } = reviewContentOf(review);
+    panel.ariaLabel = toolLabel(view, tool);
     field.hidden = true;
     save.hidden = true;
-    const { review } = current;
-    const label = 'state' in review ? ITEM_LABELS[review.state] : undefined;
+    const label =
+      'state' in review ? ITEM_LABELS[review.state.kind] : undefined;
     const response = 'state' in review ? displayedResponse(review) : undefined;
     setText(
       detail,
-      [label, response, summaryText(review.summary)].filter(Boolean).join('\n'),
+      [label, response, summaryText(summary)].filter(Boolean).join('\n'),
     );
     error.hidden = true;
     focus = close;
@@ -1000,7 +1007,7 @@ function updateBoxes(view: Overlay) {
 function updatePage(view: Overlay, measure: boolean) {
   const artifact = view.session.snapshot()?.artifact;
   const pending = artifact?.pending ?? [];
-  const sent = artifact?.sent ?? [];
+  const sent = reviewItems(artifact);
   if (view.cursor && !selecting(view)) clearCursor(view);
   const editor = view.open();
   if (editor && 'plugin' in editor) {
@@ -1058,7 +1065,12 @@ function openEditor(
     captured ??
     (current.replyTarget
       ? undefined
-      : captureSelection(current.draft?.context ?? page.route.context(), []));
+      : captureSelection(
+          current.draft
+            ? reviewContentOf(current.draft).context
+            : page.route.context(),
+          [],
+        ));
   if (
     selection &&
     (selection.invalidated || selection.context.page !== page.route.address())
@@ -1069,7 +1081,8 @@ function openEditor(
   view.warned = false;
   view.session.error.set('');
   view.selection.set(selection);
-  field.value = draft?.summary.comment ?? '';
+  const saved = draft && reviewContentOf(draft);
+  field.value = saved?.summary.comment ?? '';
   const sheet = view.sheets.get(plugin.id);
   root.adoptedStyleSheets = sheet ? [styles, sheet] : [styles];
   const controller = new AbortController();
@@ -1078,7 +1091,7 @@ function openEditor(
   const form = formModel(
     content.ownerDocument,
     fields ?? NO_FIELDS,
-    draft?.data,
+    saved?.data,
     () => (plugin.comment === false ? undefined : field),
     controller.signal,
   );
@@ -1358,8 +1371,7 @@ export function createOverlay(
   on('click', reply, () => replyToReview(view));
   on('click', withdraw, () => {
     const current = view.open();
-    if (current && 'review' in current)
-      withdrawItem({ kind: 'review', id: current.review.id });
+    if (current && 'review' in current) withdrawItem(current.review.id);
   });
   on('click', remove, () => {
     const draft = editorOf(view)?.draft;

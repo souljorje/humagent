@@ -87,11 +87,9 @@ export const reviewId = {
   id: draftVersion.shape.id,
   draftVersion: draftVersion.shape.version,
 };
-export const review = z
-  .extend(boundContent(reviewFields(jsonValue)), {
-    id: reviewId.id,
-  })
-  .check(z.refine(hasValidChangeTargets));
+export const wireReviewContent = boundContent(reviewFields(jsonValue)).check(
+  z.refine(hasValidChangeTargets),
+);
 export const reviewEnvelope = {
   ...reviewId,
   marker: z.optional(marker),
@@ -104,11 +102,10 @@ export const draftOnly = {
 export type Target = Infer<typeof target>;
 export type Context = Infer<typeof reviewContext>;
 export type ChangeInput = Infer<typeof reviewInput.shape.changes.def.element>;
-export type Change = Infer<typeof review.shape.changes.def.element>;
+export type Change = Infer<typeof wireReviewContent.shape.changes.def.element>;
 export type Summary = Infer<typeof reviewInput.shape.summary>;
 export type ReviewInput = Infer<typeof reviewInput>;
 export type ReviewContent = Infer<typeof reviewContent>;
-export type Review = Infer<typeof review>;
 
 export type MarkerPosition = Infer<typeof marker>;
 export type { Json, ObjectValue } from '@humagent/shared';

@@ -3,7 +3,7 @@ import { LIMITS } from '@humagent/shared';
 
 import { ensure, INACTIVE_ATTEMPT } from '#errors';
 
-import { items, updateItems } from './items';
+import { updateItems } from './items';
 import type { Artifact, WriteOf } from './types';
 
 export function attemptOf(artifact: Artifact, id: string) {
@@ -82,10 +82,10 @@ export function sameAcquisition(
 export function validReceiptReferences(artifact: Artifact) {
   const { attempt } = artifact;
   const counts = new Map<number, number>();
-  for (const { lifecycle } of items(artifact)) {
-    const acquisition = acquisitionOf(lifecycle);
+  for (const item of artifact.items) {
+    const acquisition = acquisitionOf(item);
     if (!acquisition) continue;
-    const { state, acquiredBy } = lifecycle;
+    const { state, acquiredBy } = item;
     const { receipt } = acquisition;
     const size = (counts.get(receipt) ?? 0) + 1;
     if (
@@ -103,12 +103,14 @@ export function validReceiptReferences(artifact: Artifact) {
 }
 
 export function processingItems(artifact: Artifact, acquisition?: Acquisition) {
-  return items(artifact).filter(
-    ({ lifecycle: { state } }) =>
-      state.kind === 'processing' &&
-      (acquisition === undefined ||
-        sameAcquisition(state.acquisition, acquisition)),
-  );
+  return artifact.items
+    .values()
+    .filter(
+      ({ state }) =>
+        state.kind === 'processing' &&
+        (acquisition === undefined ||
+          sameAcquisition(state.acquisition, acquisition)),
+    );
 }
 
 export function hasUnfinishedReceipts(artifact: Artifact) {
@@ -116,10 +118,11 @@ export function hasUnfinishedReceipts(artifact: Artifact) {
 }
 
 export function hasPendingItems(artifact: Artifact) {
-  return items(artifact).some(
-    ({ lifecycle: { state } }) =>
-      state.kind === 'queued' || state.kind === 'processing',
-  );
+  return artifact.items
+    .values()
+    .some(
+      ({ state }) => state.kind === 'queued' || state.kind === 'processing',
+    );
 }
 
 function acquired(
@@ -136,9 +139,11 @@ function acquired(
 function processingReceipts(artifact: Artifact) {
   return [
     ...new Set(
-      items(artifact).flatMap(({ lifecycle: { state } }) =>
-        state.kind === 'processing' ? [state.acquisition.receipt] : [],
-      ),
+      artifact.items
+        .values()
+        .flatMap(({ state }) =>
+          state.kind === 'processing' ? [state.acquisition.receipt] : [],
+        ),
     ),
   ].sort((a, b) => a - b);
 }
@@ -174,10 +179,11 @@ export function release(
           index + 1,
         ]),
   );
-  const entries = items(artifact)
-    .filter(({ lifecycle }) => acquisitionOf(lifecycle) !== undefined)
-    .toArray();
-  const next = updateItems(artifact, entries, (lifecycle) =>
+  const ids = artifact.items
+    .values()
+    .filter((item) => acquisitionOf(item) !== undefined)
+    .map(({ id }) => id);
+  const next = updateItems(artifact, ids, (lifecycle) =>
     relinquish(lifecycle, replacement, receipts),
   );
   return replacement === undefined
@@ -188,8 +194,9 @@ export function release(
 export function take(artifact: Artifact, resume: boolean) {
   const attempt = artifact.attempt;
   ensure(attempt, 'No active processing attempt', 'STALE_ATTEMPT');
-  const queued = items(artifact)
-    .filter(({ lifecycle: { state } }) => state.kind === 'queued')
+  const queued = artifact.items
+    .values()
+    .filter(({ state }) => state.kind === 'queued')
     .take(LIMITS.feedbackPerReceipt)
     .toArray();
   if (!queued.length)
@@ -200,8 +207,10 @@ export function take(artifact: Artifact, resume: boolean) {
     };
   const receipt = attempt.receiptCount + 1;
   ensure(Number.isSafeInteger(receipt), 'Receipt limit reached');
-  const acquiredItems = updateItems(artifact, queued, (lifecycle) =>
-    acquired(lifecycle, { attempt: attempt.id, receipt }),
+  const acquiredItems = updateItems(
+    artifact,
+    queued.map(({ id }) => id),
+    (lifecycle) => acquired(lifecycle, { attempt: attempt.id, receipt }),
   );
   return {
     artifact: {

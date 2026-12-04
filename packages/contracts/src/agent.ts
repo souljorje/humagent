@@ -3,19 +3,20 @@ import * as z from 'zod/mini';
 
 import type { Infer } from './infer';
 import {
+  projectedInstruction,
+  projectedReview,
+  submissionFields,
+} from './item';
+import {
   agentState,
   artifactView,
   count,
   identifier,
-  itemProjection,
-  itemProjectionObject,
-  itemSelector,
   progress,
-  sentFeedback,
   source,
-  sourceBinding,
+  submissionSummary,
 } from './primitives';
-import { review, reviewContent, reviewId } from './review';
+import { reviewContent, reviewId } from './review';
 
 export const reportState = z.enum(REPORT_STATES);
 
@@ -42,24 +43,27 @@ export type AttemptConflict = Infer<typeof attemptConflict>;
 
 export const errorBody = z.object({ error: z.string(), message: z.string() });
 
-const submittedReview = z.safeExtend(review, {
-  draftVersion: reviewId.draftVersion,
+const submissionContextObject = z.strictObject({
+  ...submissionFields,
+  instruction: projectedInstruction.shape.content.shape.text,
 });
-const deliveredReviewObject = z.safeExtend(
-  submittedReview,
-  itemProjectionObject.shape,
-);
-interface DeliveredReview extends Infer<typeof deliveredReviewObject> {}
-const deliveredReview: z.ZodMiniType<DeliveredReview> = deliveredReviewObject;
-const feedbackBatch = z.object({
-  id: z.string(),
-  revision: z.string(),
-  source: sourceBinding,
-  instruction: z.optional(z.string()),
-  page: z.string(),
-  instructionItem: z.optional(itemProjection),
-  reviews: z.array(deliveredReview),
-});
+export interface AgentReviewItem extends Infer<typeof projectedReview> {}
+interface AgentInstructionItem extends Infer<typeof projectedInstruction> {}
+export type AgentItem = AgentReviewItem | AgentInstructionItem;
+export interface SubmissionContext extends Infer<
+  typeof submissionContextObject
+> {}
+const agentItem: z.ZodMiniType<AgentItem> = z.discriminatedUnion('kind', [
+  projectedReview,
+  projectedInstruction,
+]);
+const submissionContext: z.ZodMiniType<SubmissionContext> =
+  submissionContextObject;
+
+const agentPage = {
+  items: z.array(agentItem),
+  submissions: z.array(submissionContext),
+};
 
 const openOnlyResult = z.extend(opened, { status: z.literal('opened') });
 
@@ -70,7 +74,7 @@ export const delivery = z.object({
   source,
   receipt: z.string(),
   attempt: z.string(),
-  feedback: z.readonly(z.array(feedbackBatch)),
+  ...agentPage,
 });
 
 export const waitResult = z.discriminatedUnion('status', [
@@ -94,7 +98,6 @@ export type OpenedArtifact = Infer<typeof opened>;
 export type OpenOnlyResult = Infer<typeof openOnlyResult>;
 export type Delivery = Infer<typeof delivery>;
 export type WaitResult = Infer<typeof waitResult>;
-export type DeliveredFeedback = Delivery['feedback'][number];
 
 export type ErrorBody = Infer<typeof errorBody>;
 export type WaitEvent = Infer<typeof waitEvent>;
@@ -108,7 +111,7 @@ const agentViewObject = z.extend(artifactView, {
       context: reviewContent.shape.context,
     }),
   ),
-  sent: z.array(sentFeedback),
+  sent: z.array(submissionSummary),
   agent: agentState,
   progress,
   attempt: z.optional(z.string()),
@@ -127,19 +130,8 @@ const statusResultObject = z.object({
 });
 export interface StatusResult extends Infer<typeof statusResultObject> {}
 export const statusResult: z.ZodMiniType<StatusResult> = statusResultObject;
-const queryItemObject = z.extend(itemProjectionObject, {
-  item: itemSelector,
-  submission: z.string(),
-  page: z.string(),
-  revision: z.string(),
-  source: sourceBinding,
-  instruction: z.optional(z.string()),
-  review: z.optional(submittedReview),
-});
-export interface QueryItem extends Infer<typeof queryItemObject> {}
-const queryItem: z.ZodMiniType<QueryItem> = queryItemObject;
 const queryResultObject = z.object({
-  items: z.array(queryItem),
+  ...agentPage,
   next: z.optional(z.string()),
 });
 export interface QueryResult extends Infer<typeof queryResultObject> {}

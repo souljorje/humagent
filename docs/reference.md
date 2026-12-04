@@ -19,7 +19,7 @@ humagent wait ARTIFACT --done RECEIPT --no-wait
 
 Use `--no-open` to open the URL yourself. Use `--no-wait` to open the page without a processing claim. Use `--network` when you first bind trusted HTML that needs external resources.
 
-Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to resume the current attempt. Any other explicit ID returns `STALE_ATTEMPT`. Each wait takes up to 100 Queued items. When the queue is empty, an explicit wait can resume a Processing receipt. Check the receipt and review IDs before you repeat a consequential action.
+Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to resume the current attempt. Any other explicit ID returns `STALE_ATTEMPT`. Each wait takes up to 100 Queued items. When the queue is empty, an explicit wait can resume a Processing receipt. Check the receipt and item IDs before you repeat a consequential action.
 
 `--done RECEIPT` reports **Completed** for the Processing items in that receipt acquisition. The command waits again with the receipt's attempt. Add `--no-wait` to exit after the report.
 
@@ -33,17 +33,17 @@ Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to re
 ### Item processing
 
 ```sh
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state completed
-humagent respond ARTIFACT --attempt ATTEMPT --review REVIEW --response-text 'Checking the source.'
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state blocked --action human --response-text 'Which wording?'
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --instruction SUBMISSION --state failed --response-text 'Source unavailable.'
-humagent report ARTIFACT --attempt ATTEMPT --review REVIEW --state completed
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --item REVIEW_ITEM --state completed
+humagent respond ARTIFACT --attempt ATTEMPT --item REVIEW_ITEM --response-text 'Checking the source.'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --item REVIEW_ITEM --state blocked --action human --response-text 'Which wording?'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --item INSTRUCTION_ITEM --state failed --response-text 'Source unavailable.'
+humagent report ARTIFACT --attempt ATTEMPT --item REVIEW_ITEM --state completed
 humagent release ARTIFACT --attempt ATTEMPT
 humagent transfer ARTIFACT --from ATTEMPT --to NEW_ATTEMPT --home DATA_DIRECTORY
 humagent query ARTIFACT --tool comment --state blocked --limit 10
 ```
 
-Use either `--review REVIEW` or `--instruction SUBMISSION` for `respond` and `report`. Use the current attempt. `respond` appends a response to an item that this attempt acquired or to an item with an external block. It keeps the item's state.
+Use `--item ID` and the current attempt for `respond` and `report`. `respond` appends a response to an item that this attempt acquired or to an item with an external block. It keeps the item's state.
 
 A Blocked report requires `--response-text` and `--action human|external`. Human actions count under `progress.needsAttention`. External actions count under `progress.waiting`. Other reports accept optional response text.
 
@@ -53,7 +53,7 @@ A CLI wait conflict includes `artifact`, `attempt`, `unfinishedReceipts`, and `w
 
 Release returns Processing items to Queued. Transfer moves Processing items to fresh receipts under the next attempt. Both invalidate the old receipts. The runtime advances a generation at each claim or transfer.
 
-`query` returns up to 25 items by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Filter by `queued`, `processing`, `blocked`, `completed`, `failed`, or `withdrawn`. Each item includes its captured context, state, conversation, and any requested action. The conversation lists responses and clarifications in append order.
+`query` returns up to 25 items by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Filter by `queued`, `processing`, `blocked`, `completed`, `failed`, or `withdrawn`. Query uses the same item and submission shapes as delivery. See [Feedback format](#feedback-format).
 
 ### Demo
 
@@ -67,7 +67,7 @@ humagent wait ARTIFACT --home .local/demo --no-open
 2. Double-click a different heading. Save a text edit.
 3. Enter an **Instruction**. Select **Send**. Close the tab.
 4. Stop the runtime with the second command. Run the third command with the demo's artifact ID.
-5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment. Report **Blocked** for the text edit with `--action human --response-text 'Which wording should I use?'`.
+5. Use the delivery's receipt and item IDs with `report`. Report **Completed** for the Comment. Report **Blocked** for the text edit with `--action human --response-text 'Which wording should I use?'`.
 6. Report the instruction with `--done RECEIPT --no-wait`. Use the same data directory.
 7. Run the demo command again. Open **Give feedback** and inspect **Outcomes**.
 8. Open the **Blocked** result. Choose **Reply** and confirm your clarification. Resume the wait with the same attempt.
@@ -120,7 +120,7 @@ The runtime reads the retention setting at startup. Autostart uses the environme
 
 Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic maintenance remove expired detail. Clear completed removes Completed items early.
 
-The runtime stores artifact files under `artifacts/` in format 16. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
+The runtime stores artifact files under `artifacts/` in format 17. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
 
 Retention and cleanup preserve the artifact record, its session port, and current processing ownership. They keep operation records through the [operation deadline](architecture.md#feedback-lifecycle). See [artifact identity](architecture.md#artifact).
 
@@ -174,7 +174,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 12 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 12`.
+Protocol 13 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 13`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
@@ -190,8 +190,8 @@ Wait streams events over server-sent events. When a page opens, wait yields `eve
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v12`.
-Sent reviews omit `local` and `key`.
+Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v13`.
+Watch and View expose accepted work in `artifact.items`. Reply and Withdraw take the item ID in `item`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.
 `AgentOutput<'wait'>` describes one wait event. The CLI prints the result as JSON when you use `--json`.
@@ -199,65 +199,77 @@ The typed connection clients are internal.
 
 ## Feedback format
 
-**Send** and Live **Confirm** each accept one submission. A `feedback` result holds `artifact`, `source`, `attempt`, `receipt`, and `feedback[]`. Use `deliverySchema` to validate a delivery.
+**Send** and Live **Confirm** each accept one submission. A `feedback` result holds `artifact`, `source`, `attempt`, `receipt`, `items`, and `submissions`. Use `deliverySchema` to validate a delivery.
 
 ```json
 {
-  "id": "submission-id",
-  "revision": "source-revision",
-  "instruction": "Keep changes small.",
-  "source": { "kind": "file", "value": "/path/page.html", "network": false },
-  "page": "/path/page.html",
-  "instructionItem": { "state": "processing", "conversation": [], "withdrawable": false },
-  "reviews": [
+  "status": "feedback",
+  "artifact": "artifact-id",
+  "source": { "kind": "file", "value": "/path/page.html" },
+  "attempt": "1-attempt-id",
+  "receipt": "artifact-id:1-attempt-id:1",
+  "submissions": [
     {
-      "id": "review-1",
-      "tool": "comment",
-      "draftVersion": 1,
-      "state": "processing",
-      "conversation": [],
-      "withdrawable": false,
-      "targets": [
-        { "id": "headline", "selector": "h1#headline", "text": "Old title", "point": { "x": 12, "y": 9 } },
-        { "selector": "main:nth-of-type(1) > p:nth-of-type(2)", "text": "Intro text", "point": { "x": 40, "y": 8 } }
-      ],
-      "changes": [],
-      "summary": { "title": "Comment", "items": [], "comment": "Make these match." },
-      "context": { "page": "/path/page.html", "revision": "source-revision", "title": "Page", "source": { "kind": "file", "value": "/path/page.html", "network": false } }
+      "id": "019a236a-c000-7000-8000-000000000000",
+      "page": "/path/page.html",
+      "revision": "source-revision",
+      "source": { "kind": "file", "value": "/path/page.html", "network": false }
+    }
+  ],
+  "items": [
+    {
+      "id": "instruction-id",
+      "kind": "instruction",
+      "submission": "019a236a-c000-7000-8000-000000000000",
+      "content": { "text": "Keep changes small." },
+      "state": { "kind": "processing" },
+      "conversation": []
     },
     {
-      "id": "review-2",
-      "tool": "text-edit",
+      "id": "review-id",
+      "kind": "review",
+      "submission": "019a236a-c000-7000-8000-000000000000",
       "draftVersion": 1,
-      "state": "processing",
-      "conversation": [],
-      "withdrawable": false,
-      "targets": [
-        { "id": "headline", "selector": "h1#headline", "text": "Old title", "anchor": { "start": 0, "end": 9, "quote": "Old title", "prefix": "", "suffix": "" }, "point": { "x": 12, "y": 9 } }
-      ],
-      "changes": [
-        { "id": "text", "type": "text", "target": 0, "value": "New title", "oldValue": "Old title", "order": 1 }
-      ],
-      "summary": { "title": "Text edit", "items": [{ "label": "Text", "value": "New title", "oldValue": "Old title" }] },
-      "context": { "page": "/path/page.html", "revision": "source-revision", "title": "Page", "source": { "kind": "file", "value": "/path/page.html", "network": false } }
+      "content": {
+        "tool": "text-edit",
+        "targets": [
+          { "id": "headline", "selector": "h1#headline", "text": "Old title" }
+        ],
+        "changes": [
+          { "id": "text", "type": "text", "target": 0, "value": "New title", "oldValue": "Old title", "order": 1 }
+        ],
+        "summary": { "title": "Text edit", "items": [], "comment": "Use the new title." },
+        "context": {
+          "page": "/path/page.html",
+          "revision": "source-revision",
+          "source": { "kind": "file", "value": "/path/page.html", "network": false }
+        }
+      },
+      "state": { "kind": "processing" },
+      "conversation": []
     }
   ]
 }
 ```
 
-The optional `instruction` applies to all reviews in the submission. Report the instruction by submission ID when the delivery includes `instructionItem`. A submission can contain only an instruction. If the attempt resumes a receipt, the delivery includes the receipt's remaining work.
+Each item has its own `id`. Use `item.submission` to look up the submission by its `id`. A submission can contain only an instruction.
+
+Read the instruction item's `content.text` for the reviews in that submission. If the applicable instruction is outside the result's `items`, read the submission's `instruction`. A Withdrawn instruction has empty `content` and supplies no context. On resume, Wait delivers the remaining items of a receipt.
+
+Read `state.kind` for the item state. Blocked state includes `block` and `humanRequired`. The conversation lists responses and clarifications in append order.
+
+Owner items include `withdrawable` and any review `marker`. Owner View, Watch, and agent Status summaries list the submission's `itemIds`.
 
 | Review field | Meaning |
 | --- | --- |
-| `id` | The review ID |
 | `draftVersion` | The version that acceptance captured |
-| `tool` | The tool that made the review: `comment`, `text-edit`, or `form` |
-| `targets` | The page elements of the review, in selection order. A form review has none. |
-| `changes` | The proposed changes. Each change names its target by index in `targets`. `order` is the application order across the receipt. |
-| `summary` | The title and items that the composer shows. `comment` is the human's text. |
-| `context` | The captured source, page, revision, title, and viewport size |
-| `data` | The tool data, such as form values. |
-| `relatedTo` | The ID of an accepted review on the same page that this review answers or corrects. |
+| `content.tool` | The tool that made the review |
+| `content.targets` | The page elements of the review, in selection order. A form review has none. |
+| `content.changes` | The proposed changes. Each change names its target by index in `targets`. `order` gives the application order. |
+| `content.summary` | The title and values that the composer shows. `comment` is the human's text. |
+| `content.context` | The captured source, page, revision, title, and viewport size |
+| `content.data` | The tool data, such as form values |
+| `content.relatedTo` | The ID of an accepted review on the same page that this review answers or corrects |
 
 Run `humagent tools` for the meaning of each tool and how to apply its reviews.
 

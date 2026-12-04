@@ -1,56 +1,80 @@
-import type { AgentView, QueryResult } from '@humagent/contracts/agent';
-import type { AgentInput } from '@humagent/contracts/capabilities';
-import type { OwnerView } from '@humagent/contracts/owner';
 import type {
-  AgentState,
-  ItemProjection,
-} from '@humagent/contracts/primitives';
-import type { Review } from '@humagent/contracts/review';
-import type { AcceptedReview, DraftReview } from '@humagent/contracts/stored';
+  AgentItem,
+  AgentView,
+  QueryResult,
+  SubmissionContext,
+} from '@humagent/contracts/agent';
+import type { AgentInput } from '@humagent/contracts/capabilities';
+import type { OwnerItem, OwnerView } from '@humagent/contracts/owner';
+import type { AgentState } from '@humagent/contracts/primitives';
+import type { DraftReview, StoredItem } from '@humagent/contracts/stored';
 import { ITEM_STATES } from '@humagent/shared';
 
-import { isWithdrawable, type ItemEntry, retainedItems } from './items';
+import { isWithdrawable, retainedItems } from './items';
 import {
   hasPendingItems,
   hasUnfinishedReceipts,
   processingItems,
   receiptId,
 } from './receipts';
-import type { Artifact, FeedbackDelivery, Submission } from './types';
+import type { Artifact, FeedbackDelivery } from './types';
 
-function itemView({ lifecycle }: ItemEntry): ItemProjection {
-  const { conversation, state } = lifecycle;
-  const block = state.kind === 'blocked' ? state : undefined;
-  const requestedAction = block && {
-    block: block.block,
-    humanRequired: block.humanRequired,
-  };
+function stateView({ state }: StoredItem): AgentItem['state'] {
+  if (state.kind === 'processing') return { kind: state.kind };
+  if (state.kind === 'blocked') {
+    const { acquisition: _, ...blocked } = state;
+    return blocked;
+  }
+  return state;
+}
+
+function itemView(item: StoredItem): AgentItem {
+  const { id, submission, kind, conversation, content } = item;
+  const envelope = { id, submission, conversation, state: stateView(item) };
+  return kind === 'instruction'
+    ? {
+        ...envelope,
+        kind,
+        content: item.state.kind === 'withdrawn' ? {} : content,
+      }
+    : { ...envelope, kind, draftVersion: item.draftVersion, content };
+}
+
+function ownerItemView(item: StoredItem): OwnerItem {
   return {
-    state: state.kind,
-    conversation,
-    decidedAt: 'at' in state ? state.at : undefined,
-    expiresAt: state.kind === 'completed' ? state.expiresAt : undefined,
-    withdrawable: isWithdrawable(lifecycle),
-    requestedAction,
+    ...itemView(item),
+    withdrawable: isWithdrawable(item),
+    ...(item.kind === 'review' && item.marker ? { marker: item.marker } : {}),
   };
 }
 
-function progressOf(entries: readonly ItemEntry[]) {
+function agentItemView(item: StoredItem): AgentItem {
+  const view = itemView(item);
+  if (view.kind === 'instruction') return view;
+  const { content } = view;
+  return {
+    ...view,
+    content: {
+      ...content,
+      changes: content.changes.toSorted((a, b) => a.order - b.order),
+    },
+  };
+}
+
+function progressOf(items: readonly StoredItem[]) {
   const counts = Object.fromEntries(
     ITEM_STATES.map((state) => [state, 0]),
   ) as Record<(typeof ITEM_STATES)[number], number>;
   let needsAttention = 0;
   let waiting = 0;
-  for (const {
-    lifecycle: { state },
-  } of entries) {
+  for (const { state } of items) {
     counts[state.kind]++;
     if (state.kind === 'blocked') {
       if (state.humanRequired) needsAttention++;
       else waiting++;
     }
   }
-  return { ...counts, total: entries.length, needsAttention, waiting };
+  return { ...counts, total: items.length, needsAttention, waiting };
 }
 
 function sourceOf({ source }: Artifact) {
@@ -68,81 +92,39 @@ function detailsOf(artifact: Artifact) {
   };
 }
 
-function agentReview({
-  id,
-  draftVersion,
-  content,
-}: AcceptedReview): Review & Pick<AcceptedReview, 'draftVersion'> {
-  return {
-    id,
-    draftVersion,
-    ...content,
-    changes: content.changes.toSorted((a, b) => a.order - b.order),
-  };
-}
-
 function ownerDraft({ content, ...envelope }: DraftReview) {
   return { ...envelope, ...content };
 }
 
-function instructionText({ instruction }: Submission) {
-  if (instruction?.lifecycle?.state.kind !== 'withdrawn')
-    return instruction?.text;
-}
-
-function captured(submission: Submission) {
-  const { id, revision, source, page } = submission;
-  return {
-    submission: id,
-    revision,
-    source,
-    page,
-    instruction: instructionText(submission),
-  };
-}
-
-function sentSubmissions(entries: readonly ItemEntry[]) {
-  return [...Map.groupBy(entries, ({ submission }) => submission)].map(
-    ([submission, group]) => ({
-      id: submission.id,
-      revision: submission.revision,
-      reviewIds: group.flatMap(({ review }) => (review ? [review.id] : [])),
-      progress: progressOf(group),
-    }),
-  );
+function summarizeSubmissions(
+  artifact: Artifact,
+  items: readonly StoredItem[],
+) {
+  const groups = Map.groupBy(items, ({ submission }) => submission);
+  return artifact.submissions.flatMap(({ id, revision }) => {
+    const group = groups.get(id);
+    return group
+      ? [
+          {
+            id,
+            revision,
+            itemIds: group.map((item) => item.id),
+            progress: progressOf(group),
+          },
+        ]
+      : [];
+  });
 }
 
 export function ownerView(artifact: Artifact, at: number): OwnerView {
-  const entries = retainedItems(artifact, at).toArray();
+  const items = retainedItems(artifact, at).toArray();
   return {
     ...detailsOf(artifact),
     instructionVersion: artifact.instructionVersion,
-    progress: progressOf(entries),
-    submissions: sentSubmissions(entries),
+    progress: progressOf(items),
+    submissions: summarizeSubmissions(artifact, items),
     pending: artifact.drafts.map(ownerDraft),
-    sent: entries.flatMap((entry) => {
-      if (!entry.review) return [];
-      const { content, lifecycle: _lifecycle, ...envelope } = entry.review;
-      return [
-        {
-          ...envelope,
-          ...content,
-          ...itemView(entry),
-          submission: entry.submission.id,
-          instruction: instructionText(entry.submission),
-        },
-      ];
-    }),
-    instructions: entries.flatMap((entry) =>
-      entry.review
-        ? []
-        : [
-            {
-              ...captured(entry.submission),
-              ...itemView(entry),
-            },
-          ],
-    ),
+    items: items.map(ownerItemView),
   };
 }
 
@@ -157,7 +139,7 @@ export function agentView(
   waiting: boolean,
   at: number,
 ): AgentView {
-  const entries = retainedItems(artifact, at).toArray();
+  const items = retainedItems(artifact, at).toArray();
   return {
     ...detailsOf(artifact),
     pending: artifact.drafts.map(
@@ -168,11 +150,39 @@ export function agentView(
         context,
       }),
     ),
-    sent: sentSubmissions(entries),
-    progress: progressOf(entries),
+    sent: summarizeSubmissions(artifact, items),
+    progress: progressOf(items),
     agent: agentState(artifact, waiting),
     ...(artifact.attempt ? { attempt: artifact.attempt.id } : {}),
   };
+}
+
+function submissionContexts(
+  artifact: Artifact,
+  items: readonly StoredItem[],
+): SubmissionContext[] {
+  const groups = Map.groupBy(items, ({ submission }) => submission);
+  const instructions = new Map<string, string>();
+  for (const item of artifact.items)
+    if (
+      item.kind === 'instruction' &&
+      item.state.kind !== 'withdrawn' &&
+      groups.has(item.submission)
+    )
+      instructions.set(item.submission, item.content.text);
+  return artifact.submissions.flatMap(
+    ({ id, revision, source, page, instruction }) => {
+      const group = groups.get(id);
+      if (!group) return [];
+      const context = { id, revision, source, page };
+      const text = instruction ?? instructions.get(id);
+      return [
+        text !== undefined && !group.some(({ kind }) => kind === 'instruction')
+          ? { ...context, instruction: text }
+          : context,
+      ];
+    },
+  );
 }
 
 export function deliveryView(
@@ -180,30 +190,14 @@ export function deliveryView(
   receipt: number,
   attempt: string,
 ): FeedbackDelivery {
-  const groups = Map.groupBy(
-    processingItems(artifact, { receipt, attempt }),
-    ({ submission }) => submission,
-  );
-  const feedback = Array.from(groups, ([submission, group]) => {
-    const { submission: id, ...context } = captured(submission);
-    const instruction = group.find(({ item }) => item.kind === 'instruction');
-    return {
-      id,
-      ...context,
-      instructionItem: instruction && itemView(instruction),
-      reviews: group.flatMap((entry) =>
-        entry.review
-          ? [{ ...agentReview(entry.review), ...itemView(entry) }]
-          : [],
-      ),
-    };
-  });
+  const items = processingItems(artifact, { receipt, attempt }).toArray();
   return {
     status: 'feedback',
     source: sourceOf(artifact),
     attempt,
     receipt: receiptId(artifact.id, attempt, receipt),
-    feedback,
+    items: items.map(agentItemView),
+    submissions: submissionContexts(artifact, items),
   };
 }
 
@@ -222,27 +216,18 @@ export function queryView(
   const cursor = Number(start ?? 0);
   const page = retainedItems(artifact, at)
     .filter(
-      (entry) =>
-        (!submission || entry.submission.id === submission) &&
-        (!tool || entry.review?.content.tool === tool),
+      (item) =>
+        (!submission || item.submission === submission) &&
+        (!tool || (item.kind === 'review' && item.content.tool === tool)) &&
+        (!state || item.state.kind === state),
     )
-    .map((entry) => ({ entry, projection: itemView(entry) }))
-    .filter(({ projection }) => !state || projection.state === state)
     .drop(cursor)
     .take(limit + 1)
     .toArray();
-  const result = page.slice(0, limit).map(({ entry, projection }) => ({
-    ...captured(entry.submission),
-    ...(entry.review && {
-      page: entry.review.content.context.page,
-      revision: entry.review.content.context.revision,
-      source: entry.review.content.context.source,
-    }),
-    ...projection,
-    item: entry.item,
-    review: entry.review && agentReview(entry.review),
-  }));
-  return page.length > limit
-    ? { items: result, next: String(cursor + limit) }
-    : { items: result };
+  const items = page.slice(0, limit);
+  return {
+    items: items.map(agentItemView),
+    submissions: submissionContexts(artifact, items),
+    ...(page.length > limit ? { next: String(cursor + limit) } : {}),
+  };
 }

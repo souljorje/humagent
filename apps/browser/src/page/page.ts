@@ -1,4 +1,4 @@
-import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
+import type { OwnerDraft, OwnerReviewItem } from '@humagent/contracts/owner';
 import type {
   Change,
   ChangeInput,
@@ -9,7 +9,12 @@ import type {
 
 import { createElement } from '#browser/dom';
 import type { Plugin } from '#browser/plugin-api';
-import { pluginFailure, type ReviewIngress } from '#browser/reviews';
+import {
+  pluginFailure,
+  reviewContentOf,
+  type ReviewEntry,
+  type ReviewIngress,
+} from '#browser/reviews';
 import { textDiff } from '#browser/text-diff';
 
 import { restoreAnchor, textRuns } from './anchors';
@@ -91,7 +96,7 @@ interface Proposal extends ReturnType<ReviewIngress['proposedChanges']> {
   readonly owner: object;
   readonly selection: SelectionContext;
   readonly tool: string;
-  readonly draft?: OwnerDraft;
+  readonly draft?: ReviewEntry;
   readonly fail: (cause: unknown) => void;
 }
 
@@ -111,7 +116,7 @@ interface PageState {
   /** The draft version of each draft whose preview failed. It stays without preview until it changes. */
   readonly broken: Map<string, number>;
   pending: readonly OwnerDraft[];
-  sent: readonly SentReview[];
+  sent: readonly OwnerReviewItem[];
   page: string;
   elements: ReadonlySet<Element>;
   locators: readonly ReturnType<typeof watchLocator>[];
@@ -171,8 +176,8 @@ function hasVisibleBox(element: Element | null) {
   return !element || isVisible(element);
 }
 
-function markerOffset(review: OwnerDraft) {
-  return review.marker ?? review.targets[0]?.point;
+function markerOffset(review: ReviewEntry) {
+  return review.marker ?? reviewContentOf(review).targets[0]?.point;
 }
 
 function pointOnSource(element: Element, offset?: MarkerPosition) {
@@ -315,9 +320,12 @@ function draftContent(match: LocatedTarget | undefined, requiresText: boolean) {
   if (!requiresText || content?.text) return content;
 }
 
-function failPreview(state: PageState, review: OwnerDraft, cause: unknown) {
+function failPreview(state: PageState, review: ReviewEntry, cause: unknown) {
   state.broken.set(review.id, review.draftVersion);
-  const message = pluginFailure(state.ingress.label(review.tool), cause);
+  const message = pluginFailure(
+    state.ingress.label(reviewContentOf(review).tool),
+    cause,
+  );
   // Report after the page write ends.
   queueMicrotask(() => state.fail(message));
 }
@@ -325,16 +333,17 @@ function failPreview(state: PageState, review: OwnerDraft, cause: unknown) {
 /** Prepare the preview of each change of a draft. A failure drops all of them. */
 function collectChanges(
   state: PageState,
-  review: OwnerDraft,
+  review: ReviewEntry,
   located: LocatedReview,
 ) {
   if (state.broken.get(review.id) === review.draftVersion) return [];
+  const { tool, changes } = reviewContentOf(review);
   try {
     return prepareChanges(
       state,
       review.id,
-      review.tool,
-      review.changes,
+      tool,
+      changes,
       state.ingress.changes(review),
       located,
     );
@@ -461,10 +470,10 @@ function editedRanges(node: Text, before: string) {
  * The text ranges of one draft's anchored targets.
  * `edited` narrows a text edit to the words it adds.
  */
-function draftRanges(state: PageState, review: OwnerDraft, edited = false) {
+function draftRanges(state: PageState, review: ReviewEntry, edited = false) {
   const match = state.located.get(review.id);
   if (!match) return [];
-  return review.targets.flatMap((target, index) => {
+  return reviewContentOf(review).targets.flatMap((target, index) => {
     const located = target.anchor ? match.targets[index] : undefined;
     const textEdit = match.textTargets.has(index);
     const range = located && highlightRange(located, textEdit);
@@ -529,16 +538,21 @@ function drawSource(state: PageState) {
     : [];
   const proposed = prepareProposal(state, selected);
   for (const review of reviews) {
-    if (review.context.page !== page) continue;
+    const {
+      context,
+      changes: proposedChanges,
+      targets: captured,
+    } = reviewContentOf(review);
+    if (context.page !== page) continue;
     const validChanges = state.ingress.changes(review);
     const textTargets = new Set(
-      review.changes.flatMap((change, index) =>
+      proposedChanges.flatMap((change, index) =>
         validChanges[index] && change.type === 'text' ? [change.target] : [],
       ),
     );
-    const targets = review.targets.map((target) => {
+    const targets = captured.map((target) => {
       locators.push(watchLocator(target));
-      const match = locate(state, target, review.context.revision, read);
+      const match = locate(state, target, context.revision, read);
       if (match) elements.add(match.element);
       return match;
     });
@@ -609,17 +623,17 @@ function withSource<T>(state: PageState, read: () => T, notify = false) {
   }
 }
 
-function previewable(review: OwnerDraft | SentReview) {
+function previewable(review: ReviewEntry) {
   return (
     !('state' in review) ||
-    review.state === 'queued' ||
-    review.state === 'processing'
+    review.state.kind === 'queued' ||
+    review.state.kind === 'processing'
   );
 }
 
 function sameReviews(
-  previous: readonly (OwnerDraft | SentReview)[],
-  next: readonly (OwnerDraft | SentReview)[],
+  previous: readonly ReviewEntry[],
+  next: readonly ReviewEntry[],
 ) {
   return (
     previous.length === next.length &&
@@ -635,7 +649,7 @@ function sameReviews(
 function refresh(
   state: PageState,
   pending: readonly OwnerDraft[],
-  sent: readonly SentReview[],
+  sent: readonly OwnerReviewItem[],
 ) {
   readPageMutations();
   if (
@@ -665,7 +679,7 @@ function select(state: PageState, selection: SelectionContext | undefined) {
 function inspectPage(
   state: PageState,
   pending: readonly OwnerDraft[],
-  sent: readonly SentReview[],
+  sent: readonly OwnerReviewItem[],
   selection: SelectionContext | undefined,
   measure: boolean,
 ) {
@@ -733,13 +747,14 @@ function draftStatus(
 /** Select every target of a draft, or nothing unless the page shows them all. */
 function savedSelections(
   state: PageState,
-  draft: OwnerDraft,
+  draft: ReviewEntry,
   text: boolean,
 ): Selection[] | undefined {
   const located = state.located.get(draft.id);
-  if (!located || !draft.targets.length) return;
+  const { targets } = reviewContentOf(draft);
+  if (!located || !targets.length) return;
   const selections: Selection[] = [];
-  for (const [index, target] of draft.targets.entries()) {
+  for (const [index, target] of targets.entries()) {
     const match = located.targets[index];
     if (!match || targetState(state, located, index) !== 'found') return;
     const content = draftContent(match, text || located.textTargets.has(index));
@@ -810,7 +825,7 @@ function preview(
   return false;
 }
 
-function proposalDraftIsPending(state: PageState, draft: OwnerDraft) {
+function proposalDraftIsPending(state: PageState, draft: ReviewEntry) {
   return state.pending.some(
     ({ id, draftVersion }) =>
       id === draft.id && draftVersion === draft.draftVersion,
@@ -1049,13 +1064,13 @@ export function createPage(
     route,
     inspect: (
       pending: readonly OwnerDraft[],
-      sent: readonly SentReview[],
+      sent: readonly OwnerReviewItem[],
       selection: SelectionContext | undefined,
       measure: boolean,
     ) => inspectPage(state, pending, sent, selection, measure),
     elements: (selection: SelectionContext | undefined) =>
       selectedElements(state, selection),
-    lookup(drafts: readonly OwnerDraft[], sent: readonly SentReview[]) {
+    lookup(drafts: readonly OwnerDraft[], sent: readonly OwnerReviewItem[]) {
       if (refresh(state, drafts, sent)) schedule();
       return resolutionReport(state);
     },
@@ -1068,20 +1083,20 @@ export function createPage(
     selections(
       draft: OwnerDraft,
       pending: readonly OwnerDraft[],
-      sent: readonly SentReview[],
+      sent: readonly OwnerReviewItem[],
       text: boolean,
     ) {
       if (refresh(state, pending, sent)) schedule();
       return savedSelections(state, draft, text);
     },
-    relatedSelections(review: SentReview) {
+    relatedSelections(review: OwnerReviewItem) {
       return withSource(state, () => {
         const selections = savedSelections(state, review, false);
         const captured = selections?.flatMap(({ element }) => {
           const target = keyboardTarget(element);
           return target ? [target] : [];
         });
-        return captured?.length === review.targets.length
+        return captured?.length === review.content.targets.length
           ? captured
           : undefined;
       });

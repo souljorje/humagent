@@ -28,7 +28,7 @@ export function complete(artifact: Artifact, write: WriteOf<'complete'>) {
   const acquisition = receiptOf(artifact, write.receipt);
   return updateItems(
     artifact,
-    processingItems(artifact, acquisition).toArray(),
+    processingItems(artifact, acquisition).map(({ id }) => id),
     (lifecycle) => ({
       ...lifecycle,
       state: completion(write),
@@ -53,12 +53,11 @@ export function respond(artifact: Artifact, write: WriteOf<'respond'>) {
   attemptOf(artifact, write.attempt);
   const entry = requireItem(artifact, write.item, write.at);
   ensure(
-    entry.lifecycle.acquiredBy === write.attempt ||
-      externalBlock(entry.lifecycle),
+    entry.acquiredBy === write.attempt || externalBlock(entry),
     'Attempt has not acquired this item and it has no external block',
     'STALE_RECEIPT',
   );
-  return updateItems(artifact, [entry], (lifecycle) => ({
+  return updateItems(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     conversation: [
       ...lifecycle.conversation,
@@ -74,7 +73,7 @@ function externalBlock({ state }: ItemLifecycle) {
 export function report(artifact: Artifact, write: WriteOf<'report'>) {
   attemptOf(artifact, write.attempt);
   const entry = requireItem(artifact, write.item, write.at);
-  const { conversation, state: current } = entry.lifecycle;
+  const { conversation, state: current } = entry;
   const { state, action, at, responseText } = write;
   ensure(
     state === 'blocked'
@@ -108,7 +107,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
     write.receipt === undefined
       ? undefined
       : receiptOf(artifact, write.receipt);
-  const acquisition = acquisitionOf(entry.lifecycle);
+  const acquisition = acquisitionOf(entry);
   if (receipt)
     ensure(
       current.kind !== 'blocked' || !current.humanRequired,
@@ -116,9 +115,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
       'STALE_ACTION',
     );
   ensure(
-    receipt
-      ? sameAcquisition(acquisition, receipt)
-      : externalBlock(entry.lifecycle),
+    receipt ? sameAcquisition(acquisition, receipt) : externalBlock(entry),
     'Report requires a receipt for the current acquisition or an external block',
     'STALE_RECEIPT',
   );
@@ -134,7 +131,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
       : state === 'completed'
         ? completion(write)
         : { kind: state, at };
-  return updateItems(artifact, [entry], (lifecycle) => ({
+  return updateItems(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     conversation: response ? [...conversation, response] : conversation,
     state: next,

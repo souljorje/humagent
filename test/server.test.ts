@@ -303,7 +303,10 @@ test('receipts fence processing and complete only their named work', async () =>
   const input = await sendInput('First');
   const accepted = await client.send(input);
   const first = await take();
-  assert.deepEqual(first.feedback[0]?.reviews, []);
+  assert.deepEqual(
+    first.items.map(({ kind }) => kind),
+    ['instruction'],
+  );
   const second = await client.send(await sendInput('Second'));
   assert.equal(accepted.status, 'accepted');
   assert.equal(second.status, 'accepted');
@@ -316,7 +319,7 @@ test('receipts fence processing and complete only their named work', async () =>
   );
   await complete(first.receipt);
   const current = await take(first.attempt);
-  assert.equal(current.feedback[0]?.id, second.submission);
+  assert.equal(current.items[0]?.submission, second.submission);
 
   const to = '2-replacement';
   await agent.transfer({ artifact, attempt: first.attempt, to });
@@ -326,13 +329,13 @@ test('receipts fence processing and complete only their named work', async () =>
       artifact,
       attempt: first.attempt,
       receipt: current.receipt,
-      instruction: second.submission,
+      item: current.items[0]!.id,
       state: 'failed',
     }),
     refused('STALE_ATTEMPT'),
   );
   const replacement = await take(to);
-  assert.equal(replacement.feedback[0]?.id, second.submission);
+  assert.equal(replacement.items[0]?.submission, second.submission);
   await complete(replacement.receipt);
   assert.equal((await client.view({})).artifact.progress.completed, 2);
 });

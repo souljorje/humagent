@@ -2,88 +2,71 @@ import * as z from 'zod/mini';
 
 import type { Infer } from './infer';
 import {
+  type acquisition,
+  instructionContent,
+  instructionItemFields,
+  itemEnvelope,
+  reviewItemFields,
+  storedState,
+  submissionFields,
+} from './item';
+import {
   acceptance,
   at,
   blockToken,
   confirmIntent,
-  conversation,
   count,
   draftVersion,
   identifier,
-  itemSelector,
+  itemId,
   operationId,
-  requestedAction,
   sourceBinding,
 } from './primitives';
-import { draftOnly, reviewContent, reviewEnvelope } from './review';
+import { draftOnly, marker, reviewContent, reviewEnvelope } from './review';
 
-const acquisition = z.strictObject({
-  attempt: identifier,
-  receipt: z.int().check(z.positive()),
-});
-const storedItemState = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('queued') }),
-  z.strictObject({ kind: z.literal('processing'), acquisition }),
-  z.strictObject({
-    kind: z.literal('blocked'),
-    at,
-    ...requestedAction.shape,
-    acquisition: z.optional(acquisition),
-  }),
-  z.strictObject({
-    kind: z.literal('completed'),
-    at,
-    expiresAt: at,
-  }),
-  z.strictObject({
-    kind: z.literal('failed'),
-    at,
-  }),
-  z.strictObject({ kind: z.literal('withdrawn'), at }),
-]);
-const lifecycle = z.strictObject({
+const lifecycle = {
   acquiredBy: z.optional(identifier),
-  conversation,
-  state: storedItemState,
-});
-
+  state: storedState,
+};
 const draftReview = z.strictObject({
   ...reviewEnvelope,
   ...draftOnly,
   content: reviewContent,
 });
-const acceptedReview = z.strictObject({
-  ...reviewEnvelope,
-  content: reviewContent,
-  lifecycle,
+const storedItem = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...itemEnvelope,
+    ...lifecycle,
+    ...reviewItemFields,
+    marker: z.optional(marker),
+    content: reviewContent,
+  }),
+  z.strictObject({
+    ...itemEnvelope,
+    ...lifecycle,
+    ...instructionItemFields,
+    content: instructionContent,
+  }),
+]);
+
+// The submission ID is its acceptance operation ID.
+const submission = z.strictObject({
+  ...submissionFields,
+  intent: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('send'),
+      checked: acceptance.shape.checked,
+      instructionVersion: acceptance.shape.instructionVersion,
+    }),
+    z.strictObject({
+      kind: z.literal('confirm'),
+      previous: z.optional(draftVersion),
+    }),
+  ]),
+  itemIds: z.readonly(z.array(itemId)),
+  instruction: z.optional(instructionContent.shape.text),
 });
 
-const submission = z.readonly(
-  z.strictObject({
-    id: acceptance.shape.operation,
-    revision: acceptance.shape.revision,
-    page: acceptance.shape.page,
-    intent: z.discriminatedUnion('kind', [
-      z.strictObject({
-        kind: z.literal('send'),
-        checked: acceptance.shape.checked,
-        instructionVersion: acceptance.shape.instructionVersion,
-      }),
-      z.strictObject({
-        kind: z.literal('confirm'),
-        previous: z.optional(draftVersion),
-      }),
-    ]),
-    source: sourceBinding,
-    reviews: z.readonly(z.array(acceptedReview)),
-    instruction: z.optional(
-      z.strictObject({
-        text: z.string().check(z.minLength(1)),
-        lifecycle: z.optional(lifecycle),
-      }),
-    ),
-  }),
-);
 const processingAttempt = z.readonly(
   z.strictObject({
     id: identifier,
@@ -107,7 +90,7 @@ const operationRecord = z.discriminatedUnion('kind', [
   z.strictObject({
     ...operationHeader,
     kind: z.literal('reply'),
-    item: itemSelector,
+    item: itemId,
     block: blockToken,
   }),
 ]);
@@ -123,6 +106,7 @@ const storedArtifact = z.readonly(
     drafts: z.readonly(z.array(draftReview)),
     instruction: z.string(),
     instructionVersion: count,
+    items: z.readonly(z.array(storedItem)),
     submissions: z.readonly(z.array(submission)),
     operations: z.readonly(z.array(operationRecord)),
     attempt: z.optional(processingAttempt),
@@ -131,7 +115,7 @@ const storedArtifact = z.readonly(
   }),
 );
 
-export const ARTIFACT_FORMAT = 16;
+export const ARTIFACT_FORMAT = 17;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,
@@ -143,6 +127,9 @@ export type Artifact = Infer<typeof storedArtifact>;
 export type Submission = Infer<typeof submission>;
 
 export type DraftReview = Infer<typeof draftReview>;
-export type AcceptedReview = Infer<typeof acceptedReview>;
-export type ItemLifecycle = Infer<typeof lifecycle>;
+export type StoredItem = Infer<typeof storedItem>;
+export type ItemLifecycle = Pick<
+  StoredItem,
+  'acquiredBy' | 'conversation' | 'state'
+>;
 export type Acquisition = Infer<typeof acquisition>;

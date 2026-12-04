@@ -14,6 +14,7 @@ export function send(
   const { artifact, ...outcome } = change(ports, original, {
     ...input,
     type: 'send',
+    instructionId: original.instruction.trim() ? ports.ids.next() : undefined,
   });
   if (outcome.status === 'accepted') deliver(ports, artifact, false);
   return { ...ownerSnapshot(ports, artifact), ...outcome };

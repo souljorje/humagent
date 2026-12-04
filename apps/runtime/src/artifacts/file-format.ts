@@ -4,7 +4,7 @@ import {
   artifactFile,
   type ItemLifecycle,
 } from '@humagent/contracts/stored';
-import { items, validReceiptReferences } from '@humagent/core/artifact';
+import { validReceiptReferences } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';
 
@@ -28,16 +28,34 @@ function validateConversation({ conversation, state }: ItemLifecycle) {
   );
 }
 
+function validItemReferences({ items, submissions }: Artifact) {
+  const groups = Map.groupBy(items, ({ submission }) => submission);
+  return (
+    submissions.length === groups.size &&
+    submissions.every(({ id, itemIds, instruction }) => {
+      const group = groups.get(id);
+      if (!group || itemIds.length !== group.length) return false;
+      const instructionItems = group.filter(
+        ({ kind }) => kind === 'instruction',
+      );
+      return (
+        group.every((item, index) => item.id === itemIds[index]) &&
+        instructionItems.length <= 1 &&
+        (instructionItems.length === 0 ||
+          (instruction === undefined && instructionItems[0]!.id !== id))
+      );
+    })
+  );
+}
+
 function validateReferences(artifact: Artifact) {
-  const { drafts, submissions, operations, attempt, attemptGeneration } =
+  const { drafts, items, submissions, operations, attempt, attemptGeneration } =
     artifact;
-  for (const { lifecycle } of items(artifact)) validateConversation(lifecycle);
+  for (const item of items) validateConversation(item);
   ensure(
-    unique([
-      ...drafts.map(({ id }) => id),
-      ...submissions.flatMap(({ reviews }) => reviews.map(({ id }) => id)),
-    ]) &&
+    unique([...drafts.map(({ id }) => id), ...items.map(({ id }) => id)]) &&
       unique(submissions.map(({ id }) => id)) &&
+      validItemReferences(artifact) &&
       unique(operations.map(({ id }) => id)) &&
       (!attempt ||
         (attemptGeneration > 0 &&
@@ -50,21 +68,14 @@ function validateReferences(artifact: Artifact) {
 
 // Review content and local input keep the same depth budget in either collection.
 function reviewRoot(path: readonly (string | number)[]) {
-  if (path.at(-1) === 'content') return storedReviewPath(path.slice(0, -1));
-  return storedReviewPath(path);
-}
-
-function storedReviewPath(path: readonly (string | number)[]) {
+  const [artifact, collection, index, content] = path;
   return (
-    path[0] === 'artifact' &&
-    ((path.length === 3 &&
-      path[1] === 'drafts' &&
-      typeof path[2] === 'number') ||
-      (path.length === 5 &&
-        path[1] === 'submissions' &&
-        typeof path[2] === 'number' &&
-        path[3] === 'reviews' &&
-        typeof path[4] === 'number'))
+    artifact === 'artifact' &&
+    typeof index === 'number' &&
+    ((collection === 'drafts' && path.length === 3) ||
+      ((collection === 'drafts' || collection === 'items') &&
+        path.length === 4 &&
+        content === 'content'))
   );
 }
 

@@ -42,7 +42,7 @@ import {
   draftVersion,
   identifier,
   instructionVersion,
-  itemSelector,
+  itemId,
   itemState,
   operationId,
 } from './primitives';
@@ -109,14 +109,9 @@ const waitEventSchema: Schema<WaitEvent, WaitEvent> = {
   '~standard': { version, vendor, validate },
 };
 
-const agentItem = {
-  review: z
-    .optional(itemSelector.shape.id)
-    .check(z.meta({ description: 'Review ID' })),
-  instruction: z
-    .optional(itemSelector.shape.id)
-    .check(z.meta({ description: 'Submission ID for an instruction' })),
-};
+const selectedItem = itemId.check(
+  z.meta({ title: 'id', description: 'Item ID' }),
+);
 const responseText = nonempty().check(
   z.meta({ description: 'Response text for the owner' }),
 );
@@ -196,7 +191,7 @@ const agent = {
       receipt: z
         .optional(nonempty())
         .check(z.meta({ description: 'Current receipt ID' })),
-      ...agentItem,
+      item: selectedItem,
       state: reportState.check(z.meta({ description: 'Decision to report' })),
       responseText: z
         .optional(responseText)
@@ -215,7 +210,7 @@ const agent = {
     z.strictObject({
       artifact: artifact(),
       attempt: attempt(),
-      ...agentItem,
+      item: selectedItem,
       responseText,
     }),
     reply(agentView),
@@ -303,14 +298,14 @@ const owner = {
     'Accept the selected draft versions and applicable instruction.',
   ),
   withdraw: capability(
-    z.strictObject({ item: itemSelector }),
+    z.strictObject({ item: itemId }),
     reply(ownerSnapshot),
     'Withdraw a queued item before its first acquisition.',
   ),
   reply: capability(
     z.strictObject({
       operation: operationId,
-      item: itemSelector,
+      item: itemId,
       block: blockToken,
       text: nonempty(),
     }),

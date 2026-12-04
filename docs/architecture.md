@@ -67,27 +67,32 @@ Give each state-changing capability one contract entry, one application operatio
 
 ## Artifact
 
-The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, item lifecycles, processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time. The store checks the expected version before it saves a record. A new artifact requires an unused ID.
+The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, accepted items, the processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time. The store checks the expected version before it saves a record. A new artifact requires an unused ID.
 
 The artifact owns these invariants:
 
 - The artifact ID stays the same when the source binding changes. A running app is one artifact across its routes.
 - The runtime keeps the artifact record through retention and cleanup. A person can delete its file to forget the artifact.
-- Accepted content never changes. Only the item lifecycle changes: decisions, responses, clarifications, and expiry.
+- Accepted items live in `artifact.items`. The store checks that item IDs are unique and that each submission names its items.
+- The item array defines acquisition order. Send puts the instruction first, followed by reviews in draft order.
+- The submission ID identifies the acceptance operation. A submission records the page, revision, source, and intent.
+- Accepted content stays fixed. Items keep their state, conversation, and most recent acquiring attempt.
 - A draft edit or removal requires the current draft ID and version. Creating a keyed draft requires an unused key in its tool and source scope. An instruction edit requires the current instruction version.
 - At most one processing attempt is current. Its counter identifies each receipt it issued. Each Processing item identifies its current acquisition.
 - Completed, Failed, and Withdrawn are final. A Blocked item continues after the owner replies to a human action, or after the current attempt reports an external block again.
 - Withdrawal and acquisition decide against the same stored item. An item that a receipt acquired cannot be withdrawn.
 - Each accepted Send, Confirm, and Reply has one operation record in the same write. A repeated operation ID never creates new work.
-- Completion sets the expiry deadline once. Expiry removes Completed detail only. It keeps active items and the instruction that they need.
+- Completion sets the expiry deadline once. Expiry removes Completed items only.
+- If removal leaves a review, the submission retains the applicable instruction text. The text moves from the removed item to the submission.
+- A withdrawn instruction supplies no context. Removing the last item removes the submission.
 
 These invariants need one atomic decision across drafts, items, the processing attempt, and operation records. Withdrawal and acquisition share one decision boundary. Reply and the next delivery also share it. Split the artifact only when parts get independent lifecycles, or when a measurement shows write contention. Keep each invariant inside one decision after a split.
 
 ## Feedback lifecycle
 
-Each review stores its tool, targets, changes, summary, context, data, and relation in one content value. The runtime supplies the source binding and change order. Acceptance keeps the review ID, draft version, and marker. Only drafts store the key and local editor input. The owner sees the sent marker. Agent delivery includes the accepted version and omits the marker.
+Each review stores its tool, targets, changes, summary, context, data, and relation in one content value. The runtime supplies the source binding and change order. Acceptance keeps the review ID, draft version, and marker. Send allocates an ID for the instruction item. Only drafts store the key and local editor input.
 
-Each item stores one tagged state, its conversation, and its most recent acquiring attempt. An external block can keep its current acquisition for a report. A human block requires a reply. Final states keep the decision time, and Completed also keeps its deadline.
+An external block can keep its current acquisition for a report. A human block requires a reply. Final states keep the decision time, and Completed also keeps its deadline.
 
 | Operation | Actor | Precondition | Result | Errors |
 | --- | --- | --- | --- | --- |

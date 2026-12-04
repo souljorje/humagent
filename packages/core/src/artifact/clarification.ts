@@ -10,7 +10,7 @@ import { text } from './validate';
 export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
   const { item, block, at } = write;
   const entry = requireItem(artifact, item, at);
-  const { state: current } = entry.lifecycle;
+  const { state: current } = entry;
   ensure(
     current.kind === 'blocked' &&
       current.humanRequired &&
@@ -24,7 +24,7 @@ export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
     at,
     text: text(write.text, 'Clarification', LIMITS.comment),
   };
-  return updateItems(artifact, [entry], (lifecycle) => ({
+  return updateItems(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     state: { kind: 'queued' },
     conversation: [...lifecycle.conversation, clarification],

@@ -1,4 +1,4 @@
-import type { AcceptedReview, DraftReview } from '@humagent/contracts/stored';
+import type { DraftReview, StoredItem } from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
@@ -8,23 +8,32 @@ import { sendIntent } from './operation-records';
 import type { Artifact, Submission, WriteOf } from './types';
 import { text } from './validate';
 
-export function acceptedReview({
-  id,
-  draftVersion,
-  content,
-  marker,
-}: DraftReview): AcceptedReview {
+export function acceptedReview(
+  submission: string,
+  { id, draftVersion, content, marker }: DraftReview,
+): StoredItem {
   return {
+    ...NEW_ITEM,
     id,
+    kind: 'review',
+    submission,
     draftVersion,
     content,
     ...(marker === undefined ? {} : { marker }),
-    lifecycle: NEW_ITEM,
   };
 }
 
+export function ensureNewItem(artifact: Artifact, id: string) {
+  ensure(
+    !artifact.drafts.some((draft) => draft.id === id) &&
+      !artifact.items.some((item) => item.id === id),
+    'Item ID already exists',
+    'OPERATION_CONFLICT',
+  );
+}
+
 export function accept(artifact: Artifact, write: WriteOf<'send'>) {
-  const { operation, revision, page } = write;
+  const { operation, revision, page, instructionId } = write;
   const intent = sendIntent(write);
   const { checked, instructionVersion } = intent;
   text(revision, 'Revision', LIMITS.key);
@@ -44,23 +53,28 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
     'Drafts or instruction changed before Send',
     'STALE_DRAFT',
   );
-  const instruction = artifact.instruction.trim()
-    ? { text: artifact.instruction, lifecycle: NEW_ITEM }
-    : undefined;
+  const items: StoredItem[] = [];
+  if (artifact.instruction.trim()) {
+    ensure(
+      instructionId && instructionId !== operation,
+      'Expected a distinct instruction ID',
+    );
+    text(instructionId, 'Instruction ID', LIMITS.key);
+    ensureNewItem(artifact, instructionId);
+    items.push({
+      ...NEW_ITEM,
+      id: instructionId,
+      kind: 'instruction',
+      submission: operation,
+      content: { text: artifact.instruction },
+    });
+  }
   ensure(
-    reviews.length || instruction,
+    reviews.length || items.length,
     'Select a draft or add an instruction',
     'EMPTY_SEND',
   );
-  const submission: Submission = {
-    id: operation,
-    revision,
-    page,
-    intent,
-    source: artifact.source,
-    reviews: reviews.map(acceptedReview),
-    ...(instruction ? { instruction } : {}),
-  };
+  items.push(...reviews.map((review) => acceptedReview(operation, review)));
   return appendSubmission(
     {
       ...artifact,
@@ -68,18 +82,25 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
       instruction: '',
       instructionVersion: artifact.instructionVersion + 1,
     },
-    submission,
+    { id: operation, revision, page, intent, source: artifact.source },
+    items,
   );
 }
 
-export function appendSubmission(artifact: Artifact, submission: Submission) {
+export function appendSubmission(
+  artifact: Artifact,
+  context: Omit<Submission, 'itemIds'>,
+  items: readonly StoredItem[],
+): Artifact {
   ensure(
     artifact.submissions.length < LIMITS.feedback,
     'Submission limit reached',
     'LIMIT_REACHED',
   );
+  const submission = { ...context, itemIds: items.map(({ id }) => id) };
   return {
     ...artifact,
+    items: [...artifact.items, ...items],
     submissions: [...artifact.submissions, submission],
   };
 }

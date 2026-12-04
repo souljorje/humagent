@@ -41,7 +41,7 @@ Change the glossary first when a name changes.
 | owner connection (`OwnerConnection`) | The browser client's state for watch, owner requests, and the latest snapshot. |
 | session port | The TCP port of a session origin. The runtime saves the last port for each artifact. |
 | feedback | The reviews and instruction the owner sends to the agent. |
-| submission | The immutable reviews and applicable instruction accepted by Send or by Confirm in Live. |
+| submission | The shared context and item IDs for feedback accepted by Send or by Confirm in Live. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |
 | change | A proposed update to a review target. It can include the value before the update. |
 | review context | The page and revision that a review describes, with its title and viewport when available. |
@@ -56,7 +56,7 @@ Change the glossary first when a name changes.
 | instruction | The human's text for the whole feedback. |
 | processing attempt | A durable claim to process one artifact. Only the current attempt ID can resume the claim. |
 | receipt | The exact work delivered to one processing attempt. Its ID contains the artifact ID, attempt ID, and receipt number. |
-| item | One accepted review or one submission's accepted instruction. |
+| item | One accepted review or instruction. Each item has its own ID within the artifact. A review keeps its draft ID. |
 | item state label | The text the owner sees for an item's state. |
 | Queued | The runtime can deliver the item in the next receipt. |
 | Processing | The current attempt holds the item in a receipt. |

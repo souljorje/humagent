@@ -53,7 +53,7 @@ Open a review that needs your response. Choose **Reply** and type your clarifica
 
 For other sent reviews, choose **Reply with review** to add a linked Comment when the page can find its targets.
 
-Choose **Withdraw** in a queued review's detail or on its instruction row when available. The agent cannot acquire a Withdrawn item. Choose **Clear completed** to remove Completed items early. See [retention and cleanup](reference.md#server-and-storage).
+Choose **Withdraw** when it appears in the review details or on the instruction row. The agent cannot acquire a Withdrawn item. Choose **Clear completed** to remove Completed items early. See [retention and cleanup](reference.md#server-and-storage).
 
 ## Refresh and recovery
 

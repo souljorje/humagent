@@ -5,7 +5,7 @@ import type {
   OwnerOutput,
 } from '@humagent/contracts/capabilities';
 import type { OwnerSnapshot } from '@humagent/contracts/owner';
-import type { ItemSelector, Source } from '@humagent/contracts/primitives';
+import type { Source } from '@humagent/contracts/primitives';
 import type { Artifact } from '@humagent/contracts/stored';
 
 export type FeedbackDelivery = Omit<Delivery, 'artifact'>;
@@ -19,8 +19,8 @@ export type ArtifactDetails = Pick<
 
 type AgentItemInput<K extends 'report' | 'respond'> = Omit<
   AgentInput<K>,
-  'artifact' | 'review' | 'instruction'
-> & { readonly item: ItemSelector; readonly responseId: string };
+  'artifact'
+> & { readonly responseId: string };
 
 export type WriteRequest =
   | ({
@@ -30,7 +30,10 @@ export type WriteRequest =
   | ({ readonly type: 'confirm' } & OwnerInput<'confirm'>)
   | ({ readonly type: 'removeDraft' } & OwnerInput<'removeDraft'>)
   | ({ readonly type: 'setInstruction' } & OwnerInput<'setInstruction'>)
-  | ({ readonly type: 'send' } & OwnerInput<'send'>)
+  | ({
+      readonly type: 'send';
+      readonly instructionId?: string;
+    } & OwnerInput<'send'>)
   | { readonly type: 'claim'; readonly attempt: string }
   | {
       readonly type: 'take';

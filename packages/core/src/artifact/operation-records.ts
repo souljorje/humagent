@@ -11,7 +11,7 @@ import {
 
 import { ensure } from '#errors';
 
-import { itemKey, retainedItems } from './items';
+import { retainedItems } from './items';
 import { equalJson } from './reviews';
 import type { Artifact, OperationWrite, WriteOf } from './types';
 
@@ -104,10 +104,9 @@ export function matchesReplay<W extends OperationWrite>(
   switch (record.kind) {
     case 'send': {
       const { submission } = record;
-      const accepted = retained.find(
-        (entry) => entry.submission.id === submission,
-      )?.submission;
-      if (!accepted) return false;
+      const accepted = artifact.submissions.find(({ id }) => id === submission);
+      if (!accepted || !retained.some((item) => item.submission === submission))
+        return false;
       ensure(
         write.type === 'send' &&
           accepted.revision === write.revision &&
@@ -127,13 +126,15 @@ export function matchesReplay<W extends OperationWrite>(
       }) => review.id === id && review.draftVersion === version;
       const draft =
         intent === 'save-draft' ? artifact.drafts.find(matches) : undefined;
-      const accepted = retained.find(
-        ({ review, submission }) =>
-          (intent === 'save-draft' || submission.id === record.id) &&
-          review &&
-          matches(review),
-      );
-      const review = draft ?? accepted?.review;
+      const review =
+        draft ??
+        retained
+          .filter((item) => item.kind === 'review')
+          .find(
+            (item) =>
+              (intent === 'save-draft' || item.submission === record.id) &&
+              matches(item),
+          );
       if (!review) return false;
       ensure(
         write.type === 'confirm' &&
@@ -148,16 +149,14 @@ export function matchesReplay<W extends OperationWrite>(
     }
     case 'reply': {
       const { item, block } = record;
-      const accepted = retained.find(
-        (entry) => itemKey(entry.item) === itemKey(item),
-      );
-      const detail = accepted?.lifecycle.conversation.find(
+      const accepted = retained.find(({ id }) => id === item);
+      const detail = accepted?.conversation.find(
         (entry) => entry.kind === 'clarification' && entry.block === block,
       );
       if (!detail) return false;
       ensure(
         write.type === 'reply' &&
-          itemKey(write.item) === itemKey(item) &&
+          write.item === item &&
           write.block === block &&
           write.text === detail.text,
         CONFLICT,

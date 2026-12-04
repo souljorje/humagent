@@ -65,13 +65,15 @@ On `interrupted`, check the attempt before you resume.
 
 ## Apply input
 
-1. Read every entry of `feedback` in the result. Read the applicable `instruction` with each review. Read each item’s `conversation` in order.
-2. Each review names its `tool`. Run `humagent tools --json` once to learn what each tool means and how to apply its reviews.
-3. `summary` shows the review as the user saw it. `summary.comment` is the user's note.
-4. `targets` locate page elements. Find the source with `context.page` and each target's `id`, `selector`, `text`, and `anchor`.
-5. Each entry of `changes` refers to a target by its index in `targets`. Apply changes in `order`. A later change wins.
+1. Read `items` and each item's `conversation` in order.
+2. Match `item.submission` to the `id` in `submissions`.
+3. Apply the instruction to reviews in its submission. Read the instruction item's `content.text` or the submission's `instruction` if the item is outside the result.
+4. Read each review's `content`. Run `humagent tools --json` once to get guidance for each `content.tool`.
+5. Read `content.summary` for the review as the user saw it. `content.summary.comment` is the user's note.
+6. Find the source with `content.context.page`. Use the IDs, selectors, text, and anchors in `content.targets` to locate elements.
+7. Each change names its target by index. Apply changes in `order`. A later change wins.
 
-Each entry is one submission. A receipt can cover several submissions. An instruction can arrive without reviews.
+A receipt can cover several submissions. An instruction can arrive without reviews.
 
 Targets describe rendered content, not exact source lines. Read the current source before you edit it.
 The source can be newer than the feedback. Keep those newer changes. Humagent does not edit source files.
@@ -85,13 +87,13 @@ A same-attempt resume keeps the receipt ID. A clarification requeues the same it
 Check the changes. Report Blocked or Failed items before you complete their receipt.
 
 ```sh
-humagent respond ARTIFACT --attempt ATTEMPT --review REVIEW --response-text 'Checking the source.'
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state blocked --action human --response-text 'Which wording?'
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state failed --response-text 'Source unavailable.'
+humagent respond ARTIFACT --attempt ATTEMPT --item REVIEW_ITEM --response-text 'Checking the source.'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --item REVIEW_ITEM --state blocked --action human --response-text 'Which wording?'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --item REVIEW_ITEM --state failed --response-text 'Source unavailable.'
 humagent wait ARTIFACT --done RECEIPT
 ```
 
-Use `--instruction SUBMISSION` for an `instructionItem` in the receipt. Use `--state completed` for one successful item. `--done` completes only Processing items in the named receipt. Add `--no-wait` to exit after completion.
+Use `--item ID` with the instruction or review item ID. Use `--state completed` for one successful item. `--done` completes only Processing items in the named receipt. Add `--no-wait` to exit after completion.
 
 `respond` adds text and keeps item state. Choose `--action human` when you need a reply. Choose `--action external` when a dependency must finish. For an external block, the current attempt can report by item ID without a receipt.
 

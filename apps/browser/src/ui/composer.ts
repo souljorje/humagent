@@ -1,5 +1,4 @@
 import type { OwnerDraft, OwnerView } from '@humagent/contracts/owner';
-import type { ItemSelector } from '@humagent/contracts/primitives';
 import { FEEDBACK_MODES, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#browser/core/send';
@@ -10,6 +9,7 @@ import {
   writeBlock,
 } from '#browser/core/session';
 import { createElement, isComposing, setText } from '#browser/dom';
+import { reviewItems } from '#browser/reviews';
 
 import {
   autosize,
@@ -29,7 +29,7 @@ interface ComposerActions extends Pick<
 > {
   readonly feedback: SendFlowView;
   readonly retry: () => void;
-  readonly withdraw: (item: ItemSelector) => void;
+  readonly withdraw: (item: string) => void;
   readonly delete: (draft: OwnerDraft) => void;
   readonly open: (id: string, source: HTMLElement) => void;
   readonly editable: (review: OwnerDraft) => boolean;
@@ -228,22 +228,25 @@ function showResults(
   view.resultsWritable = writable;
   const { total, queued, processing } = snapshot.progress;
   setText(view.progress, `Outcomes (${total - queued - processing}/${total})`);
-  const items = snapshot.sent.map(({ id, summary, state }, index) => {
-    const label = ITEM_LABELS[state];
-    const open = button(`${index + 1}. ${summary.title} · ${label}`);
-    view.on('click', open, () => view.actions.open(id, open));
-    const item = createElement('li', { className: 'result' });
-    item.append(open);
-    return item;
-  });
-  for (const entry of snapshot.instructions) {
-    const { instruction, state } = entry;
-    const label = ITEM_LABELS[state];
+  const items = reviewItems(snapshot).map(
+    ({ id, content: { summary }, state }, index) => {
+      const label = ITEM_LABELS[state.kind];
+      const open = button(`${index + 1}. ${summary.title} · ${label}`);
+      view.on('click', open, () => view.actions.open(id, open));
+      const item = createElement('li', { className: 'result' });
+      item.append(open);
+      return item;
+    },
+  );
+  for (const entry of snapshot.items) {
+    if (entry.kind !== 'instruction') continue;
+    const { id, content, state } = entry;
+    const label = ITEM_LABELS[state.kind];
     const row = createElement('li', {
       className: 'result',
       textContent: [
         `Instruction · ${label}`,
-        instruction,
+        content.text,
         displayedResponse(entry),
       ]
         .filter(Boolean)
@@ -252,9 +255,7 @@ function showResults(
     if (entry.withdrawable) {
       const withdraw = button('Withdraw');
       withdraw.disabled = !writable;
-      view.on('click', withdraw, () =>
-        view.actions.withdraw({ kind: 'instruction', id: entry.submission }),
-      );
+      view.on('click', withdraw, () => view.actions.withdraw(id));
       row.append(withdraw);
     }
     items.push(row);

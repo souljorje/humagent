@@ -82,7 +82,7 @@ function watchMessage(value: unknown): WatchMessage | undefined {
       typeof message.artifact?.id === 'string' &&
       typeof message.artifact.instruction === 'string' &&
       Array.isArray(message.artifact.pending) &&
-      Array.isArray(message.artifact.sent)
+      Array.isArray(message.artifact.items)
     )
       return message;
   } catch {
