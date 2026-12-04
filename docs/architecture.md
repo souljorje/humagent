@@ -46,9 +46,26 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `examples/`, `test/` | Hold the demo and smoke suite. |
 | `vite.config.ts` | Builds the browser entries, the CLI, and the public protocol. |
 
+## Artifact
+
+The artifact is the consistency boundary. One artifact file holds the source binding, mode, drafts, instruction, submissions, item lifecycles, processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time.
+
+The artifact owns these invariants:
+
+- The artifact ID stays the same when the source binding changes. A running app is one artifact across its routes.
+- Accepted content never changes. Only the item lifecycle changes: decisions, responses, clarifications, and expiry.
+- A draft changes only from its current draft version. Send accepts only the draft versions and the instruction version that the owner saw.
+- At most one processing attempt is current. A receipt is valid only for the current attempt and the current round of each item.
+- Completed, Failed, and Withdrawn are final. A Blocked item continues after the owner replies to a human action, or after the current attempt reports an external block again.
+- Withdrawal and acquisition decide against the same stored item. An item that a receipt acquired cannot be withdrawn.
+- Each accepted Send, Confirm, and Reply has one operation record in the same write. A repeated operation ID never creates new work.
+- Completion sets the expiry deadline once. Expiry removes Completed detail only. It keeps active items and the instruction that they need.
+
+These invariants need one atomic decision across drafts, items, receipts, and operation records. Examples are withdrawal against acquisition, and a reply against the next delivery. Split the artifact only when parts get independent lifecycles, or when a measurement shows write contention. Keep each invariant inside one decision after a split.
+
 ## Feedback lifecycle
 
-An artifact keeps its ID across source bindings. Accepted items keep their original context and content. Related reviews carry their own context.
+Related reviews carry their own context.
 
 | Operation | Actor | Precondition | Result | Errors |
 | --- | --- | --- | --- | --- |
@@ -66,7 +83,7 @@ An artifact keeps its ID across source bindings. Accepted items keep their origi
 
 **Operation deadline.** A new or replayed UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The runtime accepts the ID through its timestamp plus seven days, inclusive. After that deadline, the runtime returns `expired` before any write. Each accepted write stores an operation record with the acceptance time and a reference to its detail. Committed writes and startup and periodic sweeps prune records after the same deadline. Completed-item retention does not change this deadline.
 
-Completed, Failed, and Withdrawn are terminal. See [retention and cleanup](reference.md#server-and-storage).
+See [retention and cleanup](reference.md#server-and-storage).
 
 For an uncertain Live confirmation, the browser reads a fresh owner view. It never resends the earlier confirmation. If that view no longer contains the accepted detail, a later human Confirm can send the earlier edits under a new ID. The Solid editor store revisits this limit.
 
