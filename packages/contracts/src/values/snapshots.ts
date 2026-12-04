@@ -25,7 +25,7 @@ interface SourceAddress {
   value: string;
 }
 
-interface SessionView {
+interface ArtifactView {
   id: string;
   title: string;
   createdAt: number;
@@ -34,7 +34,7 @@ interface SessionView {
   source: SourceAddress;
 }
 
-export interface OwnerView extends SessionView {
+export interface OwnerView extends ArtifactView {
   mode: FeedbackMode;
   instructionVersion: number;
   progress: Progress;
@@ -45,7 +45,7 @@ export interface OwnerView extends SessionView {
 
 export interface OwnerSnapshot {
   readonly version: number;
-  readonly session: OwnerView;
+  readonly artifact: OwnerView;
 }
 
 /** What the owner sees of the agent. */
@@ -60,30 +60,31 @@ interface SentFeedback {
   progress: Progress;
 }
 
-export interface AgentView extends SessionView {
+export interface AgentView extends ArtifactView {
   pending: Pick<Review, 'id' | 'tool' | 'summary' | 'context'>[];
   sent: SentFeedback[];
   agent: AgentState;
   attempt?: string;
 }
 
-/** Live state that can change without a persisted session write. */
+/** Live state that can change without a persisted artifact write. */
 export interface OwnerActivity {
   readonly agent: AgentState;
 }
 
 export type LiveSnapshot = OwnerSnapshot & OwnerActivity;
 
-export interface SessionReadError {
+export interface ArtifactReadError {
   readonly id: string;
-  readonly message: string;
+  readonly path: string;
+  readonly reason: string;
 }
 
 export type StatusResult =
   | AgentView
   | {
-      readonly sessions: readonly AgentView[];
-      readonly errors: readonly SessionReadError[];
+      readonly artifacts: readonly AgentView[];
+      readonly errors: readonly ArtifactReadError[];
     };
 
 export interface QueryItem {

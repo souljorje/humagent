@@ -47,14 +47,17 @@ humagent wait ARTIFACT --done RECEIPT
 The command prints the private URL on stderr. Give it only to the user. It contains the session key.
 Use `--network` at the first binding when trusted local HTML needs external resources.
 
-Record the artifact ID and the processing attempt ID. The command prints both when it opens the page. The delivery names them as `session` and `attempt`.
+Record the artifact ID and the processing attempt ID. The command prints both when it opens the page. Read `artifact` and `attempt` from the delivery.
 Use the same data directory for every command.
 When a wait disconnects, resume with `--attempt ATTEMPT` if the work continues.
-If a wait reports a conflict, read the active attempt ID and the transfer command in the error.
-Resume the active attempt if it is yours.
-If another agent owns it, transfer only with authority to take over.
-Run the exact transfer command from the error, including `--home`.
-Then run `humagent wait ARTIFACT --attempt NEW_ATTEMPT` with that data directory.
+Read `error.code` for a failed command.
+On `ATTEMPT_CONFLICT` or `LISTENER_ACTIVE`, check `error.attempt`, `error.unfinishedReceipts`, and `error.waiting`.
+Resume your own attempt if no wait is active.
+Transfer without asking only when both activity flags are false.
+Ask the user before transfer if either flag is true.
+Run `error.transferCommand` from the conflict.
+Then run `error.waitCommand`.
+Both commands include the selected `--home`.
 
 Wait silently until feedback arrives or the user asks you to stop.
 Use background waiting only if the harness resumes you on completion.
@@ -90,7 +93,7 @@ humagent wait ARTIFACT --done RECEIPT
 
 Use `--instruction SUBMISSION` to report an instruction outcome when `reportInstruction` is true. Use `--state completed` to report one successful item.
 `--done` reports **Completed** for the remaining items. Add `--no-wait` to exit after the report.
-Use `humagent release ARTIFACT --attempt ATTEMPT` to return unfinished work to the queue when you stop processing.
+Run `humagent release ARTIFACT --attempt ATTEMPT` when you stop processing. Use the same data directory.
 Use `humagent rebind ARTIFACT --source NEW_SOURCE` when the user authorizes a source move.
 Use `humagent clean ARTIFACT` when the user authorizes removal of reported work.
 

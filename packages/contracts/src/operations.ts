@@ -15,6 +15,7 @@ import {
   acceptance,
   draftVersion,
   feedbackMode,
+  identifier,
   jsonValue,
   marker,
   outcomeState,
@@ -39,14 +40,15 @@ interface CliOptions<Field extends string = string> {
 }
 
 const nonempty = () => z.string().check(z.minLength(1));
-const identifier = () => z.string().check(z.regex(/^[\w-]{1,200}$/));
-const artifact = () =>
-  identifier().check(z.meta({ description: 'Artifact ID' }));
+const artifact = () => identifier.check(z.meta({ description: 'Artifact ID' }));
 const attempt = () =>
-  identifier().check(z.meta({ description: 'Processing attempt ID' }));
+  identifier.check(z.meta({ description: 'Processing attempt ID' }));
 const attemptFlag = { name: 'attempt', field: 'attempt' } as const;
-const artifactPosition = { field: 'session' } as const;
-const pageNumber = () => z.string().check(z.regex(/^\d{1,9}$/));
+const artifactPosition = { field: 'artifact' } as const;
+const pageNumber = z.string().check(z.regex(/^\d{1,9}$/));
+const networkFlag = z
+  .optional(z.boolean())
+  .check(z.meta({ description: 'Allow external resources in trusted HTML.' }));
 
 interface CapabilityMetadata {
   readonly description: string;
@@ -76,17 +78,13 @@ export const contract = oc.errors(rpcErrors).router({
         }),
       ),
       attempt: z.optional(attempt()),
-      done: z.optional(nonempty()).check(
+      done: z.optional(identifier).check(
         z.meta({
           title: 'receipt',
           description: 'Complete this receipt before waiting.',
         }),
       ),
-      network: z
-        .optional(z.boolean())
-        .check(
-          z.meta({ description: 'Allow external resources in trusted HTML.' }),
-        ),
+      network: networkFlag,
       openOnly: z.optional(z.boolean()).check(
         z.meta({
           description: 'Exit after opening the page or completing a receipt.',
@@ -107,15 +105,15 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   status: capability(
     z.strictObject({
-      session: z.optional(artifact()),
+      artifact: z.optional(artifact()),
     }),
     trustedOutput<StatusResult>(),
     'Show all artifacts or one artifact.',
-    { positional: { field: 'session' } },
+    { positional: { field: 'artifact' } },
   ),
   end: capability(
     z.strictObject({
-      session: artifact(),
+      artifact: artifact(),
       discard: z
         .optional(z.boolean())
         .check(
@@ -125,23 +123,23 @@ export const contract = oc.errors(rpcErrors).router({
     trustedOutput<AgentView & { readonly ended: true }>(),
     'End an artifact and retain accepted work.',
     {
-      positional: { field: 'session' },
+      positional: { field: 'artifact' },
       flags: [{ name: 'discard', field: 'discard' }],
     },
   ),
   clean: capability(
-    z.strictObject({ session: z.optional(artifact()) }),
+    z.strictObject({ artifact: z.optional(artifact()) }),
     trustedOutput<{ readonly removed: number }>(),
     'Remove reported work and empty ended artifacts.',
     { positional: artifactPosition },
   ),
   rebind: capability(
     z.strictObject({
-      session: artifact(),
+      artifact: artifact(),
       source: nonempty().check(
         z.meta({ description: 'New HTML file or HTTP localhost app' }),
       ),
-      network: z.optional(z.boolean()),
+      network: networkFlag,
     }),
     trustedOutput<AgentView>(),
     'Bind an artifact to a new source.',
@@ -155,17 +153,21 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   report: capability(
     z.strictObject({
-      session: artifact(),
+      artifact: artifact(),
       attempt: attempt(),
-      receipt: identifier(),
-      review: z.optional(identifier()),
+      receipt: identifier.check(z.meta({ description: 'Receipt ID' })),
+      review: z
+        .optional(identifier)
+        .check(z.meta({ description: 'Review ID' })),
       instruction: z
-        .optional(identifier())
+        .optional(identifier)
         .check(
           z.meta({ description: 'Submission ID for an instruction outcome' }),
         ),
-      state: outcomeState,
-      note: z.optional(z.string()),
+      state: outcomeState.check(z.meta({ description: 'Outcome to report' })),
+      note: z
+        .optional(z.string())
+        .check(z.meta({ description: 'Note for the owner' })),
     }),
     trustedOutput<AgentView>(),
     'Report an outcome for one review or instruction in a receipt.',
@@ -183,9 +185,11 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   transfer: capability(
     z.strictObject({
-      session: artifact(),
+      artifact: artifact(),
       attempt: attempt(),
-      to: attempt(),
+      to: identifier.check(
+        z.meta({ description: 'Replacement attempt ID from the conflict' }),
+      ),
     }),
     trustedOutput<AgentView>(),
     'Transfer unfinished work to a new processing attempt.',
@@ -198,21 +202,36 @@ export const contract = oc.errors(rpcErrors).router({
     },
   ),
   release: capability(
-    z.strictObject({ session: artifact(), attempt: attempt() }),
+    z.strictObject({ artifact: artifact(), attempt: attempt() }),
     trustedOutput<AgentView>(),
     'Release a processing attempt and return unfinished work to the queue.',
     { positional: artifactPosition, flags: [attemptFlag] },
   ),
   query: capability(
     z.strictObject({
-      session: artifact(),
-      submission: z.optional(identifier()),
-      tool: z.optional(identifier()),
-      state: z.optional(
-        z.enum([...(Object.keys(OUTCOME_LABELS) as OutcomeState[]), 'pending']),
-      ),
-      limit: z.optional(pageNumber()),
-      cursor: z.optional(pageNumber()),
+      artifact: artifact(),
+      submission: z
+        .optional(identifier)
+        .check(z.meta({ description: 'Filter by submission ID' })),
+      tool: z
+        .optional(identifier)
+        .check(z.meta({ description: 'Filter by tool ID' })),
+      state: z
+        .optional(
+          z.enum([
+            ...(Object.keys(OUTCOME_LABELS) as OutcomeState[]),
+            'pending',
+          ]),
+        )
+        .check(z.meta({ description: 'Filter by outcome or pending work' })),
+      limit: z
+        .optional(pageNumber)
+        .check(
+          z.meta({ description: 'Number of results to request, up to 100' }),
+        ),
+      cursor: z
+        .optional(pageNumber)
+        .check(z.meta({ description: 'Next cursor from the previous result' })),
     }),
     trustedOutput<QueryResult>(),
     'Read a bounded page of accepted work.',
@@ -230,7 +249,7 @@ export const contract = oc.errors(rpcErrors).router({
   stop: capability(
     z.strictObject({}),
     trustedOutput<{ readonly stopped: true }>(),
-    'Stop the server and retain saved sessions.',
+    'Stop the server and retain saved artifacts.',
     {},
   ),
   saveDraft: capability(

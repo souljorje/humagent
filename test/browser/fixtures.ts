@@ -1,55 +1,35 @@
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
 import type { OpenOnlyResult, WaitResult } from '@humagent/contracts/wire';
 import { expect, type Page, test as base } from '@playwright/test';
 
-import { cli, fixture } from '../fixtures';
-
-/** Run the built CLI and keep its output. */
-function launch(home: string, args: string[]) {
-  const child = spawn(
-    process.execPath,
-    [cli, ...args, '--home', home, '--json'],
-    { env: { ...process.env, HUMAGENT_PORT: '0' } },
-  );
-  let stdout = '';
-  let stderr = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
-  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
-  const exit = new Promise<number | null>((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', resolve);
-  });
-  exit.catch(() => {});
-  return {
-    child,
-    exit,
-    stderr: () => stderr,
-    async result<T>() {
-      expect(await exit, stdout + stderr).toBe(0);
-      return JSON.parse(stdout) as T;
-    },
-  };
-}
+import { cliRunner, fixture } from '../fixtures';
 
 function harness(page: Page, home: string) {
+  const { launch } = cliRunner(home, process.execPath);
   const commands = new Set<ReturnType<typeof launch>>();
   const run = (...args: string[]) => {
-    const command = launch(home, args);
+    const command = launch([...args, '--json']);
     commands.add(command);
-    command.exit.finally(() => commands.delete(command)).catch(() => {});
-    return command;
+    command.finally(() => commands.delete(command)).catch(() => {});
+    let stderr = '';
+    command.child.stderr!.on('data', (chunk) => (stderr += chunk));
+    return {
+      stderr: () => stderr,
+      async result<T>() {
+        return JSON.parse((await command).stdout) as T;
+      },
+    };
   };
   const ready = () =>
     expect(composer(page)).toHaveAttribute('data-connection', 'connected');
   return {
     run,
     ready,
-    /** Open a session in the page. `change` edits the source first. */
-    async open(args: string[], change?: (file: string) => void) {
+    /** Open the artifact in the browser. */
+    async open(args: string[], beforeOpen?: (source: string) => void) {
       const result = await run(...args, '--no-open').result<OpenOnlyResult>();
-      change?.(result.source.value);
+      beforeOpen?.(result.source.value);
       await page.goto(result.url);
       await ready();
       return result;
@@ -66,7 +46,7 @@ function harness(page: Page, home: string) {
         await this.stop();
       } finally {
         for (const { child } of commands) child.kill();
-        await Promise.allSettled([...commands].map(({ exit }) => exit));
+        await Promise.allSettled(commands);
       }
     },
   };
@@ -111,9 +91,6 @@ export async function openComposer(page: Page) {
 
 export const draftRow = (page: Page, text: string) =>
   composer(page).getByRole('listitem').filter({ hasText: text });
-
-export const markers = (page: Page) =>
-  page.locator('[data-humagent-ui] .marker');
 
 export const sendButton = (page: Page) =>
   composer(page).getByRole('button', { name: 'Send', exact: true });

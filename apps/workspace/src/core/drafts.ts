@@ -3,6 +3,7 @@ import {
   changeInput,
   continueChanges,
   errorMessage,
+  ownerContext,
 } from '@humagent/contracts/values';
 import type { SavedReview } from '@humagent/contracts/values';
 
@@ -52,7 +53,7 @@ export const busy = (editor: DraftEditor) =>
 export function draftIsPending(session: OwnerState, { draft }: DraftEditor) {
   return (
     !draft ||
-    session.snapshot()?.session.pending.some(({ id }) => id === draft.id)
+    session.snapshot()?.artifact.pending.some(({ id }) => id === draft.id)
   );
 }
 
@@ -105,7 +106,7 @@ function confirmation(
       changes,
       tool: plugin.id,
       targets,
-      context: saved?.context ?? context,
+      context: ownerContext(saved?.context ?? context),
       ...(related ? { relatedTo: related } : {}),
     },
   };
@@ -121,7 +122,7 @@ async function saveConfirmation(
     editor.confirmation = undefined;
   });
   editor.confirmation = undefined;
-  const { pending, sent } = reply.session;
+  const { pending, sent } = reply.artifact;
   editor.draft =
     pending.find(({ id }) => id === reply.reviewId) ??
     (request.mode === 'collect'
@@ -135,7 +136,7 @@ async function reconcileConfirmation(
   earlier: Input<'confirm'>,
   view: EditorInput,
 ) {
-  const { pending, sent } = (await session.view()).session;
+  const { pending, sent } = (await session.view()).artifact;
   if (view.active() !== editor) return false;
   if (earlier.mode === 'collect') {
     const saved = [...pending, ...sent].find(
@@ -205,7 +206,7 @@ export async function confirmInteraction(
     editor.error.set(blocked);
     return false;
   }
-  const mode = session.snapshot()?.session.mode;
+  const mode = session.snapshot()?.artifact.mode;
   if (!mode) return false;
   editor.error.set('');
   const comment =

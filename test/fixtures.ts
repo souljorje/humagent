@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { createAgentClient } from '@humagent/client';
 import { createOwnerClient } from '@humagent/client/owner';
 import type {
-  OpenedSession,
+  OpenedArtifact,
   OpenOnlyResult,
   WaitEvent,
 } from '@humagent/contracts/wire';
@@ -38,11 +38,10 @@ export async function until(condition: () => unknown, message: string) {
 /** Run the built CLI on one data directory with `node` or `bun`. */
 export function cliRunner(home: string, runtime = 'node') {
   const env = { ...process.env, HUMAGENT_PORT: '0' };
+  const launch = (args: string[], timeout?: number) =>
+    execute(runtime, [cli, ...args, '--home', home], { env, timeout });
   const run = async (...args: string[]) => {
-    const result = await execute(runtime, [cli, ...args, '--home', home], {
-      env,
-      timeout: 15000,
-    });
+    const result = await launch(args, 15000);
     return { ...result, value: JSON.parse(result.stdout) };
   };
   const recordPath = path.join(home, 'server.json');
@@ -52,7 +51,7 @@ export function cliRunner(home: string, runtime = 'node') {
     await until(() => !fs.existsSync(recordPath), 'The server must stop');
     return result;
   }
-  return { run, record, stop };
+  return { launch, run, record, stop };
 }
 
 export function sourceFixture(root: string, name = 'index.html') {
@@ -77,7 +76,7 @@ export async function loopback(handler: RequestListener) {
 export const agentClient = ({ origin, token }: Record<string, string>) =>
   createAgentClient(origin, token);
 
-export function ownerClient(opened: OpenedSession) {
+export function ownerClient(opened: OpenedArtifact) {
   const { origin, hash } = new URL(opened.url);
   const key = hash.slice(1);
   return {

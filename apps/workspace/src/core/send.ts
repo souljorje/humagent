@@ -3,8 +3,8 @@ import type { Input } from '@humagent/contracts/operations';
 import type { Page } from '#workspace/page/page';
 import { effect, signal } from '#workspace/signal';
 
+import type { DraftSaveQueue } from './draft-save-queue';
 import { type OwnerSession, writeBlock } from './session';
-import type { Submissions } from './submissions';
 
 export interface DraftAvailability {
   readonly missing: ReadonlySet<string>;
@@ -23,7 +23,7 @@ interface InstructionEdit {
 
 interface SendFlow {
   readonly session: OwnerSession;
-  readonly queue: Submissions;
+  readonly queue: DraftSaveQueue;
   readonly formKeys: () => ReadonlySet<string>;
   readonly page: Page;
   readonly editorDirty: () => boolean;
@@ -43,7 +43,7 @@ const sendable = (id: string, missing: ReadonlySet<string>) => !missing.has(id);
 
 function instruction(flow: SendFlow) {
   return (
-    flow.edit()?.value ?? flow.session.snapshot()?.session.instruction ?? ''
+    flow.edit()?.value ?? flow.session.snapshot()?.artifact.instruction ?? ''
   );
 }
 
@@ -58,7 +58,7 @@ async function saveInstruction(
   if (flow.edit() !== edit || (automatic && flow.state() === 'Sending…'))
     return true;
   const saved =
-    edit.value === (session.snapshot()?.session.instruction ?? '') ||
+    edit.value === (session.snapshot()?.artifact.instruction ?? '') ||
     (!writeBlock(session) && (await session.setInstruction(edit.value)));
   if (flow.edit() === edit) {
     if (saved) flow.edit.set(undefined);
@@ -101,7 +101,7 @@ function blocked(flow: SendFlow) {
     !instruction(flow).trim() &&
     !session
       .snapshot()
-      ?.session.pending.some(({ id }) => sendable(id, flow.missing()))
+      ?.artifact.pending.some(({ id }) => sendable(id, flow.missing()))
   )
     return 'Add a review or an instruction to send.';
 }
@@ -123,7 +123,7 @@ function sendReady(flow: SendFlow, saving?: SendFlow['saving']) {
       session.error.set('Save or cancel your review before sending.');
       return false;
     }
-    const view = session.snapshot()?.session;
+    const view = session.snapshot()?.artifact;
     if (!view) return false;
     const { missing } = page.lookup(view.pending, view.sent);
     const checked = view.pending.flatMap(({ id, draftVersion: version }) =>
@@ -176,7 +176,7 @@ async function deliver(flow: SendFlow) {
   let saved = false;
   try {
     const intent = flow.uncertain();
-    const artifact = flow.session.snapshot()?.session.id;
+    const artifact = flow.session.snapshot()?.artifact.id;
     saved =
       intent && artifact
         ? await accept(flow, artifact, intent)
@@ -190,7 +190,7 @@ async function deliver(flow: SendFlow) {
 
 export function sendFlow(
   session: OwnerSession,
-  queue: Submissions,
+  queue: DraftSaveQueue,
   formKeys: () => ReadonlySet<string>,
   page: Page,
   editorDirty: () => boolean,
@@ -210,7 +210,7 @@ export function sendFlow(
   };
   let artifact: string | undefined;
   effect(() => {
-    const id = session.snapshot()?.session.id;
+    const id = session.snapshot()?.artifact.id;
     if (!id || artifact === id) return;
     artifact = id;
     flow.uncertain.set(readIntent(id));

@@ -8,6 +8,8 @@ import { ensure, Failure } from '@humagent/server/validation';
 
 import type { Fallback } from '#local/listener';
 
+export { appUrl } from '#local/app-url';
+
 export interface PageSource {
   readonly entryPath: string;
   readonly fallback: Fallback;

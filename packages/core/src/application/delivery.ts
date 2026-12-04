@@ -8,7 +8,7 @@ import { agentView, type Artifact } from '#session';
 
 import { type Actor, authorize } from './access';
 import { ensure } from './errors';
-import type { ApplicationPorts } from './ports';
+import type { ApplicationPorts, Waiters } from './ports';
 import {
   change,
   getArtifact,
@@ -39,10 +39,10 @@ export function deliver(
       resume,
     });
     if (result.delivery) {
-      waiter.resolve({ ...result.delivery, session: id });
+      waiter.resolve({ ...result.delivery, artifact: id });
       publish(ports, result.artifact!);
     } else if (artifact.ended) {
-      waiter.resolve({ status: 'ended', session: id });
+      waiter.resolve({ status: 'ended', artifact: id });
       publish(ports, artifact);
     }
   } catch (error) {
@@ -103,12 +103,12 @@ export function complete(
 }
 
 type ReportInput = Omit<WriteInput<'report'>, 'outcome'> &
-  Outcome & { readonly session: string };
+  Outcome & { readonly artifact: string };
 
 export function report(ports: DeliveryPorts, actor: Actor, input: ReportInput) {
   authorize('report', actor);
-  const { session, state, note, ...target } = input;
-  const result = change(ports, getArtifact(ports, session), {
+  const { artifact, state, note, ...target } = input;
+  const result = change(ports, getArtifact(ports, artifact), {
     type: 'report',
     ...target,
     outcome: { state, ...(note === undefined ? {} : { note }) },
@@ -117,7 +117,7 @@ export function report(ports: DeliveryPorts, actor: Actor, input: ReportInput) {
 }
 
 export function agentStatus(
-  ports: Pick<ApplicationPorts, 'waiters'>,
+  ports: { readonly waiters: Pick<Waiters, 'current'> },
   artifact: Artifact,
 ) {
   return agentView(artifact, !!ports.waiters.current(artifact.id));

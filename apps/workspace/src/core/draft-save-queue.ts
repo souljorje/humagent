@@ -4,7 +4,7 @@ import { signal } from '#workspace/signal';
 
 export type Save = (current: () => boolean) => Promise<boolean>;
 
-export function submissions() {
+export function draftSaveQueue() {
   const pending = signal(0);
   const failures = new Map<string, string>();
   const latest = new Map<string, number>();
@@ -32,7 +32,7 @@ export function submissions() {
       );
       return result;
     },
-    submit(key: string, capture: () => Promise<Save | undefined>) {
+    enqueue(key: string, capture: () => Promise<Save | undefined>) {
       const attempt = ++sequence;
       pending.set(pending() + 1);
       // Capture answers while earlier saves are still in flight.
@@ -73,4 +73,4 @@ export function submissions() {
   };
 }
 
-export type Submissions = ReturnType<typeof submissions>;
+export type DraftSaveQueue = ReturnType<typeof draftSaveQueue>;

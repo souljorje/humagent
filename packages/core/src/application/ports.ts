@@ -1,7 +1,11 @@
-import type { OpenedSession, WaitResult } from '@humagent/contracts/schemas';
 import type {
+  AttemptConflict,
+  OpenedArtifact,
+  WaitResult,
+} from '@humagent/contracts/schemas';
+import type {
+  ArtifactReadError,
   LiveSnapshot,
-  SessionReadError,
   Source,
 } from '@humagent/contracts/values';
 
@@ -11,7 +15,7 @@ export interface ArtifactStorage {
   load(id: string): Artifact | undefined;
   scan(): {
     readonly artifacts: readonly Artifact[];
-    readonly errors: readonly SessionReadError[];
+    readonly errors: readonly ArtifactReadError[];
   };
   save(artifact: Artifact): void;
   remove(id: string): void;
@@ -46,7 +50,11 @@ export interface Waiters {
     signal: WaitSignal,
     onAbort: (waiter: Waiter) => void,
   ): Waiter;
-  conflict(id: string, from: string, to: string): string;
+  conflictCommands(
+    id: string,
+    from: string,
+    to: string,
+  ): Pick<AttemptConflict, 'transferCommand' | 'waitCommand'>;
 }
 
 export type SourceTarget =
@@ -59,7 +67,7 @@ export type SourceTarget =
     };
 
 export interface OpenPage {
-  opened(entry?: string): OpenedSession;
+  opened(entry?: string): OpenedArtifact;
 }
 
 export interface Sources {

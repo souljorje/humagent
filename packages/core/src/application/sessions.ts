@@ -11,10 +11,10 @@ import { agentState } from '#session/views';
 
 import { type Actor, authorize, type Owner } from './access';
 import { ensure, OperationError } from './errors';
-import type { ApplicationPorts, Waiter } from './ports';
+import type { ApplicationPorts, ArtifactStorage, Waiter } from './ports';
 
 export function getArtifact(
-  { storage }: Pick<ApplicationPorts, 'storage'>,
+  { storage }: { readonly storage: Pick<ArtifactStorage, 'load'> },
   id: string,
 ) {
   const artifact = storage.load(id);
@@ -36,7 +36,7 @@ export function ownerArtifact(
 }
 
 export function ownerSnapshot(artifact: Artifact): OwnerSnapshot {
-  return { version: artifact.version, session: ownerView(artifact) };
+  return { version: artifact.version, artifact: ownerView(artifact) };
 }
 
 export function view(ports: Pick<ApplicationPorts, 'storage'>, actor: Actor) {
@@ -83,7 +83,7 @@ export function interrupt(
   id: string,
   waiter: Waiter,
 ) {
-  if (waiter.resolve({ status: 'interrupted', session: id }))
+  if (waiter.resolve({ status: 'interrupted', artifact: id }))
     publishCurrent(ports, id);
 }
 
@@ -133,11 +133,11 @@ export function change(
     ports.storage.save(next);
     if (input.type === 'rebind') ports.notifications.retire(id);
     if (input.type === 'end')
-      ports.waiters.current(id)?.resolve({ status: 'ended', session: id });
+      ports.waiters.current(id)?.resolve({ status: 'ended', artifact: id });
     if (input.type === 'release')
       ports.waiters
         .current(id)
-        ?.resolve({ status: 'interrupted', session: id });
+        ?.resolve({ status: 'interrupted', artifact: id });
     if (input.type !== 'rebind' && input.type !== 'take') publish(ports, next);
   }
   return result;

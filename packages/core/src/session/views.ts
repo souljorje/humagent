@@ -83,16 +83,24 @@ export function ownerView(artifact: Artifact): OwnerView {
   };
 }
 
+export function hasUnfinishedReceipts(
+  artifact: Artifact,
+  pending = new Map(
+    artifact.submissions.map((item) => [item.id, pendingItems(item)]),
+  ),
+) {
+  return (
+    artifact.attempt?.receipts.some(
+      (receipt) => pendingReceipt(receipt, pending).items.length > 0,
+    ) ?? false
+  );
+}
+
 export function agentState(artifact: Artifact, waiting: boolean): AgentState {
   const pending = new Map(
     artifact.submissions.map((item) => [item.id, pendingItems(item)]),
   );
-  if (
-    artifact.attempt?.receipts.some(
-      (receipt) => pendingReceipt(receipt, pending).items.length,
-    )
-  )
-    return 'working';
+  if (hasUnfinishedReceipts(artifact, pending)) return 'working';
   if (pending.values().some(hasItems)) return 'sent';
   return waiting ? 'connected' : 'idle';
 }

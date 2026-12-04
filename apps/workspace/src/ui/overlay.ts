@@ -237,7 +237,7 @@ function selecting(view: Overlay) {
   return (
     view.expanded() &&
     view.session.connection() !== 'stopped' &&
-    !view.session.snapshot()?.session.ended
+    !view.session.snapshot()?.artifact.ended
   );
 }
 
@@ -339,7 +339,7 @@ function editorSaveState(view: Overlay, current: Editor) {
   const visible = !!(current.save || current.form || comment);
   const label =
     current.save?.label ||
-    (view.session.snapshot()?.session.mode === 'live'
+    (view.session.snapshot()?.artifact.mode === 'live'
       ? 'Confirm and send'
       : 'Save');
   let input: DraftInput | undefined;
@@ -704,7 +704,7 @@ function useTool(view: Overlay, plugin: Plugin) {
 }
 
 function openReview(view: Overlay, id: string, source: HTMLElement) {
-  const session = view.session.snapshot()?.session;
+  const session = view.session.snapshot()?.artifact;
   const review = [...(session?.pending ?? []), ...(session?.sent ?? [])].find(
     (item) => item.id === id,
   );
@@ -779,7 +779,7 @@ function canEditReview(view: Overlay, plugin: Plugin, draft: SavedReview) {
 }
 
 function editSelection(view: Overlay, review: SavedReview) {
-  const session = view.session.snapshot()?.session;
+  const session = view.session.snapshot()?.artifact;
   const draft = session?.pending.find(({ id }) => review.id === id);
   const plugin = view.plugins.get(review.tool);
   if (!session || !draft || !plugin || !canEditReview(view, plugin, draft))
@@ -1000,7 +1000,7 @@ function updateBoxes(view: Overlay) {
 }
 
 function updatePage(view: Overlay, measure: boolean) {
-  const owner = view.session.snapshot()?.session;
+  const owner = view.session.snapshot()?.artifact;
   const pending = owner?.pending ?? [];
   const sent = owner?.sent ?? [];
   if (view.cursor && !selecting(view)) clearCursor(view);

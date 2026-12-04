@@ -5,8 +5,9 @@ export class RpcError extends Error {
     readonly code: string,
     message: string,
     readonly status?: number,
+    readonly data?: unknown,
   ) {
-    super(`${code}: ${message}`);
+    super(message);
     this.name = 'RpcError';
   }
 }
@@ -18,6 +19,7 @@ export function rpcError(error: unknown) {
       error.code,
       error.message,
       cause instanceof ResponseError ? cause.response.status : undefined,
+      error.data,
     );
   }
   if (error instanceof MalformedResponseError) {

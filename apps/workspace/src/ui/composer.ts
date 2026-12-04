@@ -400,7 +400,7 @@ export function updateComposer(
 ) {
   const { session, actions, instruction, send, toggle, element } = view;
   const { feedback } = actions;
-  const snapshot = session.snapshot()?.session;
+  const snapshot = session.snapshot()?.artifact;
   const transport = session.connection();
   const writable = !writeBlock(session);
   const agent: keyof typeof AGENT_LABELS = snapshot?.ended

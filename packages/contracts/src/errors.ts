@@ -1,9 +1,11 @@
+import { attemptConflict } from './schemas';
+
 function rpcError(status: number, message?: string) {
   return { status, message };
 }
 
 export const rpcErrors = {
-  ATTEMPT_CONFLICT: rpcError(409),
+  ATTEMPT_CONFLICT: { status: 409, data: attemptConflict },
   CONTENT_TYPE: rpcError(415, 'Expected application/json'),
   CORRUPT_ARTIFACT: rpcError(500),
   DRAFT_NOT_FOUND: rpcError(404),
@@ -17,7 +19,7 @@ export const rpcErrors = {
   INVALID_JSON: rpcError(400, 'Malformed JSON'),
   INVALID_PATH: rpcError(400),
   INVALID_SELECTION: rpcError(400),
-  LISTENER_ACTIVE: rpcError(409),
+  LISTENER_ACTIVE: { status: 409, data: attemptConflict },
   NOT_FOUND: rpcError(404),
   OPERATION_CONFLICT: rpcError(409),
   PROTOCOL_MISMATCH: rpcError(409),

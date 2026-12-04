@@ -1,7 +1,10 @@
+import type { ObjectValue } from '@humagent/contracts/values';
+
 import type { SessionErrorCode } from '#session';
 
 export type ErrorCode =
   | SessionErrorCode
+  | 'ATTEMPT_CONFLICT'
   | 'CORRUPT_ARTIFACT'
   | 'FORBIDDEN'
   | 'INTERNAL_ERROR'
@@ -14,6 +17,7 @@ export class OperationError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    readonly data?: ObjectValue,
   ) {
     super(message);
     this.name = 'OperationError';

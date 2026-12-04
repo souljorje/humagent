@@ -9,7 +9,7 @@ Change the glossary first when a name changes.
 | human | The person who gives feedback on a page. Agent instructions call this person the user. |
 | agent | The AI coding agent that receives the feedback and changes the source. |
 | source | The HTML file or local app that the owner reviews. |
-| artifact | A durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
+| artifact | The durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | actor | The authenticated agent or the authenticated owner of one session. |
@@ -29,8 +29,9 @@ Change the glossary first when a name changes.
 | guidance | The text that tells the agent how to read and apply the reviews of one tool. `humagent tools` prints it. |
 | target | The page element that a review refers to. |
 | draft | A saved review that the owner has not sent. |
+| draft-save queue | The client queue that orders draft saves and lets Send wait for them. |
 | instruction | The human's text for the whole feedback. |
-| processing attempt | A durable claim to process one artifact. The agent can resume it to receive more work. |
+| processing attempt | A durable claim to process one artifact. Only the current attempt ID can resume the claim. |
 | receipt | The exact work delivered to one processing attempt. |
 | outcome | A report for one accepted review or one submission's instruction. |
 | Completed | The agent applied the feedback. |

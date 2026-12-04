@@ -12,7 +12,7 @@ import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
 import textEdit from '@humagent/workspace/text-edit.json';
 
 import { wait } from './agent';
-import { ensure, noOpen, type Options } from './options';
+import { invalidArgument, noOpen, type Options } from './options';
 import { output } from './output';
 import { service } from './service';
 
@@ -25,6 +25,7 @@ export const local = {
         type: 'string',
         value: 'port',
         description: 'Loopback port or 0 for a free port.',
+        expected: 'an integer from 0 to 65535',
       },
     ],
     run: server,
@@ -78,11 +79,15 @@ async function server(
 ) {
   const configured = flags.get('port') ?? process.env.HUMAGENT_PORT;
   const port = configured === undefined ? undefined : Number(configured);
-  ensure(
-    port === undefined ||
-      (Number.isInteger(port) && port >= 0 && port <= 65535),
-    'The server port must be an integer from 0 to 65535.',
-  );
+  if (
+    port !== undefined &&
+    (!configured?.trim() || !Number.isInteger(port) || port < 0 || port > 65535)
+  )
+    invalidArgument(
+      flags.has('port') ? '--port' : 'HUMAGENT_PORT',
+      configured,
+      'an integer from 0 to 65535',
+    );
   const runtime = await createServer({ directory, port });
   for (const signal of ['SIGTERM', 'SIGINT'] as const)
     process.on(signal, () => {

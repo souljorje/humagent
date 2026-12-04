@@ -3,12 +3,18 @@ import { toJSONSchema } from 'zod/mini';
 
 import { type AgentName, agentRunners } from './agent';
 import { local } from './local';
-import { ensure, type Flag, noOpen, type Options } from './options';
+import {
+  ensure,
+  type Flag,
+  invalidArgument,
+  noOpen,
+  type Options,
+} from './options';
 
 interface Position {
   readonly field: string;
   readonly required: boolean;
-  readonly description: string;
+  readonly expected: string;
 }
 
 interface Command {
@@ -16,6 +22,19 @@ interface Command {
   readonly flags: readonly Flag[];
   readonly positional?: Position;
   run(argument: string | undefined, options: Options): Promise<void>;
+}
+
+function shape(property: {
+  readonly description?: string;
+  readonly enum?: readonly unknown[];
+  readonly pattern?: string;
+  readonly minLength?: number;
+}) {
+  if (property.enum)
+    return property.enum.map((item) => JSON.stringify(item)).join(', ');
+  if (property.pattern) return `a value matching ${property.pattern}`;
+  if (property.minLength) return property.description ?? 'a nonempty string';
+  return property.description ?? 'a string';
 }
 
 function agentEntry<K extends AgentName>(name: K): Command {
@@ -26,23 +45,25 @@ function agentEntry<K extends AgentName>(name: K): Command {
   const positional = field && {
     field,
     required: required?.includes(field) ?? false,
-    description:
-      (typeof position === 'object' && position.description) || field,
+    expected: typeof position === 'object' ? shape(position) : field,
   };
   const inputs = (operation.cli?.flags ?? []).map(({ name, field }) => {
     const property = properties?.[field];
     ensure(
       typeof property === 'object' &&
-        (property.type === 'boolean' || property.type === 'string'),
+        (property.type === 'boolean' || property.type === 'string') &&
+        property.description,
       `Invalid CLI field: ${field}`,
     );
-    const { type, title, description } = property;
+    const { type, title, description, enum: values } = property;
     return {
       name,
       field,
       type,
-      value: type === 'string' ? (title ?? field) : undefined,
-      description: description ?? field,
+      value:
+        type === 'string' ? (values?.join('|') ?? title ?? field) : undefined,
+      description,
+      expected: shape(property),
     };
   });
   return {
@@ -59,10 +80,26 @@ function agentEntry<K extends AgentName>(name: K): Command {
           input[field] = type === 'boolean' ? true : value;
       }
       const parsed = operation.input.safeParse(input);
-      ensure(
-        parsed.success,
-        `Invalid arguments for ${name}. Run humagent --help.`,
-      );
+      if (!parsed.success) {
+        const issue =
+          parsed.error.issues.find(
+            ({ path }) =>
+              typeof path[0] === 'string' && Object.hasOwn(input, path[0]),
+          ) ?? parsed.error.issues[0];
+        const field = issue?.path[0];
+        const flag = inputs.find(({ field: key }) => key === field);
+        if (flag)
+          invalidArgument(
+            '--' + flag.name,
+            options.flags.get(flag.name),
+            flag.expected,
+          );
+        invalidArgument(
+          positional ? `<${positional.field}>` : 'Positional argument',
+          argument,
+          positional ? positional.expected : 'no positional argument',
+        );
+      }
       return agentRunners[name](parsed.data, options);
     },
   };

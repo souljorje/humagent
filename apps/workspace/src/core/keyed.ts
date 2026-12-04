@@ -6,8 +6,8 @@ import {
 } from '@humagent/contracts/values';
 import type { Context, Summary } from '@humagent/contracts/values';
 
+import type { DraftSaveQueue, Save } from './draft-save-queue';
 import type { OwnerSession } from './session';
-import type { Save, Submissions } from './submissions';
 
 /** The tool of the draft that a page form saves. */
 export const FORM_TOOL = formTool.id;
@@ -47,16 +47,16 @@ interface KeyedInput {
 
 export interface KeyedSaves {
   readonly session: OwnerSession;
-  readonly submissions: Submissions;
+  readonly draftSaves: DraftSaveQueue;
   /** The last input event of each key. */
   readonly inputs: Map<string, KeyedInput>;
 }
 
 export function keyedSaves(
   session: OwnerSession,
-  submissions: Submissions,
+  draftSaves: DraftSaveQueue,
 ): KeyedSaves {
-  return { session, submissions, inputs: new Map() };
+  return { session, draftSaves, inputs: new Map() };
 }
 
 /** Save the answers of a key. Resolve to the review ID, or to nothing when a later save replaced this one. */
@@ -126,7 +126,7 @@ export function submitKeyed(
   key: string,
   capture: () => Promise<KeyedCapture | undefined>,
 ) {
-  return saves.submissions.submit(key, async () => {
+  return saves.draftSaves.enqueue(key, async () => {
     const captured = await capture();
     return captured && keyedSave(saves, key, captured);
   });
@@ -140,13 +140,13 @@ export function removeKeyed(
 ) {
   const draft = saves.session
     .snapshot()
-    ?.session.pending.find((item) => item.id === id);
+    ?.artifact.pending.find((item) => item.id === id);
   const key =
     draft?.tool === FORM_TOOL && draft.context.page === page
       ? draft.key
       : undefined;
   if (key === undefined) return saves.session.removeDraft(id);
-  return saves.submissions.exclusive(key, async (discard) => {
+  return saves.draftSaves.exclusive(key, async (discard) => {
     if (!(await saves.session.removeDraft(id))) return false;
     discard();
     saves.inputs.delete(key);

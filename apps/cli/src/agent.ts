@@ -3,16 +3,17 @@ import path from 'node:path';
 
 import type { Client } from '@humagent/client';
 import type { Input, Name } from '@humagent/contracts/operations';
-import type { OpenedSession, WaitResult } from '@humagent/contracts/wire';
+import { errorMessage } from '@humagent/contracts/values';
+import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import type { AgentName as AllowedAgentName } from '@humagent/core/access';
 import { MANIFEST } from '@humagent/local/assets';
-import { connect } from '@humagent/local/client';
+import { connect, offlineStatus } from '@humagent/local/client';
 import { readRecord, waitForRelease } from '@humagent/local/record';
-import { isHtml, isUrl } from '@humagent/local/sources';
+import { appUrl, isHtml, isUrl } from '@humagent/local/sources';
 import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
 
 import { openBrowser } from './browser';
-import { ensure, type Options } from './options';
+import { ensure, invalidArgument, type Options } from './options';
 import { output } from './output';
 import { service } from './service';
 
@@ -27,21 +28,37 @@ const REPLY_TIMEOUT = 65000;
 
 const artifactId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function sourceArgument(value: string) {
-  if (artifactId.test(value) || isUrl(value)) return value;
-  ensure(
-    isHtml(value),
-    'Specify an HTML file, HTTP localhost app, or artifact ID',
-  );
+function sourceArgument(value: string, name: '<source>' | '--source') {
+  if (name === '<source>' && artifactId.test(value)) return value;
+  if (isUrl(value)) {
+    try {
+      appUrl(value);
+      return value;
+    } catch (error) {
+      invalidArgument(
+        name,
+        value,
+        `a valid localhost app URL. ${errorMessage(error)}`,
+      );
+    }
+  }
+  if (!isHtml(value))
+    invalidArgument(
+      name,
+      value,
+      name === '<source>'
+        ? 'an HTML file, HTTP localhost app, or artifact ID'
+        : 'an HTML file or HTTP localhost app',
+    );
   return path.resolve(value);
 }
 
-function openedText(opened: OpenedSession) {
-  return `Open this private URL in your browser:\n${opened.url}\n\nArtifact: ${opened.session}${opened.attempt ? '\nProcessing attempt: ' + opened.attempt : ''}\nSource: ${opened.source.value}\n\n${opened.note}`;
+function openedText(opened: OpenedArtifact) {
+  return `Open this private URL in your browser:\n${opened.url}\n\nArtifact: ${opened.artifact}${opened.attempt ? '\nProcessing attempt: ' + opened.attempt : ''}\nSource: ${opened.source.value}\n\n${opened.note}`;
 }
 
 function announce(
-  opened: OpenedSession,
+  opened: OpenedArtifact,
   shouldOpen: boolean,
   waiting: boolean,
 ) {
@@ -71,7 +88,7 @@ export async function wait(
 }
 
 async function runWait(input: Input<'wait'>, options: Options) {
-  const source = sourceArgument(input.source);
+  const source = sourceArgument(input.source, '<source>');
   return wait(
     (await service(options.directory)).client,
     { ...input, source },
@@ -96,10 +113,12 @@ function command<K extends Exclude<AgentName, 'wait' | 'status' | 'stop'>>(
 
 async function status(input: Input<'status'>, { directory }: Options) {
   const connection = await connect(directory);
-  const online = await connection?.client.status(input, {
-    signal: AbortSignal.timeout(REPLY_TIMEOUT),
-  });
-  if (online && input.session) return output(online);
+  const result = connection
+    ? await connection.client.status(input, {
+        signal: AbortSignal.timeout(REPLY_TIMEOUT),
+      })
+    : offlineStatus(directory, input);
+  if (input.artifact) return output(result);
   const record = readRecord(directory);
   await output({
     version,
@@ -110,9 +129,10 @@ async function status(input: Input<'status'>, { directory }: Options) {
     serverRunning: !!connection,
     protocol: connection?.protocol ?? null,
     serverVersion: record?.origin === undefined ? null : record.version,
-    ...(online ?? {
+    ...(!connection && {
       note: 'The server is stopped. Use wait to open a saved artifact.',
     }),
+    ...result,
   });
 }
 
@@ -137,7 +157,7 @@ export const agentRunners: { [K in AgentName]: Runner<K> } = {
   release: command('release'),
   rebind: (input, options) =>
     command('rebind')(
-      { ...input, source: sourceArgument(input.source) },
+      { ...input, source: sourceArgument(input.source, '--source') },
       options,
     ),
   transfer: command('transfer'),

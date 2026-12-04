@@ -64,11 +64,12 @@ function liveMessage(value: unknown): LiveMessage | undefined {
     if (
       message?.event === 'snapshot' &&
       Number.isSafeInteger(message.version) &&
-      typeof message.session?.ended === 'boolean' &&
-      (message.session.mode === 'collect' || message.session.mode === 'live') &&
-      typeof message.session.instruction === 'string' &&
-      Array.isArray(message.session.pending) &&
-      Array.isArray(message.session.sent)
+      typeof message.artifact?.ended === 'boolean' &&
+      (message.artifact.mode === 'collect' ||
+        message.artifact.mode === 'live') &&
+      typeof message.artifact.instruction === 'string' &&
+      Array.isArray(message.artifact.pending) &&
+      Array.isArray(message.artifact.sent)
     )
       return message;
   } catch {
@@ -117,7 +118,7 @@ async function checkAccess(runtime: Runtime) {
       {},
       { signal: AbortSignal.timeout(4000) },
     );
-    if (view.session.ended) receive(runtime, view);
+    if (view.artifact.ended) receive(runtime, view);
   } catch (cause) {
     if (terminal(cause))
       stop(runtime, cause.status === 404 ? GONE : errorMessage(cause));
@@ -159,10 +160,10 @@ function onMessage(
   }
   if (message.serverVersion !== runtime.serverVersion)
     return stop(runtime, UPDATED);
-  const { agent, version, session } = message;
+  const { agent, version, artifact } = message;
   if (!(AGENT_STATES as readonly string[]).includes(agent)) return;
   runtime.activity.set({ agent });
-  receive(runtime, { version, session });
+  receive(runtime, { version, artifact });
   if (runtime.connection() === 'stopped') return;
   runtime.attempt = 0;
   runtime.connection.set('connected');
@@ -370,7 +371,7 @@ export function writeBlock(
 ) {
   const connection = session.connection();
   if (connection === 'stopped') return session.error() || 'Disconnected.';
-  if (!allowEnded && session.snapshot()?.session.ended) return ENDED;
+  if (!allowEnded && session.snapshot()?.artifact.ended) return ENDED;
   if (session.busy() && !allowBusy) return 'Another write is in progress.';
   if (connection !== 'connected') return 'Reconnect before trying again.';
 }

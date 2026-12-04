@@ -1,45 +1,55 @@
 #!/usr/bin/env node
 import { rpcError } from '@humagent/client/reply';
-import { errorMessage } from '@humagent/contracts/values';
 import { runtimeName, version } from '@humagent/local/version';
 
 import { commands } from './commands';
 import { help } from './help';
-import { ensure, globalFlags, type Options, parse } from './options';
+import {
+  ensure,
+  globalFlags,
+  invalidArgument,
+  type Options,
+  parse,
+} from './options';
 import { output, outputError } from './output';
 
 const knownFlags = new Map(
   [
     ...globalFlags,
     ...Array.from(commands.values()).flatMap(({ flags }) => flags),
-  ].map(({ name, type }) => [name, type] as const),
+  ].map((flag) => [flag.name, flag] as const),
 );
 
 function resolveCommand(first: string, { flags, positional }: Options) {
   const name = commands.has(first) ? first : 'wait';
   const explicit = name === first;
   const argument = explicit ? positional[1] : first;
-  ensure(
-    positional.length <= (explicit ? 2 : 1),
-    'Too many arguments. Quote file paths that contain spaces.',
-  );
+  const extra = positional[explicit ? 2 : 1];
   const command = commands.get(name)!;
-  const allowed = new Set([
-    ...globalFlags.map((flag) => flag.name),
-    ...command.flags.map((flag) => flag.name),
-  ]);
-  for (const key of flags.keys())
-    ensure(allowed.has(key), `--${key} is not valid for ${name}.`);
-
   const position = command.positional;
-  ensure(
-    position || argument === undefined,
-    `${name} does not accept a positional argument.`,
-  );
-  ensure(
-    !position?.required || argument,
-    `Specify ${position?.description}. Run humagent ${name} --help.`,
-  );
+  if (extra !== undefined)
+    invalidArgument(
+      'Extra positional argument',
+      extra,
+      'one quoted positional argument',
+    );
+  const allowed = [...globalFlags, ...command.flags].map((flag) => flag.name);
+  for (const [key, value] of flags)
+    if (!allowed.includes(key))
+      invalidArgument(
+        '--' + key,
+        value,
+        `a flag for humagent ${name} (${allowed.map((name) => '--' + name).join(', ')})`,
+      );
+
+  if (!position && argument !== undefined)
+    invalidArgument(
+      'Positional argument',
+      argument,
+      `no positional argument for humagent ${name}`,
+    );
+  if (position?.required && argument === undefined)
+    invalidArgument(`<${position.field}>`, argument, position.expected);
   return { command, argument };
 }
 
@@ -59,6 +69,7 @@ async function run(options: Options) {
     ensure(
       Number(process.versions.node.split('.')[0]) >= 26,
       'Use Node.js 26 or later, or run this command with Bun 1.4.4 or later.',
+      'UNSUPPORTED_RUNTIME',
     );
 
   const { command, argument } = resolveCommand(first, options);
@@ -68,15 +79,22 @@ async function run(options: Options) {
 async function main(args: readonly string[]) {
   let options: Options | undefined;
   try {
-    options = parse(args, knownFlags);
+    options = parse(
+      args,
+      (key, name) =>
+        (name && commands.get(name)?.flags.find((flag) => flag.name === key)) ||
+        knownFlags.get(key),
+    );
     await run(options);
   } catch (error) {
     // A malformed invocation can fail before the parser returns its flags.
     const end = args.indexOf('--');
     const json =
       options?.flags.has('json') ??
-      (end === -1 ? args : args.slice(0, end)).includes('--json');
-    await outputError(errorMessage(rpcError(error)), json);
+      (end === -1 ? args : args.slice(0, end)).some(
+        (arg) => arg === '--json' || arg.startsWith('--json='),
+      );
+    await outputError(rpcError(error), json);
     process.exitCode = 1;
   }
 }

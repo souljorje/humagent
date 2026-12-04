@@ -1,74 +1,10 @@
-import {
-  acceptance,
-  acceptedReview,
-  draftVersion,
-  feedbackMode,
-  outcome,
-  savedReview,
-  sourceBinding,
-} from '@humagent/contracts/schemas';
+import { type Artifact, storedArtifact } from '@humagent/contracts/schemas';
 import { cloneJson } from '@humagent/contracts/values';
-import type { Artifact } from '@humagent/core/session';
 import { ensure } from '@humagent/server/validation';
-import * as z from 'zod/mini';
 
 import { object } from '#local/validation';
 
-export const FORMAT = 8;
-
-const ids = z.array(z.string());
-const count = z.int().check(z.gte(0));
-const submission = z.strictObject({
-  id: acceptance.shape.operation,
-  revision: acceptance.shape.revision,
-  intent: z.union([
-    z.omit(acceptance, { operation: true, revision: true }),
-    z.strictObject({
-      kind: z.literal('live'),
-      previous: z.optional(draftVersion),
-    }),
-  ]),
-  source: sourceBinding,
-  reviews: z.array(acceptedReview),
-  instruction: z.optional(
-    z.strictObject({
-      text: z.string().check(z.minLength(1)),
-      outcome: z.optional(outcome),
-      cleared: z.optional(z.literal(true)),
-    }),
-  ),
-});
-const receipt = z.strictObject({
-  id: z.string(),
-  items: z.array(
-    z.strictObject({
-      submission: z.string(),
-      reviews: ids,
-      instruction: z.boolean(),
-    }),
-  ),
-});
-
-const storedArtifact = z.strictObject({
-  id: z.string(),
-  title: z.string(),
-  source: sourceBinding,
-  sessionKey: z.string().check(z.regex(/^[\w-]+$/)),
-  createdAt: z.int(),
-  ended: z.boolean(),
-  mode: feedbackMode,
-  version: count,
-  lastWriteAt: z.int(),
-  drafts: z.array(savedReview),
-  instruction: z.string(),
-  instructionVersion: count,
-  submissions: z.array(submission),
-  attempt: z.optional(
-    z.strictObject({ id: z.string(), receipts: z.array(receipt) }),
-  ),
-  retiredAttempts: ids,
-  changeOrder: count,
-} satisfies Record<keyof Artifact, unknown>);
+export const FORMAT = 9;
 
 function unique(values: readonly string[]) {
   return new Set(values).size === values.length;
@@ -78,16 +14,17 @@ function validateReferences({
   drafts,
   submissions,
   attempt,
-  retiredAttempts,
+  attemptGeneration,
 }: Artifact) {
   const bySubmission = new Map(submissions.map((item) => [item.id, item]));
   const reviews = [...drafts, ...submissions.flatMap(({ reviews }) => reviews)];
   ensure(
     unique(reviews.map(({ id }) => id)) &&
-      reviews.every(({ context }) => context.source) &&
       bySubmission.size === submissions.length &&
       (!attempt ||
-        (!retiredAttempts.includes(attempt.id) &&
+        (attemptGeneration > 0 &&
+          attempt.id.startsWith(`${attemptGeneration}-`) &&
+          attempt.id.length > String(attemptGeneration).length + 1 &&
           unique(attempt.receipts.map(({ id }) => id)))),
     'Invalid stored artifact references',
   );
@@ -115,7 +52,10 @@ function validateReferences({
 
 export function readArtifact(file: unknown, id: string): Artifact {
   object(file, 'Artifact file');
-  ensure(file.format === FORMAT, 'Unsupported artifact format');
+  ensure(
+    file.format === FORMAT,
+    'Unsupported artifact format. Expected format ' + FORMAT,
+  );
   const value = file.artifact;
   object(value, 'Stored artifact');
   if (Array.isArray(value.drafts))
@@ -127,7 +67,13 @@ export function readArtifact(file: unknown, id: string): Artifact {
         submission.reviews.forEach((item: unknown) => cloneJson(item));
     }
   const parsed = storedArtifact.safeParse(value);
-  ensure(parsed.success && parsed.data.id === id, 'Invalid stored artifact');
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new Error(
+      `Invalid stored artifact at ${issue?.path.join('.') || 'root'}. ${issue?.message ?? ''}`,
+    );
+  }
+  ensure(parsed.data.id === id, 'Artifact ID does not match the filename');
   validateReferences(parsed.data);
   return parsed.data;
 }

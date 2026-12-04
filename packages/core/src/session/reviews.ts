@@ -74,7 +74,7 @@ function validateReview(review: ReviewData) {
   );
 }
 
-export function readReview(review: ReviewInput): ReviewInput {
+export function readReview<T extends ReviewInput>(review: T): T {
   const copy = readJson(review);
   validateReview(copy);
   return copy;

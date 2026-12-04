@@ -4,7 +4,7 @@ import { queryView } from '#session';
 
 import { type Actor, authorize } from './access';
 import { agentStatus } from './delivery';
-import type { ApplicationPorts } from './ports';
+import type { ApplicationPorts, ArtifactStorage, Waiters } from './ports';
 import { change, getArtifact, ownerArtifact, ownerSnapshot } from './sessions';
 
 type LifecyclePorts = Pick<
@@ -12,19 +12,22 @@ type LifecyclePorts = Pick<
   'storage' | 'notifications' | 'waiters' | 'now'
 >;
 
-type ArtifactSelection = { readonly session: string };
+type ArtifactSelection = { readonly artifact: string };
 type AttemptSelection = ArtifactSelection & { readonly attempt: string };
 
 export function status(
-  ports: Pick<ApplicationPorts, 'storage' | 'waiters'>,
+  ports: {
+    readonly storage: Pick<ArtifactStorage, 'load' | 'scan'>;
+    readonly waiters: Pick<Waiters, 'current'>;
+  },
   actor: Actor,
-  { session }: Partial<ArtifactSelection>,
+  { artifact }: Partial<ArtifactSelection>,
 ) {
   authorize('status', actor);
-  if (session) return agentStatus(ports, getArtifact(ports, session));
+  if (artifact) return agentStatus(ports, getArtifact(ports, artifact));
   const { artifacts, errors } = ports.storage.scan();
   return {
-    sessions: artifacts.map((artifact) => agentStatus(ports, artifact)),
+    artifacts: artifacts.map((artifact) => agentStatus(ports, artifact)),
     errors,
   };
 }
@@ -32,24 +35,24 @@ export function status(
 export function end(
   ports: LifecyclePorts,
   actor: Actor,
-  { session, discard }: ArtifactSelection & { readonly discard?: boolean },
+  { artifact, discard }: ArtifactSelection & { readonly discard?: boolean },
 ) {
   authorize('end', actor);
-  const { artifact } = change(ports, getArtifact(ports, session), {
+  const { artifact: next } = change(ports, getArtifact(ports, artifact), {
     type: 'end',
     discard,
   });
-  return { ...agentStatus(ports, artifact!), ended: true as const };
+  return { ...agentStatus(ports, next!), ended: true as const };
 }
 
 export function clean(
   ports: LifecyclePorts,
   actor: Actor,
-  { session }: Partial<ArtifactSelection>,
+  { artifact }: Partial<ArtifactSelection>,
 ) {
   authorize('clean', actor);
-  const artifacts = session
-    ? [getArtifact(ports, session)]
+  const artifacts = artifact
+    ? [getArtifact(ports, artifact)]
     : ports.storage.scan().artifacts;
   let removed = 0;
   for (const artifact of artifacts) {
@@ -74,10 +77,10 @@ export function clearCompleted(ports: LifecyclePorts, actor: Actor) {
 export function release(
   ports: LifecyclePorts,
   actor: Actor,
-  { session, attempt }: AttemptSelection,
+  { artifact, attempt }: AttemptSelection,
 ) {
   authorize('release', actor);
-  const result = change(ports, getArtifact(ports, session), {
+  const result = change(ports, getArtifact(ports, artifact), {
     type: 'release',
     attempt,
   });
@@ -87,10 +90,10 @@ export function release(
 export function transfer(
   ports: LifecyclePorts,
   actor: Actor,
-  { session, attempt, to }: AttemptSelection & { readonly to: string },
+  { artifact, attempt, to }: AttemptSelection & { readonly to: string },
 ) {
   authorize('transfer', actor);
-  const result = change(ports, getArtifact(ports, session), {
+  const result = change(ports, getArtifact(ports, artifact), {
     type: 'release',
     attempt,
     to,
@@ -101,10 +104,10 @@ export function transfer(
 export function query(
   ports: Pick<ApplicationPorts, 'storage'>,
   actor: Actor,
-  { session, ...filter }: ArtifactSelection & QueryFilter,
+  { artifact, ...filter }: ArtifactSelection & QueryFilter,
 ) {
   authorize('query', actor);
-  return queryView(getArtifact(ports, session), filter);
+  return queryView(getArtifact(ports, artifact), filter);
 }
 
 export function stop(

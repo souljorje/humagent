@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import path from 'node:path';
 
-import type { OpenedSession, WaitResult } from '@humagent/contracts/schemas';
+import type { OpenedArtifact, WaitResult } from '@humagent/contracts/schemas';
 import type { LiveSnapshot } from '@humagent/contracts/values';
 import { OPEN_PATH } from '@humagent/contracts/wire';
 import { OperationError } from '@humagent/core/errors';
@@ -60,7 +60,7 @@ export interface Runtime {
   closing?: Promise<void>;
 }
 
-/** Save the port of a session origin, and forget the ports of removed sessions. */
+/** Save the port of a session origin, and forget the ports of removed artifacts. */
 function rememberPort(runtime: Runtime, id: string, origin: string) {
   const port = Number(new URL(origin).port);
   if (runtime.ports.get(id) === port) return;
@@ -71,10 +71,10 @@ function rememberPort(runtime: Runtime, id: string, origin: string) {
 async function startPage(
   runtime: Runtime,
   ports: ApplicationPorts,
-  session: Artifact,
+  artifact: Artifact,
   source: PageSource,
 ) {
-  const { id, sessionKey } = session;
+  const { id, sessionKey } = artifact;
   const page = await startPageServer(
     source,
     id,
@@ -93,7 +93,7 @@ async function startPage(
   );
   return {
     ...page,
-    opened: (entry?: string) => openedSession(session, page, entry),
+    opened: (entry?: string) => openedArtifact(artifact, page, entry),
   };
 }
 
@@ -132,20 +132,20 @@ async function pageServer(
 }
 
 /** The join page opens `entry` when it differs from the source entry page. */
-function openedSession(
-  session: Artifact,
+function openedArtifact(
+  artifact: Artifact,
   page: PageServer,
   entry?: string,
-): OpenedSession {
+): OpenedArtifact {
   const query =
     entry && entry !== '/' ? '?' + new URLSearchParams({ page: entry }) : '';
   return {
-    session: session.id,
-    url: `${page.origin}${OPEN_PATH}${query}#${session.sessionKey}`,
+    artifact: artifact.id,
+    url: `${page.origin}${OPEN_PATH}${query}#${artifact.sessionKey}`,
     viewing: page.viewing(),
-    source: { kind: session.source.kind, value: session.source.value },
+    source: { kind: artifact.source.kind, value: artifact.source.value },
     note:
-      session.source.kind === 'url'
+      artifact.source.kind === 'url'
         ? 'Humagent serves the local application on this session origin.'
         : 'Humagent serves supported files in the source directory.',
   };
@@ -258,9 +258,13 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
     waiters: {
       current: (id) => runtime.waiting.get(id),
       reserve: (id, signal, onAbort) => reserve(runtime, id, signal, onAbort),
-      conflict: (id, from, to) =>
-        `Processing attempt ${from} owns artifact ${id}. To transfer ownership, run:\n` +
-        `humagent transfer ${id} --from ${from} --to ${to} --home ${shellQuote(runtime.directory)}`,
+      conflictCommands: (id, from, to) => {
+        const home = shellQuote(runtime.directory);
+        return {
+          transferCommand: `humagent transfer ${id} --from ${from} --to ${to} --home ${home}`,
+          waitCommand: `humagent wait ${id} --attempt ${to} --home ${home}`,
+        };
+      },
     },
     runtime: {
       closing: () => !!runtime.closing,

@@ -1,16 +1,22 @@
-import type { OpenedSession, WaitResult } from '@humagent/contracts/schemas';
+import type {
+  AttemptConflict,
+  OpenedArtifact,
+  WaitResult,
+} from '@humagent/contracts/schemas';
 import type { Source } from '@humagent/contracts/values';
 
 import {
   type Artifact,
   createArtifact,
   hasItems,
+  nextAttemptId,
   pendingItems,
 } from '#session';
+import { hasUnfinishedReceipts } from '#session/views';
 
 import { type Actor, authorize } from './access';
 import { agentStatus, complete, deliver } from './delivery';
-import { ensure } from './errors';
+import { ensure, OperationError } from './errors';
 import type {
   ApplicationPorts,
   Sources,
@@ -31,7 +37,7 @@ interface WaitInput extends SourceInput {
 }
 
 export interface Wait {
-  readonly opened?: OpenedSession & { readonly ended?: true };
+  readonly opened?: OpenedArtifact & { readonly ended?: true };
   readonly result: Promise<WaitResult>;
 }
 
@@ -53,20 +59,13 @@ function resolveSource(
 function findBound(
   ports: Pick<ApplicationPorts, 'storage'>,
   source: Pick<Source, 'kind' | 'value'>,
-  resolved = true,
 ) {
-  const { artifacts, errors } = ports.storage.scan();
-  const bound = artifacts.find(
-    ({ source: saved }) =>
-      saved.kind === source.kind && saved.value === source.value,
-  );
-  const unreadable = errors[0];
-  ensure(
-    !resolved || bound || !unreadable,
-    'CORRUPT_ARTIFACT',
-    `Cannot verify the source binding. ${unreadable?.message ?? ''}`,
-  );
-  return bound;
+  return ports.storage
+    .scan()
+    .artifacts.find(
+      ({ source: saved }) =>
+        saved.kind === source.kind && saved.value === source.value,
+    );
 }
 
 function active(ports: Pick<ApplicationPorts, 'runtime'>, signal: WaitSignal) {
@@ -78,17 +77,19 @@ async function openArtifact(
   input: WaitInput,
   signal: WaitSignal,
 ) {
-  const byId = /^[\w-]+$/.test(input.source)
-    ? ports.storage.load(input.source)
-    : undefined;
-  if (byId) return { artifact: byId };
+  if (/^[\w-]{1,200}$/.test(input.source)) {
+    const artifact = getArtifact(ports, input.source);
+    checkExplicitAttempt(artifact.attempt?.id, input.attempt);
+    return { artifact };
+  }
   const target = ports.sources.identify(input.source);
-  const existing = findBound(ports, target, false);
+  const existing = findBound(ports, target);
   if (existing) return { artifact: existing, target };
   const source = await resolveSource(ports.sources, target, input.network);
   ensure(active(ports, signal), 'INTERRUPTED', 'Wait was interrupted');
   const recorded = findBound(ports, source);
   if (recorded) return { artifact: recorded, target };
+  checkExplicitAttempt(undefined, input.attempt);
   ensure(!input.done, 'STALE_RECEIPT', 'Receipt is unknown for this source');
   const artifact = createArtifact({
     id: ports.ids.next(),
@@ -104,7 +105,7 @@ async function openArtifact(
 export async function rebind(
   ports: Omit<ApplicationPorts, 'runtime'>,
   actor: Actor,
-  input: SourceInput & { readonly session: string },
+  input: SourceInput & { readonly artifact: string },
 ) {
   authorize('rebind', actor);
   const source = await resolveSource(
@@ -112,7 +113,7 @@ export async function rebind(
     ports.sources.identify(input.source),
     input.network,
   );
-  const artifact = getArtifact(ports, input.session);
+  const artifact = getArtifact(ports, input.artifact);
   const bound = findBound(ports, source);
   ensure(
     !bound || artifact.id === bound.id,
@@ -128,31 +129,38 @@ export async function rebind(
   return agentStatus(ports, result.artifact!);
 }
 
-function checkAttempt(
-  ports: Pick<ApplicationPorts, 'waiters' | 'ids'>,
-  artifact: Artifact,
-  proposed: string,
-) {
-  const current = artifact.attempt?.id;
+function checkExplicitAttempt(current: string | undefined, attempt?: string) {
   ensure(
-    !artifact.retiredAttempts.includes(proposed),
+    attempt === undefined || attempt === current,
     'STALE_ATTEMPT',
     'Processing attempt is no longer active',
   );
+}
+
+function checkWait(
+  ports: Pick<ApplicationPorts, 'waiters' | 'ids'>,
+  artifact: Artifact,
+  attempt?: string,
+) {
+  const current = artifact.attempt?.id;
+  checkExplicitAttempt(current, attempt);
   if (!current) return;
-  ensure(
-    proposed === current,
-    'ATTEMPT_CONFLICT',
-    ports.waiters.conflict(artifact.id, current, proposed),
+  const waiting = !!ports.waiters.current(artifact.id);
+  if (attempt && !waiting) return;
+  const replacement = nextAttemptId(artifact, ports.ids.next());
+  const data: AttemptConflict = {
+    artifact: artifact.id,
+    attempt: current,
+    unfinishedReceipts: hasUnfinishedReceipts(artifact),
+    waiting,
+    ...ports.waiters.conflictCommands(artifact.id, current, replacement),
+  };
+  throw new OperationError(
+    attempt ? 'LISTENER_ACTIVE' : 'ATTEMPT_CONFLICT',
+    `Processing attempt ${current} owns artifact ${artifact.id}. ` +
+      `Unfinished receipts: ${data.unfinishedReceipts}. Active wait: ${waiting}.`,
+    data,
   );
-  if (ports.waiters.current(artifact.id)) {
-    const replacement = ports.ids.next();
-    ensure(
-      false,
-      'LISTENER_ACTIVE',
-      ports.waiters.conflict(artifact.id, current, replacement),
-    );
-  }
 }
 
 function resultOf(result: WaitResult): Wait {
@@ -169,26 +177,26 @@ export async function wait(
   const { artifact, target } = await openArtifact(ports, input, signal);
   const { id } = artifact;
   if (!active(ports, signal))
-    return resultOf({ status: 'interrupted', session: id });
+    return resultOf({ status: 'interrupted', artifact: id });
   let current = getArtifact(ports, id);
-  const proposed =
-    input.attempt ??
-    (input.done ? current.attempt?.id : undefined) ??
-    ports.ids.next();
-  if (!input.openOnly && !input.done) checkAttempt(ports, current, proposed);
+  const attempt =
+    input.attempt ?? (input.done ? current.attempt?.id : undefined);
+  if (input.openOnly || input.done)
+    checkExplicitAttempt(current.attempt?.id, input.attempt);
+  else checkWait(ports, current, attempt);
 
   // Receipt reports and ended-artifact processing require no live source.
   if (input.done)
     current = complete(ports, actor, id, input.done, input.attempt);
   if (input.done && input.openOnly)
-    return resultOf({ status: 'completed', session: id });
+    return resultOf({ status: 'completed', artifact: id });
   // Opening a page can reopen an ended artifact. Processing by ID can
   // still drain an ended artifact without the source.
   const reopen = !input.done && (input.openOnly || !!target);
   const page =
     !current.ended || reopen ? await ports.sources.open(current) : undefined;
   if (!active(ports, signal))
-    return resultOf({ status: 'interrupted', session: id });
+    return resultOf({ status: 'interrupted', artifact: id });
   const latest = getArtifact(ports, id);
   ensure(
     current.sessionKey === latest.sessionKey,
@@ -196,9 +204,10 @@ export async function wait(
     'The source changed. Repeat the wait.',
   );
   if (page && latest.ended && latest.version !== current.version)
-    return resultOf({ status: 'interrupted', session: id });
+    return resultOf({ status: 'interrupted', artifact: id });
   current = latest;
-  if (!input.openOnly) checkAttempt(ports, current, proposed);
+  if (input.openOnly) checkExplicitAttempt(current.attempt?.id, attempt);
+  else checkWait(ports, current, attempt);
   const opened = page?.opened(
     target?.kind === 'url' ? target.entry : undefined,
   );
@@ -212,10 +221,11 @@ export async function wait(
       hasItems(pendingItems(submission)),
     )
   )
-    return resultOf({ status: 'ended', session: id });
+    return resultOf({ status: 'ended', artifact: id });
+  const activeAttempt = attempt ?? nextAttemptId(current, ports.ids.next());
   current = change(ports, current, {
     type: 'claim',
-    attempt: proposed,
+    attempt: activeAttempt,
   }).artifact!;
   const waiter = ports.waiters.reserve(id, signal, (waiting) =>
     interrupt(ports, id, waiting),
@@ -223,7 +233,7 @@ export async function wait(
   publishCurrent(ports, id);
   deliver(ports, current, true);
   return {
-    opened: opened && { ...opened, attempt: proposed },
+    opened: opened && { ...opened, attempt: activeAttempt },
     result: waiter.result,
   };
 }

@@ -88,7 +88,7 @@ flowchart LR
 - The client controller guards commands before it starts asynchronous work. Views pass editor input, render results, and manage the DOM and focus.
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
-- The client controller saves one draft per page form key.
+- The client controller saves one draft per page form key. The draft-save queue orders those saves before Send.
 - Keep captured targets tied to their page and revision. Leave ambiguous matches unresolved.
 - Previews change the browser DOM and can be undone. Never save a running app's DOM as source.
 - The owner WebSocket sends a fresh snapshot on each connection. A refused write requires a new action.

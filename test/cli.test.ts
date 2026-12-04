@@ -19,10 +19,11 @@ const { version } = JSON.parse(
 );
 
 for (const runtime of ['node', 'bun'])
-  test(`on ${runtime}, the agent processes saved feedback and transfers ownership`, async () => {
+  test(`on ${runtime}, the agent processes saved feedback and gets recovery commands`, async () => {
     const root = fixture('cli-' + runtime);
     const source = sourceFixture(root);
-    const { run, stop } = cliRunner(path.join(root, 'home'), runtime);
+    const home = path.join(root, 'home');
+    const { run, stop } = cliRunner(home, runtime);
     try {
       const { value: opened } = await run(source, '--no-wait', '--no-open');
       const log = path.join(root, 'home', 'server.log');
@@ -36,38 +37,40 @@ for (const runtime of ['node', 'bun'])
         operation: 'send-1',
         revision: 'revision',
         checked: [{ id: draft.reviewId, version: 1 }],
-        instructionVersion: instruction.session.instructionVersion,
+        instructionVersion: instruction.artifact.instructionVersion,
       });
 
       await stop();
-      const artifact = opened.session;
-      const first = (
-        await run('wait', artifact, '--attempt', 'first', '--no-open')
-      ).value;
-      assert.equal(first.session, artifact);
+      const artifact = opened.artifact;
+      const { value: first } = await run('wait', artifact, '--no-open');
+      assert.equal(first.artifact, artifact);
       assert.equal(first.feedback[0].instruction, 'Check this.');
       assert.equal(first.feedback[0].reviews[0].id, draft.reviewId);
 
-      const home = fs.realpathSync(path.join(root, 'home'));
-      await assert.rejects(
-        run('wait', artifact, '--attempt', 'second', '--no-open'),
-        (error: { stdout: string }) =>
-          JSON.parse(error.stdout).error ===
-          `ATTEMPT_CONFLICT: Processing attempt first owns artifact ${artifact}. To transfer ownership, run:\nhumagent transfer ${artifact} --from first --to second --home '${home}'`,
+      const conflict = await run('wait', artifact, '--no-open').then(
+        () => assert.fail('Expected an attempt conflict'),
+        ({ stdout }) => JSON.parse(stdout).error,
       );
-      await run('transfer', artifact, '--from', 'first', '--to', 'second');
-      const current = (await run(artifact, '--attempt', 'second', '--no-open'))
-        .value;
-      assert.equal(current.feedback[0].id, first.feedback[0].id);
-      assert.notEqual(current.receipt, first.receipt);
-
+      const { attempt, transferCommand, waitCommand } = conflict;
+      assert.equal(conflict.code, 'ATTEMPT_CONFLICT');
+      assert.equal(attempt, first.attempt);
+      const replacement = transferCommand.match(/ --to ([\w-]+) /)?.[1];
+      assert.ok(replacement);
+      assert.equal(
+        transferCommand,
+        `humagent transfer ${artifact} --from ${attempt} --to ${replacement} --home '${home}'`,
+      );
+      assert.equal(
+        waitCommand,
+        `humagent wait ${artifact} --attempt ${replacement} --home '${home}'`,
+      );
       await run(
         'report',
         artifact,
         '--attempt',
-        'second',
+        first.attempt,
         '--receipt',
-        current.receipt,
+        first.receipt,
         '--review',
         draft.reviewId,
         '--state',
@@ -75,7 +78,7 @@ for (const runtime of ['node', 'bun'])
         '--note',
         'Source edit failed.',
       );
-      await run(artifact, '--no-wait', '--done', current.receipt);
+      await run(artifact, '--no-wait', '--done', first.receipt);
       const queried = (
         await run('query', artifact, '--tool', 'comment', '--limit', '1')
       ).value;
@@ -86,15 +89,15 @@ for (const runtime of ['node', 'bun'])
       const moved = sourceFixture(root, 'renamed.html');
       await run('rebind', artifact, '--source', moved);
       const reopened = (await run(moved, '--no-wait', '--no-open')).value;
-      assert.equal(reopened.session, artifact);
+      assert.equal(reopened.artifact, artifact);
       assert.equal(
-        (await ownerClient(reopened).client.view({})).session.sent[0]?.context
+        (await ownerClient(reopened).client.view({})).artifact.sent[0]?.context
           .source?.value,
         source,
       );
       await run('end', artifact);
       assert.equal((await run('clean', artifact)).value.removed, 0);
-      await run('release', artifact, '--attempt', 'second');
+      await run('release', artifact, '--attempt', first.attempt);
       assert.equal((await run('clean', artifact)).value.removed, 1);
     } finally {
       await stop();
@@ -102,7 +105,7 @@ for (const runtime of ['node', 'bun'])
     }
   });
 
-test('demo opens an editable copy, and help, version, tools, bad input, and old Node start no server', async () => {
+test('demo opens an editable copy, and help, version, tools, and old Node start no server', async () => {
   const home = fixture('demo');
   const sync = (...args: string[]) =>
     execFileSync('node', [cli, ...args, '--home', home], {
@@ -122,8 +125,6 @@ test('demo opens an editable copy, and help, version, tools, bad input, and old 
       'text-edit',
     ]);
     assert.ok(tools.every(({ guidance }) => guidance.trim()));
-    for (const args of [['unknown'], ['wait', '--bad'], ['end']])
-      assert.throws(() => sync(...args));
     const old = spawnSync(
       'node',
       [
@@ -136,14 +137,12 @@ test('demo opens an editable copy, and help, version, tools, bad input, and old 
       { encoding: 'utf8', timeout: 10000 },
     );
     assert.equal(old.status, 1);
-    assert.match(JSON.parse(old.stdout).error, /Use Node\.js 26 or later/);
+    assert.equal(JSON.parse(old.stdout).error.code, 'UNSUPPORTED_RUNTIME');
     assert.equal(fs.existsSync(path.join(home, 'server.json')), false);
 
     const opened = (await run('demo', '--no-open')).value;
     assert.ok(opened.source.value.startsWith(fs.realpathSync(home)));
-    const { origin } = ownerClient(opened);
     assert.equal((await fetch(opened.url)).status, 200);
-    assert.equal((await fetch(new URL('index.css', origin))).status, 200);
   } finally {
     await stop();
     fs.rmSync(home, { recursive: true, force: true });

@@ -16,13 +16,14 @@ export type {
   DeliveredFeedback as Feedback,
   Delivery,
   ErrorBody,
-  OpenedSession,
+  OpenedArtifact,
   OpenOnlyResult,
   StatusResult,
   WaitEvent,
   WaitResult,
 } from '@humagent/contracts/wire';
 export { PROTOCOL_VERSION } from '@humagent/contracts/wire';
+export type { AttemptConflict } from '@humagent/contracts/schemas';
 import type { Input, Name, Output } from '@humagent/contracts/operations';
 import type { AgentName as AllowedAgentName } from '@humagent/core/access';
 

@@ -1,8 +1,33 @@
 import os from 'node:os';
 import path from 'node:path';
 
-export function ensure(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
+export class CliError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function ensure(
+  value: unknown,
+  message: string,
+  code = 'ERROR',
+): asserts value {
+  if (!value) throw new CliError(code, message);
+}
+
+export function invalidArgument(
+  name: string,
+  value: string | undefined,
+  expected: string,
+): never {
+  const supplied = value === undefined ? 'missing' : JSON.stringify(value);
+  throw new CliError(
+    'INVALID_ARGUMENT',
+    `${name} is ${supplied}. Expected ${expected}.`,
+  );
 }
 
 export interface Flag {
@@ -10,6 +35,7 @@ export interface Flag {
   readonly type: 'string' | 'boolean';
   readonly description: string;
   readonly value?: string;
+  readonly expected?: string;
   readonly alias?: string;
 }
 
@@ -18,6 +44,7 @@ export const globalFlags: readonly Flag[] = [
     name: 'home',
     type: 'string',
     value: 'directory',
+    expected: 'a nonempty directory path',
     description: 'Choose a private data directory.',
   },
   {
@@ -57,10 +84,10 @@ export interface Options {
   /** The private data directory. */
   directory: string;
 }
-/** Parse the command line. `known` holds the flags of all commands. */
+/** Parse flags even when they precede the command. */
 export function parse(
   args: readonly string[],
-  known: ReadonlyMap<string, 'boolean' | 'string'>,
+  findFlag: (key: string, command: string | undefined) => Flag | undefined,
 ): Options {
   const flags = new Map<string, string>();
   const positional: string[] = [];
@@ -75,27 +102,32 @@ export function parse(
       positional.push(arg);
       continue;
     }
-    ensure(
-      arg.startsWith('--'),
-      `Unknown option: ${arg}. Run humagent --help.`,
-    );
-    const [name, ...inline] = arg.slice(2).split('=');
-    const key = name!;
-    ensure(!flags.has(key), `Do not repeat --${key}.`);
-    const type = known.get(key);
-    ensure(type, `Unknown option: --${key}.`);
-    if (type === 'boolean') {
-      ensure(inline.length === 0, `--${key} does not accept a value.`);
+    if (!arg.startsWith('--'))
+      invalidArgument('Option', arg, 'a flag listed by humagent --help');
+    const [key = '', ...inline] = arg.slice(2).split('=');
+    const flag = findFlag(key, positional[0]);
+    if (!flag)
+      invalidArgument('Option', arg, 'a flag listed by humagent --help');
+    const name = '--' + key;
+    const value = inline.length ? inline.join('=') : args[i + 1];
+    if (flags.has(key))
+      invalidArgument(
+        name,
+        flag.type === 'boolean' && !inline.length ? 'true' : value,
+        'one occurrence',
+      );
+    if (flag.type === 'boolean') {
+      if (inline.length) invalidArgument(name, value, 'a flag without a value');
       flags.set(key, 'true');
     } else {
-      const value = inline.length ? inline.join('=') : args[++i];
-      ensure(
-        value !== undefined && !value.startsWith('--'),
-        `Provide a value for --${key}.`,
-      );
+      if (value === undefined || value.startsWith('--'))
+        invalidArgument(name, value, flag.expected ?? 'a value');
       flags.set(key, value);
+      if (!inline.length) i++;
     }
   }
+  if (flags.get('home') === '')
+    invalidArgument('--home', '', 'a nonempty directory path');
   const directory = path.resolve(
     flags.get('home') ??
       process.env.HUMAGENT_HOME ??

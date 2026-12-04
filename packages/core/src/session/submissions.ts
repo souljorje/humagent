@@ -104,19 +104,35 @@ function attemptOf(artifact: Artifact, id: string) {
   return artifact.attempt;
 }
 
-export function claim(artifact: Artifact, id: string) {
+function nextGeneration(artifact: Artifact) {
+  const generation = artifact.attemptGeneration + 1;
+  ensure(Number.isSafeInteger(generation), 'Processing attempt limit reached');
+  return generation;
+}
+
+export function nextAttemptId(artifact: Artifact, nonce: string) {
+  return `${nextGeneration(artifact)}-${nonce}`;
+}
+
+function assignAttempt(artifact: Artifact, id: string): Artifact {
+  const generation = nextGeneration(artifact);
+  const prefix = `${generation}-`;
   ensure(
-    !artifact.retiredAttempts.includes(id),
-    'Processing attempt is no longer active',
+    id.startsWith(prefix) && id.length > prefix.length,
+    `New attempt ID ${JSON.stringify(id)} must start with ${prefix} and include a suffix`,
     'STALE_ATTEMPT',
   );
-  if (artifact.attempt?.id === id) return artifact;
-  ensure(
-    !artifact.attempt,
-    'Another processing attempt owns this artifact',
-    'ATTEMPT_CONFLICT',
-  );
-  return { ...artifact, attempt: { id, receipts: [] } };
+  return {
+    ...artifact,
+    attemptGeneration: generation,
+    attempt: { id, receipts: [] },
+  };
+}
+
+export function claim(artifact: Artifact, id: string) {
+  if (!artifact.attempt) return assignAttempt(artifact, id);
+  attemptOf(artifact, id);
+  return artifact;
 }
 
 export function release(
@@ -124,12 +140,7 @@ export function release(
   { attempt, to }: WriteOf<'release'>,
 ) {
   attemptOf(artifact, attempt);
-  const next = {
-    ...artifact,
-    attempt: undefined,
-    retiredAttempts: [...artifact.retiredAttempts, attempt],
-  };
-  return to ? claim(next, to) : next;
+  return to ? assignAttempt(artifact, to) : { ...artifact, attempt: undefined };
 }
 
 function receiptOf(artifact: Artifact, id: string, attempt?: string) {

@@ -81,7 +81,7 @@ function showFailures(binding: Binding) {
     const key = formKey(form)!;
     showStatus(
       form,
-      shown.has(key) ? '' : binding.saves.submissions.failure(key),
+      shown.has(key) ? '' : binding.saves.draftSaves.failure(key),
     );
     shown.add(key);
   }
@@ -269,7 +269,7 @@ function onFormEvent(binding: Binding, event: Event) {
     event.stopImmediatePropagation();
   }
   const { route, saves, records } = binding;
-  syncRoute(binding, saves.session.snapshot()?.session.pending);
+  syncRoute(binding, saves.session.snapshot()?.artifact.pending);
   const context = route.context();
   const record: FormRecord = records.get(key) ?? { edited: new Set() };
   records.set(key, record);
@@ -389,7 +389,7 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
       reconcileMutations(binding, records, added, false);
   });
   route.watch(() => {
-    if (syncRoute(binding, saves.session.snapshot()?.session.pending))
+    if (syncRoute(binding, saves.session.snapshot()?.artifact.pending))
       reconcileMutations(binding, [], new Map(), true);
   });
   return {
@@ -400,10 +400,10 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
     },
     discard: (key: string, page: string) => discardForm(binding, key, page),
     unfinished: () =>
-      !saves.session.snapshot()?.session.ended &&
+      !saves.session.snapshot()?.artifact.ended &&
       // A refused answer counts even after its form left the page.
-      (!!saves.submissions.pending() ||
-        saves.submissions.failed() ||
+      (!!saves.draftSaves.pending() ||
+        saves.draftSaves.failed() ||
         [...binding.records.values()].some(({ edited }) => edited.size > 0)),
     keys: () => new Set([...forms()].map((form) => formKey(form)!)),
   };

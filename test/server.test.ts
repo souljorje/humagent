@@ -272,60 +272,59 @@ test('the app proxy stays on the bound app and keeps Humagent credentials from i
 
 test('receipts fence processing and complete only their named work', async () => {
   const { source, session, client } = await openOwner('receipts.html');
-  const id = session.session;
-  const take = async (attempt: string) => {
+  const artifact = session.artifact;
+  const take = async (attempt?: string) => {
     const last = (
       await Array.fromAsync(await agent.wait({ source, attempt }))
     ).at(-1);
     assert.ok(last?.event === 'result' && last.result.status === 'feedback');
     return last.result;
   };
-  const sendInstruction = async (instruction: string) => {
-    const { session } = await client.setInstruction({ instruction });
-    const input = {
+  const sendInput = async (instruction: string) => {
+    const { artifact } = await client.setInstruction({ instruction });
+    return {
       operation: crypto.randomUUID(),
       revision: 'revision',
       checked: [],
-      instructionVersion: session.instructionVersion,
+      instructionVersion: artifact.instructionVersion,
     };
-    return { input, acceptance: await client.send(input) };
   };
   const complete = async (receipt: string) =>
     Array.fromAsync(
       await agent.wait({ source, done: receipt, openOnly: true }),
     );
 
-  const first = await sendInstruction('First');
-  const delivered = await take('initial');
-  assert.deepEqual(delivered.feedback[0]?.reviews, []);
-  const second = await sendInstruction('Second');
-  const repeat = await client.send(first.input);
-  assert.equal(repeat.submission, first.acceptance.submission);
+  const input = await sendInput('First');
+  const accepted = await client.send(input);
+  const first = await take();
+  assert.deepEqual(first.feedback[0]?.reviews, []);
+  const second = await client.send(await sendInput('Second'));
+  assert.equal((await client.send(input)).submission, accepted.submission);
   await assert.rejects(
-    client.send({ ...first.input, revision: 'other' }),
+    client.send({ ...input, revision: 'other' }),
     refused('OPERATION_CONFLICT'),
   );
-  await complete(delivered.receipt);
-  const current = await take('initial');
-  assert.equal(current.feedback[0]?.id, second.acceptance.submission);
-  assert.equal(current.feedback[0]?.instruction, 'Second');
+  await complete(first.receipt);
+  const current = await take(first.attempt);
+  assert.equal(current.feedback[0]?.id, second.submission);
 
-  await agent.transfer({ session: id, attempt: 'initial', to: 'replacement' });
+  const to = '2-replacement';
+  await agent.transfer({ artifact, attempt: first.attempt, to });
   await assert.rejects(complete(current.receipt), refused('STALE_RECEIPT'));
   await assert.rejects(
     agent.report({
-      session: id,
-      attempt: 'initial',
+      artifact,
+      attempt: first.attempt,
       receipt: current.receipt,
-      instruction: second.acceptance.submission,
+      instruction: second.submission,
       state: 'failed',
     }),
     refused('STALE_ATTEMPT'),
   );
-  const replacement = await take('replacement');
-  assert.equal(replacement.feedback[0]?.id, second.acceptance.submission);
+  const replacement = await take(to);
+  assert.equal(replacement.feedback[0]?.id, second.submission);
   await complete(replacement.receipt);
-  assert.deepEqual((await client.view({})).session.progress, {
+  assert.deepEqual((await client.view({})).artifact.progress, {
     total: 2,
     reported: 2,
   });

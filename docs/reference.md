@@ -4,7 +4,7 @@ Commands, the page contract, and the feedback format. See the [glossary](GLOSSAR
 
 ## Commands
 
-Use `humagent --help` for syntax and `--version` for the version. Use `--json` for JSON results. Piped results also use JSON.
+Use `humagent --help` for syntax and `--version` for the version. Use `--json` for JSON results. Piped results also use JSON. Errors use `{"error":{"code":"…","message":"…"}}`. Read `error.code` to identify the failure.
 
 ### Agent loop
 
@@ -15,11 +15,11 @@ humagent wait ARTIFACT --done RECEIPT
 humagent wait ARTIFACT --done RECEIPT --no-wait
 ```
 
-`humagent SOURCE` is short for `humagent wait SOURCE`. Pass an HTML file, an HTTP localhost URL, or an artifact ID. The command prints the private URL and attempt ID on stderr. The result uses `session` for the artifact ID.
+`humagent SOURCE` is short for `humagent wait SOURCE`. Pass an HTML file, an HTTP localhost URL, or an artifact ID. The command prints the private URL and attempt ID on stderr. The result uses `artifact` for the artifact ID.
 
 Use `--no-open` to open the URL yourself. Use `--no-wait` to open the page without a processing claim. Use `--network` when you first bind trusted HTML that needs external resources.
 
-Use `--attempt ATTEMPT` to resume the same processing attempt. The attempt can acquire new queued work and resume unfinished receipts. Check the receipt and review IDs before you repeat a consequential action.
+Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to resume the current attempt. Any other explicit ID returns `STALE_ATTEMPT`. The attempt can acquire queued work and resume unfinished receipts. Check the receipt and review IDs before you repeat a consequential action.
 
 `--done RECEIPT` reports **Completed** for each remaining item in the receipt. The command waits again with the receipt's attempt. Add `--no-wait` to exit after the report.
 
@@ -43,7 +43,9 @@ humagent query ARTIFACT --tool comment --state needs-input --limit 10
 
 Use either `--review REVIEW` or `--instruction SUBMISSION` per report. Use the receipt's attempt. Outcome states are **Completed**, **Needs input**, and **Failed**.
 
-An artifact has one processing attempt. A blocked wait prints the exact transfer command. Run that command only with authority to take over. Resume with its `--to` value as the new `--attempt`. Release returns unfinished work to the queue. Transfer does the same and assigns the new attempt. Both invalidate the previous attempt's receipts.
+A wait conflict includes `artifact`, `attempt`, `unfinishedReceipts`, and `waiting` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
+
+Release returns unfinished work to the queue. Transfer also assigns the next attempt. Both invalidate the old receipts. The runtime advances a generation at each claim or transfer.
 
 `query` returns up to 25 items by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Each result keeps the submission ID, source, revision, and applicable instruction. A review also keeps its own capture context.
 
@@ -52,7 +54,7 @@ An artifact has one processing attempt. A blocked wait prints the exact transfer
 ```sh
 humagent demo --home .local/demo
 humagent stop --home .local/demo
-humagent wait ARTIFACT --attempt demo --home .local/demo --no-open
+humagent wait ARTIFACT --home .local/demo --no-open
 ```
 
 1. Open **Give feedback**. Save a Comment on one heading.
@@ -94,9 +96,9 @@ humagent stop
 humagent server --port N
 ```
 
-`status` reports the runtime, protocol, and artifacts. It leaves a stopped runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
+`status` reports the runtime, protocol, and artifacts. When the runtime is stopped, `status` reads artifacts from disk and leaves the runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
 
-`end` marks the artifact ended and releases its waiting stream. Add `--discard` to remove drafts and the draft instruction. Accepted work remains. Run `wait ARTIFACT --no-wait` to reopen it for review. Run `wait ARTIFACT --attempt ATTEMPT` to process accepted work while it stays ended.
+`end` marks the artifact ended and releases its waiting stream. Add `--discard` to remove drafts and the draft instruction. Accepted work remains. Run `wait ARTIFACT --no-wait` to reopen it for review. Run `wait ARTIFACT` to claim and process accepted work while it stays ended.
 
 `clean` removes reported work and empty ended artifacts. It keeps queued work and active claims. `stop` keeps saved artifacts.
 
@@ -108,7 +110,7 @@ humagent server --port N
 
 The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding. App URLs with the same port share one binding across loopback names. The proxy uses the Host from the recorded binding.
 
-Artifact files live under `sessions/` and use format 8. An unsupported or damaged file remains on disk. If an unreadable file could own a source binding, the runtime refuses to create that binding. Use `status` to see the error.
+Artifact files live under `artifacts/` and use format 9. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
 
 The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, outcomes, or active processing attempt.
 
@@ -162,9 +164,11 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 4 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 4`.
+Protocol 5 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 5`.
+Protocol 5 names the durable record `artifact` in agent inputs, wait events, and owner snapshots. Status lists use `artifacts`.
+Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
 The oRPC envelope carries the input or result in `json`. RPC requests have a 256 KiB body limit.
-On an RPC error, `json` contains a stable `code` and a readable `message`.
+On an RPC error, `json` contains a stable `code` and a readable `message`. Wait conflicts carry their fields in `data`.
 The clients send each write once.
 
 Use `errorBodySchema` and `ErrorBody` from `humagent/protocol` for JSON errors from non-RPC routes, such as page and open routes.
@@ -173,7 +177,7 @@ These errors contain `error` and `message` at the top level.
 Wait streams events over server-sent events. When a page opens, wait yields `opened` before it yields `result`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v4`.
+The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v5`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.
 `AgentOutput<'wait'>` describes one wait event. The CLI prints the result as JSON when you use `--json`.
@@ -181,7 +185,7 @@ The typed connection clients are internal.
 
 ## Feedback format
 
-**Send** and Live **Confirm** each accept one submission. A `feedback` result holds `session`, `source`, `attempt`, `receipt`, and `feedback[]`. Use `deliverySchema` to validate a delivery.
+**Send** and Live **Confirm** each accept one submission. A `feedback` result holds `artifact`, `source`, `attempt`, `receipt`, and `feedback[]`. Use `deliverySchema` to validate a delivery.
 
 ```json
 {
@@ -200,7 +204,7 @@ The typed connection clients are internal.
       ],
       "changes": [],
       "summary": { "title": "Comment", "items": [], "comment": "Make these match." },
-      "context": { "page": "/path/page.html", "revision": "source-revision", "title": "Page" }
+      "context": { "page": "/path/page.html", "revision": "source-revision", "title": "Page", "source": { "kind": "file", "value": "/path/page.html", "network": false } }
     },
     {
       "id": "review-2",
@@ -212,7 +216,7 @@ The typed connection clients are internal.
         { "id": "text", "type": "text", "target": 0, "value": "New title", "oldValue": "Old title", "order": 1 }
       ],
       "summary": { "title": "Text edit", "items": [{ "label": "Text", "value": "New title", "oldValue": "Old title" }] },
-      "context": { "page": "/path/page.html", "revision": "source-revision", "title": "Page" }
+      "context": { "page": "/path/page.html", "revision": "source-revision", "title": "Page", "source": { "kind": "file", "value": "/path/page.html", "network": false } }
     }
   ]
 }

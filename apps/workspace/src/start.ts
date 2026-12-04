@@ -6,10 +6,10 @@ import {
 import type { Plugin } from '#workspace/plugin-api';
 import { effect } from '#workspace/signal';
 
+import { draftSaveQueue } from './core/draft-save-queue';
 import { keyedSaves } from './core/keyed';
 import { sendFlow } from './core/send';
 import { type OwnerSession, ownerSession } from './core/session';
-import { submissions } from './core/submissions';
 import { bindPageForms } from './forms/page-form';
 import { createPage, mountOverlay } from './page/page';
 import { pluginStyles } from './page/plugin-styles';
@@ -34,13 +34,13 @@ function ownerKey() {
 export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
   const plugins = pluginRegistry(tools);
   const ingress = reviewIngress(plugins);
-  const queue = submissions();
+  const queue = draftSaveQueue();
   const session: OwnerSession = ownerSession(
     bootstrap,
     ownerKey(),
     (snapshot) => {
       ingress.accept(snapshot);
-      forms.accept(snapshot.session.pending);
+      forms.accept(snapshot.artifact.pending);
     },
   );
   const route = pageRoute(bootstrap);

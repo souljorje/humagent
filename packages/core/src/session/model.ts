@@ -2,6 +2,7 @@ import {
   changeInput,
   continueChanges,
   LIMITS,
+  ownerContext,
 } from '@humagent/contracts/values';
 import type {
   AcceptedReview,
@@ -57,7 +58,7 @@ export function createArtifact({
     instruction: '',
     instructionVersion: 0,
     submissions: [],
-    retiredAttempts: [],
+    attemptGeneration: 0,
     changeOrder: 0,
   };
 }
@@ -208,7 +209,7 @@ function reviewInput({
     tool,
     targets,
     summary,
-    context,
+    context: ownerContext(context),
     changes: changes.map(changeInput),
     ...(data === undefined ? {} : { data }),
     ...(relatedTo === undefined ? {} : { relatedTo }),
@@ -222,17 +223,14 @@ function sameConfirmation(
 ) {
   return equalJson(reviewInput(saved), {
     ...input,
-    context: editing
-      ? input.context
-      : { ...input.context, source: saved.context.source },
     changes: editing
       ? continueChanges(input.changes, saved.changes)
       : input.changes,
   });
 }
 
-function capture({ tool, targets, context, relatedTo }: ReviewInput) {
-  return { tool, targets, context, relatedTo };
+function capture({ tool, targets, context, relatedTo }: ReviewData) {
+  return { tool, targets, context: ownerContext(context), relatedTo };
 }
 
 function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
@@ -337,6 +335,7 @@ function editReview(draft: SavedReview, input: ReviewInput, version: number) {
   const { changes, ...review } = input;
   return readReview({
     ...review,
+    context: draft.context,
     changes: continueChanges(changes, draft.changes),
   });
 }

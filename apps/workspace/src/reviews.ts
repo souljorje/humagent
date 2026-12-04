@@ -149,9 +149,9 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
     fields: (plugin: Plugin) => specs.get(plugin.id),
     failure: (plugin: Plugin) => failures.get(plugin.id),
     label: (tool: string) => plugins.get(tool)?.label ?? tool,
-    accept({ session }: OwnerSnapshot) {
+    accept({ artifact }: OwnerSnapshot) {
       const next = new Map<string, SavedReview>();
-      for (const review of [...session.pending, ...session.sent]) {
+      for (const review of [...artifact.pending, ...artifact.sent]) {
         const old = previous.get(review.id);
         const shape = failures.has(review.tool)
           ? UNUSABLE

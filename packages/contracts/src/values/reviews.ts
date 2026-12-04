@@ -36,6 +36,20 @@ export interface Context {
   };
 }
 
+export function ownerContext({
+  page,
+  revision,
+  title,
+  viewport,
+}: Context): ReviewInput['context'] {
+  return {
+    page,
+    revision,
+    ...(title === undefined ? {} : { title }),
+    ...(viewport === undefined ? {} : { viewport }),
+  };
+}
+
 export interface ChangeInput {
   /** Stable within a review, even when two changes use the same type and target. */
   readonly id: string;
@@ -65,13 +79,14 @@ export interface ReviewInput {
   readonly targets: readonly TargetInput[];
   readonly changes: readonly ChangeInput[];
   readonly summary: Summary;
-  readonly context: Context;
+  readonly context: Omit<Context, 'source'>;
   readonly data?: Json;
   readonly relatedTo?: string;
 }
 
-export interface ReviewData extends Omit<ReviewInput, 'targets'> {
+export interface ReviewData extends Omit<ReviewInput, 'targets' | 'context'> {
   readonly targets: readonly Target[];
+  readonly context: Context;
 }
 
 export interface Review extends Omit<ReviewData, 'changes'> {

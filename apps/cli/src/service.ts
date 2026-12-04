@@ -25,6 +25,7 @@ export async function service(directory: string) {
     ensure(
       existing.version === version && existing.protocol === PROTOCOL_VERSION,
       'An older server is running. Run humagent stop, then repeat this command. Saved artifact files remain on disk.',
+      'PROTOCOL_MISMATCH',
     );
     return existing;
   }
@@ -47,10 +48,12 @@ export async function service(directory: string) {
   ensure(
     started,
     `Could not start the server. Read ${path.join(directory, 'server.log')}.`,
+    'SERVER_START_FAILED',
   );
   ensure(
     started.version === version && started.protocol === PROTOCOL_VERSION,
     'Another server version started. Run humagent stop, then retry.',
+    'PROTOCOL_MISMATCH',
   );
   return started;
 }

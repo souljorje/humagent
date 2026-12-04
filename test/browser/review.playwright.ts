@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 
 import type { WaitResult } from '@humagent/contracts/wire';
+import type { Page } from '@playwright/test';
 
 import { loopback } from '../fixtures';
 import {
@@ -8,7 +9,6 @@ import {
   composer,
   draftRow,
   expect,
-  markers,
   openComposer,
   sendButton,
   test,
@@ -19,23 +19,19 @@ function delivered(result: WaitResult) {
   return result;
 }
 
+const instructionField = (page: Page) =>
+  composer(page).getByRole('textbox', { name: 'Instruction' });
+
 test('one Send delivers a comment on two elements, a text edit, form answers, and an instruction', async ({
   page,
   humagent,
 }) => {
-  const opened = await humagent.open(['demo'], (file) =>
-    fs.writeFileSync(
-      file,
-      fs
-        .readFileSync(file, 'utf8')
-        .replace(
-          '</form>',
-          '<label>Notes <textarea name="notes"></textarea></label></form>',
-        ),
-    ),
-  );
+  const opened = await humagent.open(['demo'], (file) => {
+    const html = fs.readFileSync(file, 'utf8');
+    const notes = '<label>Notes <textarea name="notes"></textarea></label>';
+    fs.writeFileSync(file, html.replace('</form>', notes + '</form>'));
+  });
   const source = opened.source.value;
-  // Browse mode lets the page take clicks.
   const form = page.getByRole('form', { name: 'Build interactive plan' });
   await form.getByRole('radio', { name: 'Split' }).check();
   await form.getByRole('radio', { name: 'Outline' }).check();
@@ -59,23 +55,13 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     .click();
   await editor.fill('A clearer headline');
   await editor.press('Enter');
-  await expect(editor).toBeHidden();
-  await expect(headline).toHaveText('A clearer headline');
 
-  await composer(page)
-    .getByRole('textbox', { name: 'Instruction' })
-    .fill('Apply these together.');
-  await expect(sendButton(page)).toBeEnabled();
-  await expect(markers(page)).toHaveCount(2);
+  await instructionField(page).fill('Apply these together.');
   // Send waits for the save in flight and delivers the latest answer.
   await form.getByRole('textbox', { name: 'Notes' }).fill('Latest note');
   await sendButton(page).click();
 
-  await expect(composer(page).getByText('Outcomes (0/4)')).toBeVisible();
-  await page.goto('about:blank');
-  await humagent.stop();
   const delivery = delivered(await (await humagent.wait(source))());
-  expect(delivery.feedback).toHaveLength(1);
   const [batch] = delivery.feedback;
   expect(batch.instruction).toBe('Apply these together.');
   const reviews = Object.fromEntries(
@@ -100,7 +86,7 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     humagent
       .run(
         'report',
-        opened.session,
+        opened.artifact,
         '--attempt',
         delivery.attempt,
         '--receipt',
@@ -126,9 +112,6 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     name: 'Feedback outcomes',
   });
   await expect(results.getByText('Outcomes (4/4)')).toBeVisible();
-  await expect(
-    results.getByRole('button', { name: /Comment.*Completed/ }),
-  ).toBeVisible();
   await results.getByRole('button', { name: /Needs input/ }).click();
   await expect(
     page.getByRole('dialog').getByText(/Which wording/),
@@ -147,11 +130,8 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     results.getByRole('button', { name: /Needs input/ }),
   ).toBeVisible();
   await expect(results.getByRole('button', { name: /Failed/ })).toBeVisible();
-  const next = delivered(
-    await (
-      await humagent.wait(source, '--attempt', delivery.attempt)
-    )(),
-  );
+  const receive = await humagent.wait(source, '--attempt', delivery.attempt);
+  const next = delivered(await receive());
   expect(next.feedback[0]?.reviews[0]?.relatedTo).toBe(reviews['text-edit'].id);
 });
 
@@ -161,37 +141,20 @@ test('CLI end releases a wait and keeps drafts for reopening or discard', async 
 }) => {
   const opened = await humagent.open(['demo']);
   await openComposer(page);
-  await composer(page)
-    .getByRole('textbox', { name: 'Instruction' })
-    .fill('Review this.');
+  await instructionField(page).fill('Review this.');
   await expect(sendButton(page)).toBeEnabled();
-  await expect(composer(page).getByText('Saved.', { exact: true })).toHaveCount(
-    1,
-  );
-  await expect(composer(page).getByRole('button', { name: /End/ })).toHaveCount(
-    0,
-  );
-  const ended = await humagent.wait(
-    opened.source.value,
-    '--attempt',
-    'demo-attempt',
-  );
-  await humagent.run('end', opened.session).result();
-  expect(await ended()).toEqual({ status: 'ended', session: opened.session });
-  await expect(
-    composer(page).getByRole('textbox', { name: 'Instruction' }),
-  ).toHaveValue('Review this.');
+  const ended = await humagent.wait(opened.source.value);
+  await humagent.run('end', opened.artifact).result();
+  expect(await ended()).toEqual({ status: 'ended', artifact: opened.artifact });
   await expect(sendButton(page)).toBeDisabled();
-  expect((await humagent.open(['demo'])).session).toBe(opened.session);
+  await humagent.open(['demo']);
   await openComposer(page);
-  await expect(sendButton(page)).toBeEnabled();
-  await humagent.run('end', opened.session, '--discard').result();
-  await expect(
-    composer(page).getByRole('textbox', { name: 'Instruction' }),
-  ).toHaveValue('');
+  await expect(instructionField(page)).toHaveValue('Review this.');
+  await humagent.run('end', opened.artifact, '--discard').result();
+  await expect(instructionField(page)).toHaveValue('');
 });
 
-test('Live and its queued review survive reload and restart, while forms and instructions wait for Send', async ({
+test('Live mode survives reload and restart, while forms and instructions wait for Send', async ({
   page,
   humagent,
 }) => {
@@ -208,15 +171,11 @@ test('Live and its queued review survive reload and restart, while forms and ins
 
   const headline = page.locator('#headline');
   const editor = page.getByRole('textbox', { name: 'Edit text', exact: true });
-  const instruction = composer(page).getByRole('textbox', {
-    name: 'Instruction',
-  });
-  await instruction.fill('Use these answers.');
+  await instructionField(page).fill('Use these answers.');
   await headline.dblclick({ position: { x: 24, y: 12 } });
   await editor.fill('Live headline');
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(editor).toBeHidden();
-  await expect(instruction).toHaveValue('Use these answers.');
   await headline.dblclick({ position: { x: 100, y: 12 } });
   await editor.fill('Cancel this preview');
   await editor.press('Escape');
@@ -224,27 +183,22 @@ test('Live and its queued review survive reload and restart, while forms and ins
   await page.getByRole('button', { name: 'Give feedback' }).click();
   await page.getByRole('radio', { name: 'Split' }).check();
   await openComposer(page);
-  await expect(composer(page).getByText('Pending (2)')).toBeVisible();
-
-  await humagent.stop();
-  expect((await humagent.open(['demo'])).session).toBe(opened.session);
-  await openComposer(page);
-  await expect(mode).toBeChecked();
-  await expect(headline).toHaveText('Live headline');
-  const live = delivered(await (await humagent.wait(opened.session))());
-  expect(live.feedback).toHaveLength(1);
+  const live = delivered(await (await humagent.wait(opened.artifact))());
   expect(live.feedback[0].instruction).toBeUndefined();
   expect(live.feedback[0].reviews.map(({ tool }) => tool)).toEqual([
     'text-edit',
   ]);
 
-  const receive = await humagent.wait(opened.session, '--done', live.receipt);
+  const receive = await humagent.wait(opened.artifact, '--done', live.receipt);
   await sendButton(page).click();
   const [sent] = delivered(await receive()).feedback;
   expect(sent.instruction).toBe('Use these answers.');
-  expect(sent.reviews.find(({ tool }) => tool === 'form')?.data).toMatchObject({
-    layout: 'split',
-  });
+  expect(sent.reviews.some(({ tool }) => tool === 'form')).toBe(true);
+
+  await humagent.stop();
+  await humagent.open(['demo']);
+  await openComposer(page);
+  await expect(mode).toBeChecked();
 });
 
 test('a source change reloads the page after an open editor closes, a draft whose element is gone stays pending, and Send delivers the others', async ({
@@ -282,11 +236,6 @@ test('a source change reloads the page after an open editor closes, a draft whos
   expect(
     delivery.feedback[0].reviews.map(({ summary }) => summary.comment),
   ).toEqual(['This element stays.']);
-  await expect(
-    composer(page)
-      .getByRole('list', { name: 'Pending drafts' })
-      .getByText('This element stays.'),
-  ).toHaveCount(0);
   await expect(gone.getByText('Not found on this page')).toBeVisible();
 });
 

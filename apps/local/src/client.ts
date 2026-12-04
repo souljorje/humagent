@@ -1,8 +1,10 @@
 /** Discover the control origin and bind its typed agent client. */
 import { createAgentClient } from '@humagent/client';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
+import { status } from '@humagent/core/lifecycle';
 
 import { readRecord } from './record';
+import { artifactReader } from './sessions/store';
 import { object } from './validation';
 
 export async function connect(directory: string) {
@@ -33,4 +35,18 @@ export async function connect(directory: string) {
   } catch {
     return null;
   }
+}
+
+export function offlineStatus(
+  directory: string,
+  input: { readonly artifact?: string },
+) {
+  return status(
+    {
+      storage: artifactReader(directory),
+      waiters: { current: () => undefined },
+    },
+    { role: 'agent' },
+    input,
+  );
 }

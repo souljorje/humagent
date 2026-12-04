@@ -1,72 +1,28 @@
-import type { Delivery } from '@humagent/contracts/schemas';
+import type { Artifact, Delivery } from '@humagent/contracts/schemas';
 import type {
   AcceptanceIntent,
-  AcceptedReview,
   Confirmation,
-  DraftVersion,
   FeedbackMode,
   Json,
   MarkerPosition,
   Outcome,
   ReviewInput,
-  SavedReview,
   Source,
 } from '@humagent/contracts/values';
 
-export type FeedbackDelivery = Omit<Delivery, 'session'>;
+export type FeedbackDelivery = Omit<Delivery, 'artifact'>;
 
-export interface Submission {
-  readonly id: string;
-  readonly revision: string;
-  readonly intent:
-    | Omit<AcceptanceIntent, 'operation' | 'revision'>
-    | { readonly kind: 'live'; readonly previous?: DraftVersion };
-  readonly source: Source;
-  readonly reviews: readonly AcceptedReview[];
-  readonly instruction?: {
-    readonly text: string;
-    readonly outcome?: Outcome;
-    readonly cleared?: true;
-  };
-}
+export type {
+  Artifact,
+  Membership,
+  Receipt,
+  Submission,
+} from '@humagent/contracts/schemas';
 
-export interface Membership {
-  readonly submission: string;
-  readonly reviews: readonly string[];
-  readonly instruction: boolean;
-}
-
-export interface Receipt {
-  readonly id: string;
-  readonly items: readonly Membership[];
-}
-
-export interface ProcessingAttempt {
-  readonly id: string;
-  readonly receipts: readonly Receipt[];
-}
-
-export interface ArtifactDetails {
-  readonly id: string;
-  readonly title: string;
-  readonly source: Source;
-  readonly sessionKey: string;
-  readonly createdAt: number;
-}
-
-export interface Artifact extends ArtifactDetails {
-  readonly ended: boolean;
-  readonly mode: FeedbackMode;
-  readonly version: number;
-  readonly lastWriteAt: number;
-  readonly drafts: readonly SavedReview[];
-  readonly instruction: string;
-  readonly instructionVersion: number;
-  readonly submissions: readonly Submission[];
-  readonly attempt?: ProcessingAttempt;
-  readonly retiredAttempts: readonly string[];
-  readonly changeOrder: number;
-}
+export type ArtifactDetails = Pick<
+  Artifact,
+  'id' | 'title' | 'source' | 'sessionKey' | 'createdAt'
+>;
 
 export interface Report {
   readonly attempt: string;
@@ -122,7 +78,6 @@ export type Write = Transitions & { readonly at: number };
 export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
 
 export type SessionErrorCode =
-  | 'ATTEMPT_CONFLICT'
   | 'DRAFT_NOT_FOUND'
   | 'EMPTY_SEND'
   | 'ENDED'
