@@ -6,16 +6,15 @@ import {
   protocolHeaders,
   RPC_PATH,
 } from '@humagent/contracts/wire';
-import { OperationError } from '@humagent/shared';
-import { createORPCClient } from '@orpc/client';
+import { createORPCClient, createORPCErrorFromJson } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 
-import { rpcError } from './reply';
+import { replyError } from './reply';
 
 export function rpcClient(
   origin: string,
   authorization: Record<string, string>,
-) {
+): RpcClient {
   return createORPCClient<RpcClient>(
     new RPCLink({
       origin,
@@ -29,7 +28,12 @@ export function rpcClient(
         });
         if (response.headers.get(PROTOCOL_HEADER) !== PROTOCOL_VERSION) {
           response.body?.cancel().catch(() => {});
-          throw new OperationError('PROTOCOL_MISMATCH', PROTOCOL_CHANGED);
+          throw createORPCErrorFromJson({
+            defined: true,
+            code: 'PROTOCOL_MISMATCH',
+            message: PROTOCOL_CHANGED,
+            data: undefined,
+          });
         }
         return response;
       },
@@ -38,7 +42,7 @@ export function rpcClient(
           try {
             return await next();
           } catch (error) {
-            throw rpcError(error);
+            throw replyError(error);
           }
         },
       ],

@@ -1,7 +1,7 @@
 import { DEFAULT_ERROR_CODE, LIMITS } from '@humagent/shared';
 
 import { attemptConflict } from './agent';
-import { JSON_MIME } from './wire';
+import { JSON_MIME, PROTOCOL_CHANGED } from './wire';
 
 function rpcError(status: number, message?: string) {
   return { status, message };
@@ -28,7 +28,7 @@ const errorDefinitions = {
   LISTENER_ACTIVE: { status: 409, data: attemptConflict },
   NOT_FOUND: { status: 404, message: 'Not found' },
   OPERATION_CONFLICT: rpcError(409),
-  PROTOCOL_MISMATCH: rpcError(409),
+  PROTOCOL_MISMATCH: rpcError(409, PROTOCOL_CHANGED),
   SERVER_ACTIVE: rpcError(409),
   STALE_ACTION: rpcError(409),
   STALE_ATTEMPT: rpcError(409),
@@ -44,6 +44,22 @@ const errorDefinitions = {
 type ErrorDefinitions = typeof errorDefinitions;
 export interface RpcErrors extends ErrorDefinitions {}
 export const rpcErrors: RpcErrors = errorDefinitions;
+
+export const requestErrors = {
+  UNAUTHORIZED: rpcErrors.UNAUTHORIZED,
+  FORBIDDEN: rpcErrors.FORBIDDEN,
+  PROTOCOL_MISMATCH: rpcErrors.PROTOCOL_MISMATCH,
+  CONTENT_TYPE: rpcErrors.CONTENT_TYPE,
+  TOO_LARGE: rpcErrors.TOO_LARGE,
+  INVALID_JSON: rpcErrors.INVALID_JSON,
+  INVALID_INPUT: rpcErrors.INVALID_INPUT,
+  ERROR: rpcErrors.ERROR,
+};
+
+export const artifactErrors = {
+  NOT_FOUND: rpcErrors.NOT_FOUND,
+  CORRUPT_ARTIFACT: rpcErrors.CORRUPT_ARTIFACT,
+};
 
 export type ErrorCode = keyof RpcErrors;
 

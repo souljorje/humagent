@@ -1,4 +1,8 @@
-import type { AgentInput, AgentResult } from '@humagent/contracts/capabilities';
+import {
+  type AgentInput,
+  type AgentResult,
+  capabilities,
+} from '@humagent/contracts/capabilities';
 import type { WaitEvent } from '@humagent/contracts/wire';
 import { agent } from '@humagent/core/agent';
 import type { ApplicationPorts } from '@humagent/core/ports';
@@ -18,7 +22,9 @@ export async function waitEvents(
     signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal,
   );
   // Observe errors even if delivery fails before the consumer reads the first event.
-  const result = prepared.result.catch(rpcFailure);
+  const result = prepared.result.catch((error: unknown) =>
+    rpcFailure(error, capabilities.agent.wait.errors),
+  );
   let opened = prepared.opened;
   let sent = false;
   return new AsyncIteratorClass<WaitEvent, undefined>(

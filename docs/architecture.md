@@ -33,7 +33,7 @@ The control origin mounts the agent router and checks the control token. Each se
 | `packages/shared/src/labels.ts` | Defines item and agent states, item state labels, report states, requested action kinds, and feedback modes. |
 | `packages/shared/src/changes.ts` | Builds review context and change input. Checks change targets and keeps before-values for continuing changes. Checks whether a reply refers to the same page. |
 | `packages/contracts/` | Defines stored, review, owner, and agent schemas and RPC errors. |
-| `packages/contracts/src/capabilities.ts` | Defines the capability table with schemas, descriptions, and CLI metadata. |
+| `packages/contracts/src/capabilities.ts` | Defines the capability table with input and output schemas, descriptions, and error declarations. |
 | `packages/core/src/artifact/` | Selects each write from the table in `transitions.ts` and builds views in `projections.ts`. Defines decisions in `reporting.ts`, `withdrawal.ts`, and `clarification.ts`. |
 | `packages/core/src/artifact/operation-records.ts` | Records accepted writes, checks replays, and prunes expired operation records. |
 | `packages/core/src/application/` | Owns the actor entry points and ports. Commits writes in `commit.ts` and stops the runtime in `runtime-control.ts`. |
@@ -56,14 +56,14 @@ The control origin mounts the agent router and checks the control token. Each se
 | `apps/browser/src/page/` | Captures and resolves targets. Applies and undoes previews. |
 | `apps/browser/src/ui/` | Renders the composer, selection editor, and review markers. The `kit/` holds common controls and styles. |
 | `apps/browser/src/forms/` | Defines plugin fields and reads page form controls. |
-| `apps/cli/` | Opens the owner's page and reports results to the agent. |
+| `apps/cli/` | Owns command presentation, opens the owner's page, and reports results to the agent. |
 | `packages/contracts/src/protocol.ts` | Assembles the public `humagent/protocol` entry. |
 | `examples/`, `test/` | Hold the demo and smoke suite. |
 | `vite.config.ts` | Builds the browser entries, the CLI, and the public protocol. |
 
 ## Add a capability
 
-Give each state-changing capability one contract entry, one application operation, and one artifact transition. For a read, use its projection. Derive the router and clients from the contract and application entries. Derive CLI flags from the input schema and namespace permission from the origin mount.
+Give each capability one contract entry with its input schema, output schema, description, and exact error map. Give each write one application operation and one artifact transition. For a read, use its projection. Derive the router and clients from the contract and application entries. Keep CLI presentation in the CLI. Derive its flags from the input schema and its presentation table. Derive namespace permission from the origin mount.
 
 ## Artifact
 
@@ -94,21 +94,30 @@ Each review stores its tool, targets, changes, summary, context, data, and relat
 
 An external block can keep its current acquisition for a report. A human block requires a reply. Final states keep the decision time, and Completed also keeps its deadline.
 
-| Operation | Actor | Precondition | Result | Errors |
+All capabilities declare `UNAUTHORIZED`, `FORBIDDEN`, `PROTOCOL_MISMATCH`, `CONTENT_TYPE`, `TOO_LARGE`, `INVALID_JSON`, `INVALID_INPUT`, and `ERROR`.
+Every capability except Stop also declares `NOT_FOUND` and `CORRUPT_ARTIFACT`.
+
+| Operation | Actor | Precondition | Result | Additional errors |
 | --- | --- | --- | --- | --- |
-| Send, Confirm | Owner | Current draft references and instruction version for Send. Captured interaction and current draft reference, if editing, for Confirm. | Send and Confirm with `publish` queue items. Confirm with `save-draft` saves a draft. | `STALE_DRAFT` |
-| Save draft, remove draft, set instruction | Owner | No keyed draft in scope, or a current draft reference or instruction version | Save or remove the draft, or save the instruction. | `STALE_DRAFT` |
-| Wait | Agent | Free artifact or current attempt | Acquire up to 100 Queued items in order. An explicit same-attempt wait resumes the oldest unfinished receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT` |
+| Send | Owner | Current draft references and instruction version | Queue selected drafts and the applicable instruction. | `STALE_DRAFT`, `OPERATION_CONFLICT`, `INVALID_SELECTION`, `EMPTY_SEND`, `LIMIT_REACHED` |
+| Confirm | Owner | Captured interaction and a current draft reference if editing | Queue one review in Live or save a draft in Collect. | `DRAFT_NOT_FOUND`, `STALE_DRAFT`, `OPERATION_CONFLICT`, `LIMIT_REACHED` |
+| Save draft | Owner | No keyed draft in scope, or a current draft reference | Save a draft. | `STALE_DRAFT`, `OPERATION_CONFLICT`, `LIMIT_REACHED` |
+| Remove draft, set instruction | Owner | Current draft reference or instruction version | Remove the draft or save the instruction. | `STALE_DRAFT` |
+| Wait | Agent | Free artifact or current attempt | Acquire up to 100 Queued items in order. An explicit same-attempt wait resumes the oldest unfinished receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT`, `STALE_RECEIPT`, `INVALID_PATH`, `INTERRUPTED` |
 | Withdraw | Owner | Queued item with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `ITEM_NOT_FOUND` |
 | Respond | Agent | Current attempt holds or held the item, or the item has an external block | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
 | Report | Agent | Current attempt and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
-| Wait with `--done` | Agent | Receipt issued to the current attempt for this artifact | Complete only Processing items under that receipt. Acknowledge an issued receipt with no Processing items. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
-| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `ITEM_NOT_FOUND` |
+| Wait with `--done` | Agent | Receipt issued to the current attempt for this artifact | Complete only Processing items under that receipt. Acknowledge an issued receipt with no Processing items. | Same as Wait |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `ITEM_NOT_FOUND`, `OPERATION_CONFLICT` |
 | Release, transfer | Agent | Current attempt | Release requeues Processing items. Transfer puts them in fresh receipts under the replacement attempt. Both fence old receipts. | `STALE_ATTEMPT` |
-| View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | `FORBIDDEN`, `NOT_FOUND` |
-| Expire, Clear completed, clean | Runtime, owner, agent respectively | Deadline reached, Completed, or terminal respectively | Remove eligible detail. Preserve applicable instructions and artifact identity. | Storage errors |
-| Replay Send, Confirm, Reply | Owner | Operation record within the deadline | Equal retained detail returns `replayed` with its acknowledgment. Missing, superseded, or expired detail returns `already-processed`. | `OPERATION_CONFLICT` for changed retained detail |
-| Look up Live Confirm | Owner | Access to the artifact | Return `accepted` with the submission and review IDs, `unknown` if no Live Confirm matches, or `expired`. | `INVALID_INPUT` |
+| Rebind | Agent | Saved artifact and valid source | Change the artifact's source binding. | `INVALID_PATH` |
+| View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | — |
+| Clear completed, clean | Owner or agent | Completed items or terminal items, respectively | Remove eligible detail. Preserve applicable instructions and artifact identity. | — |
+| Look up Live Confirm | Owner | Access to the artifact | Return `accepted` with the submission and review IDs, `unknown` if no Live Confirm matches, or `expired`. | — |
+| Stop | Agent | Access to the runtime | Stop the runtime and retain saved artifacts. | — |
+
+The runtime expires Completed detail at its retention deadline. Replay of Send, Confirm, or Reply returns `replayed` with its acknowledgment when retained detail matches.
+Missing, superseded, or expired detail returns `already-processed`. Changed retained detail returns `OPERATION_CONFLICT`.
 
 **Operation deadline.** A UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The deadline is the ID timestamp plus seven days, inclusive. After the deadline, a write, replay, or lookup returns `expired`. Each accepted operation stores its acceptance time and a reference to its detail. Committed writes and startup and periodic maintenance prune operation records after their deadlines. Completed-item retention does not change the operation deadline.
 

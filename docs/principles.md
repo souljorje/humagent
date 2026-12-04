@@ -71,6 +71,7 @@ These principles constrain every change. [Architecture](architecture.md) describ
 ## Simplicity
 
 - Build only for needs that exist. Add no speculative layer, option, or abstraction.
+- Use the chosen library's public features before you build an equivalent. Never read a library's private fields.
 - Do not add a generic repository, event sourcing, or a dependency-injection container.
 - Add an extension contract only at a real extension point. First-party operations are ordinary modules.
 - Add a dependency only when it removes more complexity than it adds.

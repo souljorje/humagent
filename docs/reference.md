@@ -179,8 +179,11 @@ The runtime refuses incompatible protocol versions. If only the package version 
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
 The oRPC envelope carries the input or result in `json`. RPC requests have a 256 KiB body limit.
-On an RPC error, `json` contains a stable `code` and a readable `message`.
-Both wait conflict codes carry the replacement attempt ID in `data.replacement`. The CLI uses that ID to build the recovery commands.
+The runtime checks access and the protocol version before it decodes the body of a matched request.
+On an RPC error, `json` contains `defined`, `code`, and `message`, with optional `data`.
+Each capability [declares its errors](architecture.md#feedback-lifecycle). A declared error keeps its HTTP status, message, and data.
+Request shape validation returns `INVALID_INPUT` (HTTP 400). An undeclared failure returns `ERROR` (HTTP 500) with the message `Request failed`.
+Both Wait conflict codes return HTTP 409 and carry the replacement attempt ID in `data.replacement`. The CLI uses that ID to build the recovery commands.
 The clients send each write once. Send, Confirm, and Reply use the [operation deadline](architecture.md#feedback-lifecycle).
 
 Use `errorBodySchema` and `ErrorBody` from `humagent/protocol` for JSON errors from non-RPC routes, such as page and open routes.
@@ -188,6 +191,7 @@ These errors contain `error` and `message` at the top level.
 
 Wait streams events over server-sent events. When a page opens, wait yields `event: 'opened'` before it yields `event: 'result'`.
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
+After the first event, an error arrives in an SSE error frame with the same error envelope. The HTTP status stays 200.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
 Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v13`.

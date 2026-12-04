@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import textEdit from '@humagent/browser/text-edit.json';
-import { cliFlagName } from '@humagent/contracts/capabilities';
 import { MAX_PORT } from '@humagent/contracts/local';
 import { demoSource, EXAMPLES } from '@humagent/runtime/assets';
 import { createServer } from '@humagent/runtime/server';
@@ -22,6 +21,7 @@ import {
   SERVER_COMMAND,
 } from './options';
 import { output } from './output';
+import { cliFlagName } from './presentation';
 import { service } from './service';
 
 const PORT_ENV = 'HUMAGENT_PORT';

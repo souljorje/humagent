@@ -83,7 +83,7 @@ export const confirmReply: z.ZodMiniType<ConfirmReply> = z.union([
   processed,
   expired,
 ]);
-export const confirmationLookup = z.discriminatedUnion('status', [
+const confirmationLookupObject = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('accepted'),
     submission: operationId,
@@ -92,6 +92,9 @@ export const confirmationLookup = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unknown') }),
   z.object({ status: z.literal(OPERATION_EXPIRED) }),
 ]);
+export const confirmationLookup: z.ZodMiniType<
+  Infer<typeof confirmationLookupObject>
+> = confirmationLookupObject;
 const sendAcknowledged = z.extend(ownerSnapshotObject, {
   ...acknowledged,
   submission: operationId,

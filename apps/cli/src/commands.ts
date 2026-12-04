@@ -1,10 +1,10 @@
 import {
+  type AgentInput,
   type AgentName,
-  cliEntries,
-  cliFlagName,
+  capabilities,
 } from '@humagent/contracts/capabilities';
 import { ensure, mapRecord } from '@humagent/shared';
-import { toJSONSchema } from 'zod/mini';
+import { toJSONSchema, type ZodMiniType } from 'zod/mini';
 
 import { runAgent } from './agent';
 import { local } from './local';
@@ -16,6 +16,14 @@ import {
   type Options,
   POSITIONAL_ARGUMENT,
 } from './options';
+import { cliFlagName, cliMetadata } from './presentation';
+
+const agentEntries: {
+  [K in AgentName]: {
+    readonly input: ZodMiniType<AgentInput<K>>;
+    readonly description: string;
+  };
+} = capabilities.agent;
 
 interface Position {
   readonly field: string;
@@ -44,16 +52,16 @@ function shape(property: {
 }
 
 function agentEntry<K extends AgentName>(name: K): Command {
-  const operation = cliEntries[name];
+  const operation = agentEntries[name];
   const { properties, required } = toJSONSchema(operation.input);
-  const field = operation.cli?.positional;
+  const { positional: field, flags } = cliMetadata(name);
   const position = field ? properties?.[field] : undefined;
   const positional = field && {
     field,
     required: required?.includes(field) ?? false,
     expected: typeof position === 'object' ? shape(position) : field,
   };
-  const inputs = (operation.cli?.flags ?? []).map(({ name, field }) => {
+  const inputs = flags.map(({ name, field }) => {
     const property = properties?.[field];
     ensure(
       typeof property === 'object' &&
@@ -112,10 +120,10 @@ function agentEntry<K extends AgentName>(name: K): Command {
   };
 }
 
-const agentCommands = mapRecord<typeof cliEntries, Record<AgentName, Command>>(
-  cliEntries,
-  (name) => agentEntry(name),
-);
+const agentCommands = mapRecord<
+  typeof agentEntries,
+  Record<AgentName, Command>
+>(agentEntries, (name) => agentEntry(name));
 const network = cliFlagName('wait', 'network');
 
 export const commands = new Map<string, Command>([

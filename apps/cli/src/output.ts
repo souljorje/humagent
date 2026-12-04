@@ -1,12 +1,19 @@
 import { realpath } from 'node:fs/promises';
 
-import { cliFlagName } from '@humagent/contracts/capabilities';
 import { rpcErrors } from '@humagent/contracts/errors';
+import type { Client } from '@humagent/rpc-client/agent';
+import type { InferClientError } from '@humagent/rpc-client/reply';
 import { errorMessage } from '@humagent/shared';
 
 import { END_OF_OPTIONS, flagArgument, globalOptions } from './options';
+import { cliFlagName } from './presentation';
 
 const machineOutput = (json: boolean) => json || !process.stdout.isTTY;
+
+type WaitConflict = Extract<
+  InferClientError<Client['wait']>,
+  { code: 'ATTEMPT_CONFLICT' | 'LISTENER_ACTIVE' }
+>;
 
 function shellQuote(value: string) {
   return "'" + value.replaceAll("'", "'\\''") + "'";
@@ -24,14 +31,10 @@ function recoveryCommand(
 }
 
 async function conflictDetails(
-  code: 'ATTEMPT_CONFLICT' | 'LISTENER_ACTIVE',
-  data: unknown,
-  directory?: string,
+  { replacement, ...details }: WaitConflict['data'],
+  directory: string,
 ) {
-  const parsed = rpcErrors[code].data.safeParse(data);
-  if (!parsed.success || directory === undefined) return;
   // The conflict schema restricts each ID to shell-safe identifier characters.
-  const { replacement, ...details } = parsed.data;
   const { artifact, attempt } = details;
   const home = [
     flagArgument(globalOptions.home.name),
@@ -64,29 +67,15 @@ export async function output(value: unknown, text?: string, json = false) {
     process.stdout.write(line + '\n', () => resolve()),
   );
 }
-export async function outputError(
-  error: unknown,
+async function printFailure(
+  code: string,
+  message: string,
   json: boolean,
-  directory?: string,
+  details?: object,
+  recovery?: Awaited<ReturnType<typeof conflictDetails>>,
 ) {
-  const code =
-    error instanceof Error && 'code' in error && typeof error.code === 'string'
-      ? error.code
-      : 'ERROR';
-  const message = errorMessage(error);
-  const data =
-    error instanceof Error && 'data' in error ? error.data : undefined;
-  const conflict = code === 'ATTEMPT_CONFLICT' || code === 'LISTENER_ACTIVE';
-  const recovery = conflict
-    ? await conflictDetails(code, data, directory)
-    : undefined;
-  const details = conflict
-    ? recovery
-    : data && typeof data === 'object'
-      ? data
-      : undefined;
   if (machineOutput(json)) {
-    await output({ error: { ...details, code, message } });
+    await output({ error: { ...details, ...recovery, code, message } });
     return;
   }
   process.stderr.write(`Humagent: ${code}. ${message}
@@ -95,4 +84,31 @@ export async function outputError(
     process.stderr.write(`Transfer: ${recovery.transferCommand}
 Then wait: ${recovery.waitCommand}
 `);
+}
+
+export function outputError(error: unknown, json: boolean) {
+  const code =
+    error instanceof Error && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : 'ERROR';
+  const data =
+    error instanceof Error && 'data' in error ? error.data : undefined;
+  return printFailure(
+    code,
+    errorMessage(error),
+    json,
+    data && typeof data === 'object' ? data : undefined,
+  );
+}
+
+export async function outputWaitConflict(
+  error: WaitConflict,
+  directory: string,
+  json: boolean,
+) {
+  const parsed = rpcErrors[error.code].data.safeParse(error.data);
+  const recovery = parsed.success
+    ? await conflictDetails(parsed.data, directory)
+    : undefined;
+  await printFailure(error.code, error.message, json, undefined, recovery);
 }

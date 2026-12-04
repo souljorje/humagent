@@ -13,8 +13,14 @@ import {
   WATCH_PROTOCOL,
 } from '@humagent/contracts/wire';
 import {
+  createORPCErrorFromJson,
   createOwnerClient,
+  type InferClientError,
+  ORPCError,
   type OwnerClient,
+  rpcStatus,
+  safe,
+  type SafeResult,
 } from '@humagent/rpc-client/owner';
 import {
   AGENT_STATES,
@@ -90,12 +96,20 @@ function watchMessage(value: unknown): WatchMessage | undefined {
   }
 }
 
-function terminal(error: unknown): error is OperationError {
-  return (
-    error instanceof OperationError &&
-    ([401, 403].includes(error.status ?? 0) ||
-      (error.status === 404 && error.code === 'NOT_FOUND'))
-  );
+type OwnerError = InferClientError<OwnerClient>;
+
+function missingArtifactError({
+  definedError,
+}: SafeResult<unknown, OwnerError>) {
+  if (definedError?.code === 'NOT_FOUND' && rpcStatus(definedError) === 404)
+    return definedError;
+}
+
+function terminalMessage(reply: SafeResult<unknown, OwnerError>) {
+  if (missingArtifactError(reply)) return GONE;
+  const { error } = reply;
+  const status = rpcStatus(error);
+  if (status === 401 || status === 403) return errorMessage(error);
 }
 
 function retireSocket(
@@ -155,15 +169,11 @@ function receive(ownerConnection: OwnerConnection, next: OwnerSnapshot) {
 
 async function checkAccess(ownerConnection: OwnerConnection) {
   // A browser reports a refused WebSocket upgrade as an ordinary socket failure.
-  try {
-    await ownerConnection.client.view(
-      {},
-      { signal: AbortSignal.timeout(4000) },
-    );
-  } catch (cause) {
-    if (terminal(cause))
-      stop(ownerConnection, cause.status === 404 ? GONE : errorMessage(cause));
-  }
+  const reply = await safe(
+    ownerConnection.client.view({}, { signal: AbortSignal.timeout(4000) }),
+  );
+  const message = terminalMessage(reply);
+  if (message) stop(ownerConnection, message);
 }
 
 function reconnect(ownerConnection: OwnerConnection) {
@@ -258,59 +268,36 @@ function open(ownerConnection: OwnerConnection) {
   }
 }
 
-type Request<T> = (options: { signal: AbortSignal }) => Promise<T>;
+type Request<T, E = OwnerError> = (options: {
+  signal: AbortSignal;
+}) => Promise<SafeResult<T, E>>;
 type KeepIntent<T> = (intent: T | undefined) => void;
 
-async function uncertainWrite<I, T>(
-  input: I,
-  keep: KeepIntent<I>,
-  request: () => Promise<T>,
-) {
-  keep(input);
-  try {
-    const reply = await request();
-    keep(undefined);
-    return reply;
-  } catch (error) {
-    if (
-      error instanceof OperationError &&
-      error.status !== undefined &&
-      error.status < 500
-    )
-      keep(undefined);
-    throw error;
-  }
-}
-
-function requestError(cause: unknown, timedOut: boolean) {
-  if (cause instanceof OperationError) {
-    if (cause.status === 404 && cause.code === 'NOT_FOUND')
-      return Object.assign(new OperationError(cause.code, GONE, cause.data), {
-        status: cause.status,
-      });
-    if (cause.status !== undefined || !timedOut) return cause;
-  }
-  if (timedOut) return new OperationError('TIMEOUT', 'The request timed out.');
-  return new OperationError(
-    'REQUEST_FAILED',
-    errorMessage(cause) || 'The request failed.',
-  );
-}
-
-async function performRequest<T>(
+async function performRequest<T, E extends OwnerError>(
   ownerConnection: OwnerConnection,
-  request: Request<T>,
+  request: Request<T, E>,
 ) {
   const reason = accessError(ownerConnection);
   if (reason) throw reason;
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
   try {
-    return await request({ signal: controller.signal });
-  } catch (cause) {
-    const error = requestError(cause, controller.signal.aborted);
-    if (terminal(error)) stop(ownerConnection, error.message);
-    throw error;
+    const reply = await request({ signal: controller.signal });
+    if (!reply.isSuccess) {
+      const message = terminalMessage(reply);
+      if (message) stop(ownerConnection, message);
+      if (rpcStatus(reply.error) === undefined && controller.signal.aborted)
+        throw new OperationError('TIMEOUT', 'The request timed out.');
+      if (!(
+        reply.error instanceof ORPCError ||
+        reply.error instanceof OperationError
+      ))
+        throw new OperationError(
+          'REQUEST_FAILED',
+          errorMessage(reply.error) || 'The request failed.',
+        );
+    }
+    return reply;
   } finally {
     clearTimeout(deadline);
   }
@@ -327,11 +314,22 @@ function enqueue<T>(ownerConnection: OwnerConnection, run: () => Promise<T>) {
   return result;
 }
 
-async function acceptReply<T extends OwnerSnapshot>(
+function replyValue<T>(reply: SafeResult<T, OwnerError>) {
+  if (reply.isSuccess) return reply.data;
+  const missing = missingArtifactError(reply);
+  if (missing)
+    throw createORPCErrorFromJson(
+      { ...missing.toJSON(), message: GONE },
+      { cause: missing.cause },
+    );
+  throw reply.error;
+}
+
+function acceptReply<T extends OwnerSnapshot>(
   ownerConnection: OwnerConnection,
-  request: Promise<T>,
+  result: SafeResult<T, OwnerError>,
 ) {
-  const reply = await request;
+  const reply = replyValue(result);
   receive(ownerConnection, reply);
   return reply;
 }
@@ -340,56 +338,63 @@ function write<T extends OwnerSnapshot>(
   ownerConnection: OwnerConnection,
   request: Request<T>,
 ) {
-  return enqueue(ownerConnection, () =>
-    acceptReply(ownerConnection, performRequest(ownerConnection, request)),
+  return enqueue(ownerConnection, async () =>
+    acceptReply(
+      ownerConnection,
+      await performRequest(ownerConnection, request),
+    ),
   );
 }
 
+class StaleDraftError extends Error {}
+
 export function staleDraft(cause: unknown) {
-  return cause instanceof OperationError && cause.code === 'STALE_DRAFT';
+  return cause instanceof StaleDraftError;
 }
+
+type DraftError = InferClientError<
+  OwnerClient['saveDraft' | 'removeDraft' | 'setInstruction']
+>;
 
 function writeDraft<T extends OwnerSnapshot>(
   connection: OwnerConnection,
-  request: Request<T>,
+  request: Request<T, DraftError>,
   current?: () => boolean,
 ) {
   return enqueue(connection, async () => {
     if (current && !current()) return;
+    const reply = await performRequest(connection, request);
+    if (reply.definedError?.code !== 'STALE_DRAFT')
+      return acceptReply(connection, reply);
     try {
-      return await acceptReply(connection, performRequest(connection, request));
-    } catch (cause) {
-      if (!staleDraft(cause)) throw cause;
-      try {
-        await acceptReply(
-          connection,
-          performRequest(connection, (options) =>
-            connection.client.view({}, options),
-          ),
-        );
-      } catch {
-        // A failed refresh leaves the next snapshot to the connection.
-      }
-      throw new OperationError('STALE_DRAFT', CHANGED_IN_ANOTHER_TAB);
+      const refresh = await performRequest(connection, (options) =>
+        safe(connection.client.view({}, options)),
+      );
+      acceptReply(connection, refresh);
+    } catch {
+      // A failed refresh leaves the next snapshot to the connection.
     }
+    throw new StaleDraftError(CHANGED_IN_ANOTHER_TAB, {
+      cause: reply.definedError,
+    });
   });
 }
 
-function writeIntent<I, T extends OwnerSnapshot>(
+function writeIntent<I, T extends OwnerSnapshot, E extends OwnerError>(
   ownerConnection: OwnerConnection,
   input: I,
   keep: KeepIntent<I>,
-  request: Request<T>,
+  request: Request<T, E>,
   check?: () => void,
 ) {
-  return enqueue(ownerConnection, () => {
+  return enqueue(ownerConnection, async () => {
     check?.();
-    return acceptReply(
-      ownerConnection,
-      uncertainWrite(input, keep, () =>
-        performRequest(ownerConnection, request),
-      ),
-    );
+    keep(input);
+    const reply = await performRequest(ownerConnection, request);
+    const status = rpcStatus(reply.error);
+    if (reply.isSuccess || (status !== undefined && status < 500))
+      keep(undefined);
+    return acceptReply(ownerConnection, reply);
   });
 }
 
@@ -429,15 +434,18 @@ export function ownerSession(
     revision: ownerConnection.revision,
     error: ownerConnection.error,
     retry: () => retryNow(ownerConnection),
-    view: () => write(ownerConnection, (options) => client.view({}, options)),
-    lookupConfirmation: (operation: string) =>
-      performRequest(ownerConnection, (options) =>
-        client.lookupConfirmation({ operation }, options),
+    view: () =>
+      write(ownerConnection, (options) => safe(client.view({}, options))),
+    lookupConfirmation: async (operation: string) =>
+      replyValue(
+        await performRequest(ownerConnection, (options) =>
+          safe(client.lookupConfirmation({ operation }, options)),
+        ),
       ),
     saveDraft: (input: () => OwnerInput<'saveDraft'>, current: () => boolean) =>
       writeDraft(
         ownerConnection,
-        (options) => client.saveDraft(input(), options),
+        (options) => safe(client.saveDraft(input(), options)),
         current,
       ),
     confirm: (
@@ -449,7 +457,7 @@ export function ownerSession(
         ownerConnection,
         input,
         keep,
-        (options) => client.confirm(input, options),
+        (options) => safe(client.confirm(input, options)),
         check,
       ),
     reply: (
@@ -461,16 +469,18 @@ export function ownerSession(
         ownerConnection,
         input,
         keep,
-        (options) => client.reply(input, options),
+        (options) => safe(client.reply(input, options)),
         check,
       ),
     withdraw: (input: OwnerInput<'withdraw'>) =>
-      write(ownerConnection, (options) => client.withdraw(input, options)),
+      write(ownerConnection, (options) =>
+        safe(client.withdraw(input, options)),
+      ),
     setFeedbackMode: (mode: FeedbackMode) =>
       setFeedbackMode(ownerConnection, mode),
     removeDraft: (input: OwnerInput<'removeDraft'>) =>
       writeDraft(ownerConnection, (options) =>
-        client.removeDraft(input, options),
+        safe(client.removeDraft(input, options)),
       ),
     setInstruction: (
       input: OwnerInput<'setInstruction'>,
@@ -478,7 +488,7 @@ export function ownerSession(
     ) =>
       writeDraft(
         ownerConnection,
-        (options) => client.setInstruction(input, options),
+        (options) => safe(client.setInstruction(input, options)),
         () => {
           const artifact = ownerConnection.snapshot()?.artifact;
           return (
@@ -490,10 +500,12 @@ export function ownerSession(
       ),
     send: (input: OwnerInput<'send'>, keep: KeepIntent<OwnerInput<'send'>>) =>
       writeIntent(ownerConnection, input, keep, (options) =>
-        client.send(input, options),
+        safe(client.send(input, options)),
       ),
     clearCompleted: () =>
-      write(ownerConnection, (options) => client.clearCompleted({}, options)),
+      write(ownerConnection, (options) =>
+        safe(client.clearCompleted({}, options)),
+      ),
   };
 }
 

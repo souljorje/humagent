@@ -5,10 +5,10 @@ import {
   type AgentInput,
   type AgentName,
   type AgentResult,
-  cliFlagName,
 } from '@humagent/contracts/capabilities';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import type { Client } from '@humagent/rpc-client/agent';
+import { safe } from '@humagent/rpc-client/reply';
 import { MANIFEST } from '@humagent/runtime/assets';
 import { connect, offlineStatus } from '@humagent/runtime/control-client';
 import {
@@ -31,7 +31,8 @@ import {
   noOpen,
   type Options,
 } from './options';
-import { output } from './output';
+import { output, outputWaitConflict } from './output';
+import { cliFlagName } from './presentation';
 import { service } from './service';
 
 type Runner<K extends AgentName> = (
@@ -84,10 +85,23 @@ function announce(
 export async function wait(
   client: Client,
   input: AgentInput<'wait'>,
-  { flags }: Options,
+  { directory, flags }: Options,
 ) {
+  const request = await safe(client.wait(input));
+  if (!request.isSuccess) {
+    const error = request.definedError;
+    if (error?.code !== 'ATTEMPT_CONFLICT' && error?.code !== 'LISTENER_ACTIVE')
+      throw request.error;
+    await outputWaitConflict(
+      error,
+      directory,
+      flags.has(globalOptions.json.name),
+    );
+    process.exitCode = 1;
+    return;
+  }
   let result: WaitResult | undefined;
-  for await (const frame of await client.wait(input)) {
+  for await (const frame of request.data) {
     if (frame.event === 'opened')
       announce(frame, !flags.has(noOpen.name), !input.openOnly);
     else result = frame.result;

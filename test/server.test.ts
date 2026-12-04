@@ -15,7 +15,7 @@ import {
   WATCH_PATH,
   WATCH_PROTOCOL,
 } from '@humagent/contracts/wire';
-import { OperationError } from '@humagent/shared';
+import { ORPCError } from '@humagent/rpc-client/reply';
 import { createOperationId } from '@humagent/shared/operation-id';
 
 import {
@@ -36,7 +36,7 @@ let agent: ReturnType<typeof agentClient>;
 let main: { origin: string; token: string };
 
 const refused = (code: string) => (error: unknown) =>
-  error instanceof OperationError && error.code === code;
+  error instanceof ORPCError && error.code === code;
 
 const post = (
   origin: string,

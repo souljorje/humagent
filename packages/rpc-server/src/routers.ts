@@ -48,7 +48,9 @@ const ownerHandlers = owner satisfies OwnerHandlers &
 const agentHandlers = { ...agent, wait: waitEvents } satisfies AgentHandlers &
   ExtraKeys<typeof agent, AgentName>;
 
-const ownerRpc = implement(contract.owner).$context<OwnerContext>();
+const ownerRpc = implement(contract.owner, {
+  disableOutputValidation: true,
+}).$context<OwnerContext>();
 type OwnerProcedures = {
   [K in OwnerName]: ReturnType<(typeof ownerRpc)[K]['handler']>;
 };
@@ -71,7 +73,9 @@ export const ownerRouter = ownerRpc.router(
   ),
 );
 
-const agentRpc = implement(contract.agent).$context<AgentContext>();
+const agentRpc = implement(contract.agent, {
+  disableOutputValidation: true,
+}).$context<AgentContext>();
 type AgentProcedures = {
   [K in AgentName]: ReturnType<(typeof agentRpc)[K]['handler']>;
 };

@@ -1,6 +1,7 @@
-import { contract } from '@humagent/contracts/capabilities';
+import { capabilities } from '@humagent/contracts/capabilities';
 import {
   type ErrorCode,
+  requestErrors,
   rpcErrors,
   rpcErrorStatuses,
 } from '@humagent/contracts/errors';
@@ -8,7 +9,6 @@ import {
   CONTENT_TYPE_HEADER,
   HEARTBEAT_INTERVAL_MS,
   JSON_MIME,
-  PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
   RPC_PATH,
@@ -39,7 +39,7 @@ const JSON_MEDIA_TYPE = new RegExp(
 
 function checkHeaders({ headers }: Request) {
   if (headers.get(PROTOCOL_HEADER) !== PROTOCOL_VERSION)
-    throw new ORPCError('PROTOCOL_MISMATCH', { message: PROTOCOL_CHANGED });
+    throw new ORPCError('PROTOCOL_MISMATCH', rpcErrors.PROTOCOL_MISMATCH);
   const hint = headers.get('standard-server');
   if (
     !JSON_MEDIA_TYPE.test(headers.get(CONTENT_TYPE_HEADER) ?? '') ||
@@ -72,7 +72,7 @@ function deny(authorize: () => Actor) {
       message: 'Operation is forbidden on this origin',
     });
   } catch (error) {
-    const failure = rpcFailure(error);
+    const failure = rpcFailure(error, requestErrors);
     return Response.json(
       serializer.serialize({ ...failure.toJSON(), defined: true }),
       {
@@ -86,44 +86,54 @@ function deny(authorize: () => Actor) {
 function registerRpc<E extends Env, A extends Actor>(
   app: Hono<E>,
   ports: ApplicationPorts,
+  namespace: keyof typeof capabilities,
   router: Router<RpcContext<A>>,
   authenticate: (request: Request) => A,
 ) {
-  const handler = new RPCHandler<RpcContext<A>>(router, {
-    errorStatuses: rpcErrorStatuses,
-    plugins: [
-      new BodyLimitPlugin({
-        maxBodySize: LIMITS.rpcBody,
-        error: () => new ORPCError('TOO_LARGE', rpcErrors.TOO_LARGE),
-      }),
-    ],
-    toFetchResponse: {
-      eventStream: { keepAlive: { interval: HEARTBEAT_INTERVAL_MS } },
-    },
-    interceptors: [
-      async ({ next, ...options }) => {
-        try {
-          const { context, decodeInput } = options;
-          const actor = context.authorize();
-          checkHeaders(context.request);
-          return await next({
-            ...options,
-            context: { ...context, authorize: () => actor },
-            decodeInput: () => jsonInput(decodeInput),
-          });
-        } catch (error) {
-          throw rpcFailure(error);
-        }
+  const entries: Partial<
+    Record<string, { readonly errors: typeof requestErrors }>
+  > = capabilities[namespace];
+  const handler = new RPCHandler<RpcContext<A>>(
+    { [namespace]: router },
+    {
+      errorStatuses: rpcErrorStatuses,
+      plugins: [
+        new BodyLimitPlugin({
+          maxBodySize: LIMITS.rpcBody,
+          error: () => new ORPCError('TOO_LARGE', rpcErrors.TOO_LARGE),
+        }),
+      ],
+      toFetchResponse: {
+        eventStream: { keepAlive: { interval: HEARTBEAT_INTERVAL_MS } },
       },
-    ],
-  });
+      interceptors: [
+        async ({ next, ...options }) => {
+          try {
+            const { context, decodeInput } = options;
+            const actor = context.authorize();
+            checkHeaders(context.request);
+            return await next({
+              ...options,
+              context: { ...context, authorize: () => actor },
+              decodeInput: () => jsonInput(decodeInput),
+            });
+          } catch (error) {
+            throw rpcFailure(
+              error,
+              entries[options.path[1] ?? '']?.errors ?? requestErrors,
+            );
+          }
+        },
+      ],
+    },
+  );
 
   app.post(`${RPC_PATH}/:namespace/:operation`, async ({ req }) => {
     const authorize = () => authenticate(req.raw);
-    const namespace = req.param('namespace');
-    if (!Object.hasOwn(router, namespace)) {
-      const opposite = Object.entries(contract).find(
-        ([name]) => name === namespace,
+    const requestedNamespace = req.param('namespace');
+    if (requestedNamespace !== namespace) {
+      const opposite = Object.entries(capabilities).find(
+        ([name]) => name === requestedNamespace,
       )?.[1];
       if (opposite && Object.hasOwn(opposite, req.param('operation')))
         return deny(authorize);
@@ -148,7 +158,7 @@ export function registerOwnerRpc<E extends Env>(
   ports: ApplicationPorts,
   authenticate: (request: Request) => Owner,
 ) {
-  registerRpc(app, ports, { owner: ownerRouter }, authenticate);
+  registerRpc(app, ports, 'owner', ownerRouter, authenticate);
 }
 
 export function registerAgentRpc<E extends Env>(
@@ -156,5 +166,5 @@ export function registerAgentRpc<E extends Env>(
   ports: ApplicationPorts,
   authenticate: (request: Request) => Agent,
 ) {
-  registerRpc(app, ports, { agent: agentRouter }, authenticate);
+  registerRpc(app, ports, 'agent', agentRouter, authenticate);
 }

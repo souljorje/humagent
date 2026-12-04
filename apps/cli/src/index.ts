@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { rpcError } from '@humagent/rpc-client/reply';
 import {
   minimumRuntime,
   runtimeSupported,
@@ -106,7 +105,7 @@ async function main(args: readonly string[]) {
       (end === -1 ? args : args.slice(0, end)).some(
         (arg) => arg === jsonFlag || arg.startsWith(jsonFlag + '='),
       );
-    await outputError(rpcError(error), json, options?.directory);
+    await outputError(error, json);
     process.exitCode = 1;
   }
 }

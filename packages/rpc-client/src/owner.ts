@@ -3,6 +3,16 @@ import { OWNER_KEY_HEADER } from '@humagent/contracts/wire';
 
 import { rpcClient } from './request';
 
+export { createORPCErrorFromJson } from '@orpc/client';
+
+export {
+  type InferClientError,
+  ORPCError,
+  rpcStatus,
+  safe,
+  type SafeResult,
+} from './reply';
+
 export type OwnerClient = RpcClient['owner'];
 
 export function createOwnerClient(origin: string, key: string): OwnerClient {
