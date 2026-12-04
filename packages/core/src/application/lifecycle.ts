@@ -1,16 +1,11 @@
 import type { QueryFilter } from '@humagent/contracts/values';
 
-import { queryView } from '#session';
+import { queryView } from '#artifact';
 
 import { type Actor, authorize } from './access';
+import { change, getArtifact, persistChange, publish } from './artifacts';
 import { agentStatus } from './delivery';
 import type { ApplicationPorts, ArtifactStorage, Waiters } from './ports';
-import { change, getArtifact, ownerArtifact, ownerSnapshot } from './sessions';
-
-type LifecyclePorts = Pick<
-  ApplicationPorts,
-  'storage' | 'notifications' | 'waiters' | 'now'
->;
 
 type ArtifactSelection = { readonly artifact: string };
 type AttemptSelection = ArtifactSelection & { readonly attempt: string };
@@ -33,20 +28,26 @@ export function status(
 }
 
 export function end(
-  ports: LifecyclePorts,
+  ports: ApplicationPorts,
   actor: Actor,
   { artifact, discard }: ArtifactSelection & { readonly discard?: boolean },
 ) {
   authorize('end', actor);
-  const { artifact: next } = change(ports, getArtifact(ports, artifact), {
-    type: 'end',
-    discard,
-  });
+  const { artifact: next } = persistChange(
+    ports,
+    getArtifact(ports, artifact),
+    {
+      type: 'end',
+      discard,
+    },
+  );
+  ports.waiters.current(artifact)?.resolve({ status: 'ended', artifact });
+  publish(ports, next!);
   return { ...agentStatus(ports, next!), ended: true as const };
 }
 
 export function clean(
-  ports: LifecyclePorts,
+  ports: ApplicationPorts,
   actor: Actor,
   { artifact }: Partial<ArtifactSelection>,
 ) {
@@ -65,44 +66,47 @@ export function clean(
   return { removed };
 }
 
-export function clearCompleted(ports: LifecyclePorts, actor: Actor) {
-  authorize('clearCompleted', actor);
-  const result = change(ports, ownerArtifact(ports, actor), {
-    type: 'clean',
-    completedOnly: true,
-  });
-  return ownerSnapshot(result.artifact!);
+function releaseAttempt(
+  ports: ApplicationPorts,
+  { artifact, attempt, to }: AttemptSelection & { readonly to?: string },
+) {
+  const { artifact: next } = persistChange(
+    ports,
+    getArtifact(ports, artifact),
+    {
+      type: 'release',
+      attempt,
+      to,
+    },
+  );
+  ports.waiters.current(artifact)?.resolve({ status: 'interrupted', artifact });
+  publish(ports, next!);
+  return agentStatus(ports, next!);
 }
 
 export function release(
-  ports: LifecyclePorts,
+  ports: ApplicationPorts,
   actor: Actor,
-  { artifact, attempt }: AttemptSelection,
+  input: AttemptSelection,
 ) {
   authorize('release', actor);
-  const result = change(ports, getArtifact(ports, artifact), {
-    type: 'release',
-    attempt,
+  return releaseAttempt(ports, {
+    artifact: input.artifact,
+    attempt: input.attempt,
   });
-  return agentStatus(ports, result.artifact!);
 }
 
 export function transfer(
-  ports: LifecyclePorts,
+  ports: ApplicationPorts,
   actor: Actor,
-  { artifact, attempt, to }: AttemptSelection & { readonly to: string },
+  input: AttemptSelection & { readonly to: string },
 ) {
   authorize('transfer', actor);
-  const result = change(ports, getArtifact(ports, artifact), {
-    type: 'release',
-    attempt,
-    to,
-  });
-  return agentStatus(ports, result.artifact!);
+  return releaseAttempt(ports, input);
 }
 
 export function query(
-  ports: Pick<ApplicationPorts, 'storage'>,
+  ports: ApplicationPorts,
   actor: Actor,
   { artifact, ...filter }: ArtifactSelection & QueryFilter,
 ) {
@@ -110,10 +114,7 @@ export function query(
   return queryView(getArtifact(ports, artifact), filter);
 }
 
-export function stop(
-  { runtime }: Pick<ApplicationPorts, 'runtime'>,
-  actor: Actor,
-) {
+export function stop({ runtime }: ApplicationPorts, actor: Actor) {
   authorize('stop', actor);
   runtime.stop();
   return { stopped: true as const };

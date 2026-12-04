@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
-import type { Artifact } from '@humagent/core/session';
+import type { Artifact } from '@humagent/core/artifact';
 import { ensure, Failure } from '@humagent/server/validation';
 
 import type { Fallback } from '#local/listener';

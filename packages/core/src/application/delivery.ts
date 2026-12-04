@@ -4,28 +4,23 @@ import type {
   Outcome,
 } from '@humagent/contracts/values';
 
-import { agentView, type Artifact } from '#session';
+import { agentView, type Artifact } from '#artifact';
 
 import { type Actor, authorize } from './access';
-import { ensure } from './errors';
-import type { ApplicationPorts, Waiters } from './ports';
 import {
   change,
   getArtifact,
   ownerArtifact,
   ownerSnapshot,
+  persistChange,
   publish,
-  publishCurrent,
   type WriteInput,
-} from './sessions';
-
-type DeliveryPorts = Pick<
-  ApplicationPorts,
-  'storage' | 'notifications' | 'waiters' | 'ids' | 'now'
->;
+} from './artifacts';
+import { ensure } from './errors';
+import type { ApplicationPorts, Waiters } from './ports';
 
 export function deliver(
-  ports: DeliveryPorts,
+  ports: ApplicationPorts,
   artifact: Artifact,
   resume: boolean,
 ) {
@@ -33,7 +28,7 @@ export function deliver(
   const waiter = ports.waiters.current(id);
   if (!waiter) return;
   try {
-    const result = change(ports, artifact, {
+    const result = persistChange(ports, artifact, {
       type: 'take',
       receipt: ports.ids.next(),
       resume,
@@ -46,12 +41,12 @@ export function deliver(
       publish(ports, artifact);
     }
   } catch (error) {
-    if (waiter.reject(error)) publishCurrent(ports, id);
+    if (waiter.reject(error)) publish(ports, artifact);
   }
 }
 
 export function send(
-  ports: DeliveryPorts,
+  ports: ApplicationPorts,
   actor: Actor,
   input: AcceptanceIntent,
 ) {
@@ -64,7 +59,7 @@ export function send(
 }
 
 export function confirm(
-  ports: DeliveryPorts,
+  ports: ApplicationPorts,
   actor: Actor,
   input: Confirmation,
 ) {
@@ -87,25 +82,22 @@ export function confirm(
   return { ...ownerSnapshot(accepted), reviewId };
 }
 
-export function complete(
-  ports: DeliveryPorts,
-  actor: Actor,
-  id: string,
-  receipt: string,
-  attempt?: string,
+export function completeReceipt(
+  ports: ApplicationPorts,
+  artifact: Artifact,
+  input: WriteInput<'complete'>,
 ) {
-  authorize('wait', actor);
-  return change(ports, getArtifact(ports, id), {
-    type: 'complete',
-    receipt,
-    attempt,
-  }).artifact!;
+  return change(ports, artifact, { ...input, type: 'complete' }).artifact!;
 }
 
 type ReportInput = Omit<WriteInput<'report'>, 'outcome'> &
   Outcome & { readonly artifact: string };
 
-export function report(ports: DeliveryPorts, actor: Actor, input: ReportInput) {
+export function report(
+  ports: ApplicationPorts,
+  actor: Actor,
+  input: ReportInput,
+) {
   authorize('report', actor);
   const { artifact, state, note, ...target } = input;
   const result = change(ports, getArtifact(ports, artifact), {

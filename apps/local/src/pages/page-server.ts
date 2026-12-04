@@ -145,7 +145,7 @@ type LiveEnv = Env & { Variables: { actor: Owner } };
 
 export async function startPageServer(
   { entryPath, fallback, upgrade, revision: read }: PageSource,
-  session: string,
+  artifact: string,
   key: string,
   { assets, join }: Assets,
   snapshot: (actor: Owner) => LiveSnapshot | undefined,
@@ -175,7 +175,7 @@ export async function startPageServer(
         'UPGRADE_REQUIRED',
         426,
       );
-      c.set('actor', authenticateLive(c.req.raw, origin, key, session));
+      c.set('actor', authenticateLive(c.req.raw, origin, key, artifact));
       await next();
     },
     upgradeWebSocket(({ req, var: { actor } }) => ({

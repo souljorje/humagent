@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/schemas';
 import type { LiveSnapshot } from '@humagent/contracts/values';
 import { OPEN_PATH } from '@humagent/contracts/wire';
+import type { Artifact } from '@humagent/core/artifact';
+import { liveView, sweepIdle } from '@humagent/core/artifacts';
 import { OperationError } from '@humagent/core/errors';
 import type {
   ApplicationPorts,
@@ -14,12 +16,11 @@ import type {
   Waiter,
   WaitSignal,
 } from '@humagent/core/ports';
-import type { Artifact } from '@humagent/core/session';
-import { liveView, sweepIdle } from '@humagent/core/sessions';
 import { registerRpc } from '@humagent/server/rpc';
 import { Failure } from '@humagent/server/validation';
 
 import { appTarget } from './app-url';
+import { openStore } from './artifacts/store';
 import { type Assets, loadAssets } from './assets';
 import { authenticate } from './auth';
 import { closeListener } from './listener';
@@ -29,7 +30,6 @@ import { bindAppSource } from './pages/proxy';
 import { fileSourceOf, isUrl, type PageSource } from './pages/sources';
 import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
-import { openStore } from './sessions/store';
 
 const SWEEP_INTERVAL = 60_000;
 
@@ -85,7 +85,7 @@ async function startPage(
       registerRpc(app, ports, (request) =>
         authenticate(request, origin(), {
           role: 'owner',
-          session: id,
+          artifact: id,
           key: sessionKey,
         }),
       ),

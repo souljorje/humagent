@@ -704,8 +704,8 @@ function useTool(view: Overlay, plugin: Plugin) {
 }
 
 function openReview(view: Overlay, id: string, source: HTMLElement) {
-  const session = view.session.snapshot()?.artifact;
-  const review = [...(session?.pending ?? []), ...(session?.sent ?? [])].find(
+  const artifact = view.session.snapshot()?.artifact;
+  const review = [...(artifact?.pending ?? []), ...(artifact?.sent ?? [])].find(
     (item) => item.id === id,
   );
   if (!review || protectInput(view)) return;
@@ -779,15 +779,15 @@ function canEditReview(view: Overlay, plugin: Plugin, draft: SavedReview) {
 }
 
 function editSelection(view: Overlay, review: SavedReview) {
-  const session = view.session.snapshot()?.artifact;
-  const draft = session?.pending.find(({ id }) => review.id === id);
+  const artifact = view.session.snapshot()?.artifact;
+  const draft = artifact?.pending.find(({ id }) => review.id === id);
   const plugin = view.plugins.get(review.tool);
-  if (!session || !draft || !plugin || !canEditReview(view, plugin, draft))
+  if (!artifact || !draft || !plugin || !canEditReview(view, plugin, draft))
     return;
   const selections = view.page.selections(
     draft,
-    session.pending,
-    session.sent,
+    artifact.pending,
+    artifact.sent,
     plugin.target === 'text',
   );
   if (selections)
@@ -999,9 +999,9 @@ function updateBoxes(view: Overlay) {
 }
 
 function updatePage(view: Overlay, measure: boolean) {
-  const owner = view.session.snapshot()?.artifact;
-  const pending = owner?.pending ?? [];
-  const sent = owner?.sent ?? [];
+  const artifact = view.session.snapshot()?.artifact;
+  const pending = artifact?.pending ?? [];
+  const sent = artifact?.sent ?? [];
   if (view.cursor && !selecting(view)) clearCursor(view);
   const editor = view.open();
   if (editor && 'plugin' in editor) {
@@ -1012,7 +1012,7 @@ function updatePage(view: Overlay, measure: boolean) {
         view.restoreFocus = source;
         view.open.set({ review });
       }
-    } else if (owner?.ended) closePanel(view);
+    } else if (artifact?.ended) closePanel(view);
   }
   const inspection =
     view.page.inspect(

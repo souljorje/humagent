@@ -1,9 +1,9 @@
 import type { ObjectValue } from '@humagent/contracts/values';
 
-import type { SessionErrorCode } from '#session';
+import type { ArtifactErrorCode } from '#artifact';
 
 export type ErrorCode =
-  | SessionErrorCode
+  | ArtifactErrorCode
   | 'ATTEMPT_CONFLICT'
   | 'CORRUPT_ARTIFACT'
   | 'FORBIDDEN'

@@ -9,7 +9,7 @@ import type {
   Source,
 } from '@humagent/contracts/values';
 
-import type { Artifact } from '#session';
+import type { Artifact } from '#artifact';
 
 export interface ArtifactStorage {
   load(id: string): Artifact | undefined;
@@ -17,8 +17,8 @@ export interface ArtifactStorage {
     readonly artifacts: readonly Artifact[];
     readonly errors: readonly ArtifactReadError[];
   };
-  save(artifact: Artifact): void;
-  remove(id: string): void;
+  save(artifact: Artifact, previous?: Artifact): void;
+  remove(artifact: Artifact): void;
 }
 
 export interface Notifications {

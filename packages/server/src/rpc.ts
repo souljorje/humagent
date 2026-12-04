@@ -8,8 +8,10 @@ import {
   RPC_PATH,
 } from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
+import { view } from '@humagent/core/artifacts';
 import { confirm, report, send } from '@humagent/core/delivery';
 import {
+  clearCompleted,
   removeDraft,
   saveDraft,
   setInstruction,
@@ -17,7 +19,6 @@ import {
 } from '@humagent/core/drafts';
 import {
   clean,
-  clearCompleted,
   end,
   query,
   release,
@@ -26,7 +27,6 @@ import {
   transfer,
 } from '@humagent/core/lifecycle';
 import type { ApplicationPorts } from '@humagent/core/ports';
-import { view } from '@humagent/core/sessions';
 import { rebind } from '@humagent/core/sources';
 import { implement, ORPCError } from '@orpc/server';
 import { BodyLimitPlugin, RPCHandler } from '@orpc/server/fetch';

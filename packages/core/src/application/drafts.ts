@@ -1,20 +1,15 @@
 import { type Actor, authorize } from './access';
-import { ensure } from './errors';
-import type { ApplicationPorts } from './ports';
 import {
   change,
   ownerArtifact,
   ownerSnapshot,
   type WriteInput,
-} from './sessions';
-
-type DraftPorts = Pick<
-  ApplicationPorts,
-  'storage' | 'notifications' | 'waiters' | 'now'
->;
+} from './artifacts';
+import { ensure } from './errors';
+import type { ApplicationPorts } from './ports';
 
 export function saveDraft(
-  ports: DraftPorts & Pick<ApplicationPorts, 'ids'>,
+  ports: ApplicationPorts,
   actor: Actor,
   input: Omit<WriteInput<'saveDraft'>, 'id'>,
 ) {
@@ -28,41 +23,42 @@ export function saveDraft(
   return { ...ownerSnapshot(artifact!), reviewId };
 }
 
+type OwnerWrite =
+  | ({ readonly type: 'setMode' } & WriteInput<'setMode'>)
+  | ({ readonly type: 'removeDraft' } & WriteInput<'removeDraft'>)
+  | ({ readonly type: 'setInstruction' } & WriteInput<'setInstruction'>)
+  | { readonly type: 'clean'; readonly completedOnly: true };
+
+function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
+  authorize(write.type === 'clean' ? 'clearCompleted' : write.type, actor);
+  const { artifact } = change(ports, ownerArtifact(ports, actor), write);
+  return ownerSnapshot(artifact!);
+}
+
 export function setMode(
-  ports: DraftPorts,
+  ports: ApplicationPorts,
   actor: Actor,
   input: WriteInput<'setMode'>,
 ) {
-  authorize('setMode', actor);
-  const { artifact } = change(ports, ownerArtifact(ports, actor), {
-    ...input,
-    type: 'setMode',
-  });
-  return ownerSnapshot(artifact!);
+  return ownerWrite(ports, actor, { ...input, type: 'setMode' });
 }
 
 export function removeDraft(
-  ports: DraftPorts,
+  ports: ApplicationPorts,
   actor: Actor,
   input: WriteInput<'removeDraft'>,
 ) {
-  authorize('removeDraft', actor);
-  const { artifact } = change(ports, ownerArtifact(ports, actor), {
-    ...input,
-    type: 'removeDraft',
-  });
-  return ownerSnapshot(artifact!);
+  return ownerWrite(ports, actor, { ...input, type: 'removeDraft' });
 }
 
 export function setInstruction(
-  ports: DraftPorts,
+  ports: ApplicationPorts,
   actor: Actor,
   input: WriteInput<'setInstruction'>,
 ) {
-  authorize('setInstruction', actor);
-  const { artifact } = change(ports, ownerArtifact(ports, actor), {
-    ...input,
-    type: 'setInstruction',
-  });
-  return ownerSnapshot(artifact!);
+  return ownerWrite(ports, actor, { ...input, type: 'setInstruction' });
+}
+
+export function clearCompleted(ports: ApplicationPorts, actor: Actor) {
+  return ownerWrite(ports, actor, { type: 'clean', completedOnly: true });
 }

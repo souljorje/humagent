@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import type { Artifact } from '@humagent/core/session';
+import type { Artifact } from '@humagent/core/artifact';
 import { noStore, notFound } from '@humagent/server/http';
 import { ensure } from '@humagent/server/validation';
 

@@ -5,7 +5,7 @@ import { ensure } from './errors';
 type Agent = { readonly role: 'agent' };
 export type Owner = {
   readonly role: 'owner';
-  readonly session: string;
+  readonly artifact: string;
   readonly key: string;
 };
 export type Actor = Agent | Owner;

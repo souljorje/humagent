@@ -4,18 +4,18 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#session": "./src/session/index.ts",
-    "#session/views": "./src/session/views.ts"
+    "#artifact": "./src/artifact/index.ts",
+    "#artifact/views": "./src/artifact/views.ts"
   },
   "exports": {
-    "./session": "./src/session/index.ts",
+    "./artifact": "./src/artifact/index.ts",
     "./access": "./src/application/access.ts",
     "./delivery": "./src/application/delivery.ts",
     "./drafts": "./src/application/drafts.ts",
     "./errors": "./src/application/errors.ts",
     "./lifecycle": "./src/application/lifecycle.ts",
     "./ports": "./src/application/ports.ts",
-    "./sessions": "./src/application/sessions.ts",
+    "./artifacts": "./src/application/artifacts.ts",
     "./sources": "./src/application/sources.ts"
   },
   "dependencies": {

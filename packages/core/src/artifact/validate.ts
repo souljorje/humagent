@@ -1,8 +1,8 @@
-import type { SessionErrorCode } from './types';
+import type { ArtifactErrorCode } from './types';
 
 export class Failure extends Error {
   constructor(
-    readonly code: SessionErrorCode,
+    readonly code: ArtifactErrorCode,
     message: string,
   ) {
     super(message);
@@ -13,7 +13,7 @@ export class Failure extends Error {
 export function ensure(
   value: unknown,
   message: string,
-  code: SessionErrorCode = 'INVALID_INPUT',
+  code: ArtifactErrorCode = 'INVALID_INPUT',
 ): asserts value {
   if (!value) throw new Failure(code, message);
 }

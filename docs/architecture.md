@@ -29,12 +29,12 @@ The agent uses the main server origin and a control token. The owner uses the se
 | Path | Responsibility |
 | --- | --- |
 | `packages/contracts/` | Defines neutral values in `src/values/`. Defines the oRPC contract, shared schemas, and CLI metadata. |
-| `packages/core/` | Defines pure artifact transitions in `src/session/`. Owns actor policy, ports, and application operations in `src/application/`. |
+| `packages/core/` | Defines pure artifact transitions in `src/artifact/`. Owns actor policy, ports, and application operations in `src/application/`. |
 | `packages/client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
 | `packages/server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
 | `apps/local/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
 | `apps/local/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
-| `apps/local/src/sessions/` | Loads and persists artifact records. |
+| `apps/local/src/artifacts/` | Implements the artifact store. |
 | `apps/workspace/` | Runs the browser client, the join page, and built-in plugins. |
 | `apps/workspace/src/core/` | Tracks the connection and snapshot. Saves drafts and instruction, and sends feedback. |
 | `apps/workspace/src/page/` | Captures and resolves targets. Applies and undoes previews. |
@@ -77,10 +77,12 @@ flowchart LR
 ## Boundaries
 
 - The bridge authenticates the actor and checks the core role table before it reads the RPC body.
-- The application uses the same role table and scopes owner operations to the actor's session.
+- The application uses the same role table and scopes owner operations to the actor's artifact.
 - The CLI reads parameter metadata from the contract. The server validates inputs and streams wait events through the contract.
 - Application operations use ports for storage, notifications, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
 - `apply(artifact, write)` calculates a state transition. Operations load authoritative records through the storage port.
+- The artifact store shares a read cache between scans and direct reads. Each read checks the file on disk.
+- Writes check that the file still matches the loaded record. The store syncs the file and its directory before a save returns.
 - Each workspace package declares its dependencies and exports. The root publishes the built product.
 - The lint rules check value and type imports. The core imports neutral contracts and result types from shared schemas.
 - The core and contracts compile with ECMAScript ambient types only. The browser build checks the modules that reach its entries.

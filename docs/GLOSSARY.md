@@ -10,9 +10,10 @@ Change the glossary first when a name changes.
 | agent | The AI coding agent that receives the feedback and changes the source. |
 | source | The HTML file or local app that the owner reviews. |
 | artifact | The durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
+| artifact store | The runtime component that reads and persists artifact records. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
-| actor | The authenticated agent or the authenticated owner of one session. |
+| actor | The authenticated agent or the authenticated owner. An owner actor identifies the artifact that its session can access. |
 | application operation | A function that checks actor access and coordinates a use case through ports. |
 | port | An interface that gives an application operation access to an effect. |
 | client controller | The client code that executes owner actions and prevents conflicting commands. |

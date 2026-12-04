@@ -18,7 +18,7 @@ function equal(a: string | null, b: string) {
 
 export type Access =
   | { role: 'agent'; token: string }
-  | { role: 'owner'; session: string; key: string };
+  | { role: 'owner'; artifact: string; key: string };
 
 export function authenticate(
   request: Request,
@@ -34,14 +34,14 @@ export function authenticate(
   ensure(authorized, 'Unauthorized', 'UNAUTHORIZED', 401);
   return access.role === 'agent'
     ? { role: 'agent' }
-    : { role: 'owner', session: access.session, key: access.key };
+    : { role: 'owner', artifact: access.artifact, key: access.key };
 }
 
 export function authenticateLive(
   request: Request,
   origin: string,
   key: string,
-  session: string,
+  artifact: string,
 ): Owner {
   ensure(
     request.headers.get('origin') === origin,
@@ -62,5 +62,5 @@ export function authenticateLive(
     'UNAUTHORIZED',
     401,
   );
-  return { role: 'owner', session, key };
+  return { role: 'owner', artifact, key };
 }

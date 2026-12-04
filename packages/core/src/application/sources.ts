@@ -11,19 +11,20 @@ import {
   hasItems,
   nextAttemptId,
   pendingItems,
-} from '#session';
-import { hasUnfinishedReceipts } from '#session/views';
+} from '#artifact';
+import { hasUnfinishedReceipts } from '#artifact/views';
 
 import { type Actor, authorize } from './access';
-import { agentStatus, complete, deliver } from './delivery';
+import { change, getArtifact, persistChange, publish } from './artifacts';
+import { agentStatus, completeReceipt, deliver } from './delivery';
 import { ensure, OperationError } from './errors';
 import type {
   ApplicationPorts,
   Sources,
   SourceTarget,
+  Waiter,
   WaitSignal,
 } from './ports';
-import { change, getArtifact, interrupt, publishCurrent } from './sessions';
 
 interface SourceInput {
   readonly source: string;
@@ -57,7 +58,7 @@ function resolveSource(
 }
 
 function findBound(
-  ports: Pick<ApplicationPorts, 'storage'>,
+  ports: ApplicationPorts,
   source: Pick<Source, 'kind' | 'value'>,
 ) {
   return ports.storage
@@ -68,27 +69,15 @@ function findBound(
     );
 }
 
-function active(ports: Pick<ApplicationPorts, 'runtime'>, signal: WaitSignal) {
+function active(ports: ApplicationPorts, signal: WaitSignal) {
   return !ports.runtime.closing() && !signal.aborted;
 }
 
-async function openArtifact(
+function createBoundArtifact(
   ports: ApplicationPorts,
+  source: Source,
   input: WaitInput,
-  signal: WaitSignal,
 ) {
-  if (/^[\w-]{1,200}$/.test(input.source)) {
-    const artifact = getArtifact(ports, input.source);
-    checkExplicitAttempt(artifact.attempt?.id, input.attempt);
-    return { artifact };
-  }
-  const target = ports.sources.identify(input.source);
-  const existing = findBound(ports, target);
-  if (existing) return { artifact: existing, target };
-  const source = await resolveSource(ports.sources, target, input.network);
-  ensure(active(ports, signal), 'INTERRUPTED', 'Wait was interrupted');
-  const recorded = findBound(ports, source);
-  if (recorded) return { artifact: recorded, target };
   checkExplicitAttempt(undefined, input.attempt);
   ensure(!input.done, 'STALE_RECEIPT', 'Receipt is unknown for this source');
   const artifact = createArtifact({
@@ -99,11 +88,11 @@ async function openArtifact(
     createdAt: ports.now(),
   });
   ports.storage.save(artifact);
-  return { artifact, target };
+  return artifact;
 }
 
 export async function rebind(
-  ports: Omit<ApplicationPorts, 'runtime'>,
+  ports: ApplicationPorts,
   actor: Actor,
   input: SourceInput & { readonly artifact: string },
 ) {
@@ -120,12 +109,13 @@ export async function rebind(
     'INVALID_INPUT',
     'Source already belongs to another artifact',
   );
-  const result = change(ports, artifact, {
+  const result = persistChange(ports, artifact, {
     type: 'rebind',
     source,
     title: ports.sources.title(source),
     sessionKey: ports.ids.credential(),
   });
+  ports.notifications.retire(artifact.id);
   return agentStatus(ports, result.artifact!);
 }
 
@@ -138,7 +128,7 @@ function checkExplicitAttempt(current: string | undefined, attempt?: string) {
 }
 
 function checkWait(
-  ports: Pick<ApplicationPorts, 'waiters' | 'ids'>,
+  ports: ApplicationPorts,
   artifact: Artifact,
   attempt?: string,
 ) {
@@ -167,6 +157,125 @@ function resultOf(result: WaitResult): Wait {
   return { result: Promise.resolve(result) };
 }
 
+function afterOpen(
+  ports: ApplicationPorts,
+  before: Artifact,
+  signal: WaitSignal,
+) {
+  if (!active(ports, signal)) return;
+  const latest = getArtifact(ports, before.id);
+  ensure(
+    before.sessionKey === latest.sessionKey,
+    'INTERRUPTED',
+    'The source changed. Repeat the wait.',
+  );
+  if (latest.ended && latest.version !== before.version) return;
+  return latest;
+}
+
+async function openOnly(
+  ports: ApplicationPorts,
+  artifact: Artifact,
+  attempt: string | undefined,
+  signal: WaitSignal,
+  target?: SourceTarget,
+): Promise<Wait> {
+  checkExplicitAttempt(artifact.attempt?.id, attempt);
+  const page = await ports.sources.open(artifact);
+  const current = afterOpen(ports, artifact, signal);
+  if (!current)
+    return resultOf({ status: 'interrupted', artifact: artifact.id });
+  checkExplicitAttempt(current.attempt?.id, attempt);
+  const opened = page.opened(target?.kind === 'url' ? target.entry : undefined);
+  change(ports, current, { type: 'open' });
+  return { opened, result: Promise.resolve(opened) };
+}
+
+function interrupt(ports: ApplicationPorts, id: string, waiter: Waiter) {
+  if (!waiter.resolve({ status: 'interrupted', artifact: id })) return;
+  const artifact = ports.storage.load(id);
+  if (artifact) publish(ports, artifact);
+}
+
+function startListening(
+  ports: ApplicationPorts,
+  artifact: Artifact,
+  attempt: string | undefined,
+  signal: WaitSignal,
+  opened?: OpenedArtifact,
+): Wait {
+  const { id } = artifact;
+  if (
+    artifact.ended &&
+    !artifact.submissions.some((submission) =>
+      hasItems(pendingItems(submission)),
+    )
+  )
+    return resultOf({ status: 'ended', artifact: id });
+  const activeAttempt = attempt ?? nextAttemptId(artifact, ports.ids.next());
+  const { artifact: current } = change(ports, artifact, {
+    type: 'claim',
+    attempt: activeAttempt,
+  });
+  const waiter = ports.waiters.reserve(id, signal, (waiting) =>
+    interrupt(ports, id, waiting),
+  );
+  publish(ports, current!);
+  deliver(ports, current!, true);
+  return {
+    opened: opened && { ...opened, attempt: activeAttempt },
+    result: waiter.result,
+  };
+}
+
+async function listen(
+  ports: ApplicationPorts,
+  artifact: Artifact,
+  input: Pick<WaitInput, 'attempt' | 'done'>,
+  signal: WaitSignal,
+  target?: SourceTarget,
+): Promise<Wait> {
+  const attempt =
+    input.attempt ?? (input.done ? artifact.attempt?.id : undefined);
+  const shouldOpen = !artifact.ended || (!input.done && !!target);
+  if (!input.done || !shouldOpen) checkWait(ports, artifact, attempt);
+  if (!shouldOpen) return startListening(ports, artifact, attempt, signal);
+
+  const page = await ports.sources.open(artifact);
+  const latest = afterOpen(ports, artifact, signal);
+  if (!latest)
+    return resultOf({ status: 'interrupted', artifact: artifact.id });
+  checkWait(ports, latest, attempt);
+  const opened = page.opened(target?.kind === 'url' ? target.entry : undefined);
+  const current = latest.ended
+    ? change(ports, latest, { type: 'open' }).artifact!
+    : latest;
+  return startListening(ports, current, attempt, signal, opened);
+}
+
+function waitForArtifact(
+  ports: ApplicationPorts,
+  artifact: Artifact,
+  input: WaitInput,
+  signal: WaitSignal,
+  target?: SourceTarget,
+) {
+  if (!active(ports, signal)) {
+    if (!target) checkExplicitAttempt(artifact.attempt?.id, input.attempt);
+    return resultOf({ status: 'interrupted', artifact: artifact.id });
+  }
+  const current = input.done
+    ? completeReceipt(ports, artifact, {
+        receipt: input.done,
+        attempt: input.attempt,
+      })
+    : artifact;
+  if (!input.openOnly) return listen(ports, current, input, signal, target);
+  if (input.done)
+    return resultOf({ status: 'completed', artifact: current.id });
+  return openOnly(ports, current, input.attempt, signal, target);
+}
+
 export async function wait(
   ports: ApplicationPorts,
   actor: Actor,
@@ -174,66 +283,21 @@ export async function wait(
   signal: WaitSignal,
 ): Promise<Wait> {
   authorize('wait', actor);
-  const { artifact, target } = await openArtifact(ports, input, signal);
-  const { id } = artifact;
-  if (!active(ports, signal))
-    return resultOf({ status: 'interrupted', artifact: id });
-  let current = getArtifact(ports, id);
-  const attempt =
-    input.attempt ?? (input.done ? current.attempt?.id : undefined);
-  if (input.openOnly || input.done)
-    checkExplicitAttempt(current.attempt?.id, input.attempt);
-  else checkWait(ports, current, attempt);
+  if (/^[\w-]{1,200}$/.test(input.source))
+    return waitForArtifact(
+      ports,
+      getArtifact(ports, input.source),
+      input,
+      signal,
+    );
 
-  // Receipt reports and ended-artifact processing require no live source.
-  if (input.done)
-    current = complete(ports, actor, id, input.done, input.attempt);
-  if (input.done && input.openOnly)
-    return resultOf({ status: 'completed', artifact: id });
-  // Opening a page can reopen an ended artifact. Processing by ID can
-  // still drain an ended artifact without the source.
-  const reopen = !input.done && (input.openOnly || !!target);
-  const page =
-    !current.ended || reopen ? await ports.sources.open(current) : undefined;
-  if (!active(ports, signal))
-    return resultOf({ status: 'interrupted', artifact: id });
-  const latest = getArtifact(ports, id);
-  ensure(
-    current.sessionKey === latest.sessionKey,
-    'INTERRUPTED',
-    'The source changed. Repeat the wait.',
-  );
-  if (page && latest.ended && latest.version !== current.version)
-    return resultOf({ status: 'interrupted', artifact: id });
-  current = latest;
-  if (input.openOnly) checkExplicitAttempt(current.attempt?.id, attempt);
-  else checkWait(ports, current, attempt);
-  const opened = page?.opened(
-    target?.kind === 'url' ? target.entry : undefined,
-  );
-  if (opened && (input.openOnly || current.ended))
-    current = change(ports, current, { type: 'open' }).artifact!;
-  if (input.openOnly) return { opened, result: Promise.resolve(opened!) };
-
-  if (
-    current.ended &&
-    !current.submissions.some((submission) =>
-      hasItems(pendingItems(submission)),
-    )
-  )
-    return resultOf({ status: 'ended', artifact: id });
-  const activeAttempt = attempt ?? nextAttemptId(current, ports.ids.next());
-  current = change(ports, current, {
-    type: 'claim',
-    attempt: activeAttempt,
-  }).artifact!;
-  const waiter = ports.waiters.reserve(id, signal, (waiting) =>
-    interrupt(ports, id, waiting),
-  );
-  publishCurrent(ports, id);
-  deliver(ports, current, true);
-  return {
-    opened: opened && { ...opened, attempt: activeAttempt },
-    result: waiter.result,
-  };
+  const target = ports.sources.identify(input.source);
+  let artifact = findBound(ports, target);
+  if (!artifact) {
+    const source = await resolveSource(ports.sources, target, input.network);
+    ensure(active(ports, signal), 'INTERRUPTED', 'Wait was interrupted');
+    artifact =
+      findBound(ports, source) ?? createBoundArtifact(ports, source, input);
+  }
+  return waitForArtifact(ports, artifact, input, signal, target);
 }

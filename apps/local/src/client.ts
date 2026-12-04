@@ -3,8 +3,8 @@ import { createAgentClient } from '@humagent/client';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
 import { status } from '@humagent/core/lifecycle';
 
+import { artifactReader } from './artifacts/store';
 import { readRecord } from './record';
-import { artifactReader } from './sessions/store';
 import { object } from './validation';
 
 export async function connect(directory: string) {

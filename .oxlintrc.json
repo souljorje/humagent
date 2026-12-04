@@ -70,7 +70,7 @@
     },
     {
       "files": [
-        "packages/core/src/session/**"
+        "packages/core/src/artifact/**"
       ],
       "rules": {
         "typescript/consistent-type-imports": [
@@ -127,8 +127,8 @@
                 "group": [
                   "*",
                   "!./**",
-                  "!#session",
-                  "!#session/views",
+                  "!#artifact",
+                  "!#artifact/views",
                   "!@humagent/contracts/values",
                   "!@humagent/contracts/schemas",
                   "./..",
@@ -211,7 +211,7 @@
                   "!@humagent/core/errors",
                   "!@humagent/core/lifecycle",
                   "!@humagent/core/ports",
-                  "!@humagent/core/sessions",
+                  "!@humagent/core/artifacts",
                   "!@humagent/core/sources",
                   "!@humagent/contracts/values",
                   "!@humagent/contracts/wire",
@@ -260,14 +260,14 @@
                   "!@humagent/server/http",
                   "!@humagent/server/rpc",
                   "!@humagent/server/validation",
-                  "!@humagent/core/session",
+                  "!@humagent/core/artifact",
                   "!@humagent/core/access",
                   "!@humagent/core/delivery",
                   "!@humagent/core/drafts",
                   "!@humagent/core/errors",
                   "!@humagent/core/lifecycle",
                   "!@humagent/core/ports",
-                  "!@humagent/core/sessions",
+                  "!@humagent/core/artifacts",
                   "!@humagent/core/sources",
                   "!@humagent/contracts/values",
                   "!@humagent/contracts/wire",

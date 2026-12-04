@@ -77,7 +77,7 @@ export type Write = Transitions & { readonly at: number };
 
 export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
 
-export type SessionErrorCode =
+export type ArtifactErrorCode =
   | 'DRAFT_NOT_FOUND'
   | 'EMPTY_SEND'
   | 'ENDED'
@@ -100,6 +100,6 @@ export type Result =
     }
   | {
       readonly ok: false;
-      readonly code: SessionErrorCode;
+      readonly code: ArtifactErrorCode;
       readonly message: string;
     };
