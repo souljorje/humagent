@@ -1,4 +1,4 @@
-import type { RpcClient } from '@humagent/contracts/operations';
+import type { RpcClient } from '@humagent/contracts/capabilities';
 
 import { rpcClient } from './request';
 

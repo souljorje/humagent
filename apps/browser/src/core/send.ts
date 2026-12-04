@@ -1,4 +1,4 @@
-import type { OwnerInput } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/capabilities';
 import { OPERATION_EXPIRED } from '@humagent/shared';
 import { createOperationId } from '@humagent/shared/operation-id';
 

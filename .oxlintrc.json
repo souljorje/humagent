@@ -136,7 +136,7 @@
                   "*",
                   "!./**",
                   "!#errors",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "!@humagent/shared",
                   "!@humagent/contracts/agent",
                   "!@humagent/contracts/owner",
@@ -178,7 +178,7 @@
                 "message": "Import only the types from this entry point."
               },
               {
-                "name": "@humagent/contracts/operations",
+                "name": "@humagent/contracts/capabilities",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -258,7 +258,7 @@
                   "*",
                   "!./**",
                   "!#errors",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "!@humagent/shared",
                   "!#artifact",
                   "!#artifact/views",
@@ -290,7 +290,7 @@
                 "message": "Import only the types from this entry point."
               },
               {
-                "name": "@humagent/contracts/operations",
+                "name": "@humagent/contracts/capabilities",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -320,7 +320,7 @@
                   "!./**",
                   "!@humagent/shared",
                   "!@humagent/contracts/wire",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "!@orpc/client",
                   "!@orpc/client/fetch",
                   "./..",
@@ -333,7 +333,7 @@
             ],
             "paths": [
               {
-                "name": "@humagent/contracts/operations",
+                "name": "@humagent/contracts/capabilities",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -368,7 +368,7 @@
                   "!@humagent/core/owner",
                   "!@humagent/core/ports",
                   "!@humagent/contracts/wire",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "!@humagent/contracts/errors",
                   "!@orpc/server",
                   "!@orpc/server/fetch",
@@ -405,7 +405,7 @@
                   "!./**",
                   "!@humagent/contracts/local",
                   "!@humagent/contracts/errors",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "!@humagent/shared",
                   "!node:*",
                   "!hono",
@@ -467,7 +467,7 @@
                   "!#browser/**",
                   "!@humagent/client/owner",
                   "!@humagent/contracts/wire",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "./..",
                   "./../**",
                   "./**/..",
@@ -478,7 +478,7 @@
             ],
             "paths": [
               {
-                "name": "@humagent/contracts/operations",
+                "name": "@humagent/contracts/capabilities",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               },
@@ -537,7 +537,7 @@
                   "!@humagent/contracts/errors",
                   "!@humagent/contracts/local",
                   "!@humagent/contracts/wire",
-                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/capabilities",
                   "!node:*/**",
                   "./..",
                   "./../**",

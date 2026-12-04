@@ -16,6 +16,7 @@ Change the glossary first when a name changes.
 | browser app | The private `@humagent/browser` package in `apps/browser/`. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | actor | The authenticated agent or the authenticated owner. An owner actor identifies the artifact that its session can access. |
+| capability | An RPC method in the owner or agent namespace. |
 | operation record | A durable entry that identifies an accepted Send, Confirm, or Reply and refers to its accepted detail. |
 | operation ID | The UUIDv7 that identifies one Send, Confirm, or Reply intent. |
 | operation deadline | The last time the runtime can accept an operation ID. See the [feedback lifecycle](architecture.md#feedback-lifecycle). |
@@ -75,5 +76,5 @@ Change the glossary first when a name changes.
 | control token | The credential of the agent's commands. |
 | workspace package | A private package that defines the imports available to other packages in this repository. |
 | shared package | Constants and pure helpers that use Web-standard APIs. |
-| contracts | Schemas, inferred types, and operation definitions for stored data and messages. |
+| contracts | Schemas and inferred types for stored data and messages. The contracts also define capabilities. |
 | `LIMIT_REACHED` | The error code when a write exceeds an artifact limit. |

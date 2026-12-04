@@ -1,5 +1,5 @@
 import { createOwnerClient, type OwnerClient } from '@humagent/client/owner';
-import type { OwnerInput } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type {
   LiveMessage,
   OwnerActivity,

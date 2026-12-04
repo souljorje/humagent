@@ -21,9 +21,9 @@ export type {
   WaitResult,
 } from './agent';
 export { PROTOCOL_VERSION } from './wire';
-import type { AgentName, AgentResult } from './operations';
+import type { AgentName, AgentResult } from './capabilities';
 
-export type { AgentInput, AgentName } from './operations';
+export type { AgentInput, AgentName } from './capabilities';
 type Result<T> = T extends AsyncIterable<infer Event> ? Event : T;
 export type AgentOutput<K extends AgentName> = Result<AgentResult<K>>;
 export {

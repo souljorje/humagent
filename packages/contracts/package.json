@@ -6,7 +6,7 @@
   "exports": {
     "./protocol": "./src/protocol.ts",
     "./wire": "./src/wire.ts",
-    "./operations": "./src/operations.ts",
+    "./capabilities": "./src/capabilities.ts",
     "./errors": "./src/errors.ts",
     "./local": "./src/local.ts",
     "./stored": "./src/stored.ts",

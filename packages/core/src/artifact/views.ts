@@ -1,5 +1,5 @@
 import type { AgentView, QueryResult } from '@humagent/contracts/agent';
-import type { AgentInput } from '@humagent/contracts/operations';
+import type { AgentInput } from '@humagent/contracts/capabilities';
 import type { OwnerView } from '@humagent/contracts/owner';
 import type {
   AgentState,

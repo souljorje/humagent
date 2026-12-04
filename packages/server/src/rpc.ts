@@ -1,9 +1,9 @@
+import { contract } from '@humagent/contracts/capabilities';
 import {
   type ErrorCode,
   rpcErrors,
   rpcErrorStatuses,
 } from '@humagent/contracts/errors';
-import { contract } from '@humagent/contracts/operations';
 import {
   CONTENT_TYPE_HEADER,
   JSON_MIME,

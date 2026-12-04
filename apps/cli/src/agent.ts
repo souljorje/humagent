@@ -7,7 +7,7 @@ import {
   type AgentName,
   type AgentResult,
   cliFlagName,
-} from '@humagent/contracts/operations';
+} from '@humagent/contracts/capabilities';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import { MANIFEST } from '@humagent/runtime/assets';
 import { connect, offlineStatus } from '@humagent/runtime/client';

@@ -1,4 +1,4 @@
-import type { OwnerInput } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type { SentReview } from '@humagent/contracts/owner';
 import type { ItemSelector } from '@humagent/contracts/primitives';
 import { isSamePageReply, OPERATION_EXPIRED } from '@humagent/shared';

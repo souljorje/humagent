@@ -29,8 +29,10 @@ The agent uses the main server origin and a control token. The owner uses the se
 | Path | Responsibility |
 | --- | --- |
 | `packages/shared/` | Defines portable constants and pure helpers. |
-| `packages/contracts/` | Defines stored, review, owner, and agent schemas. Defines the oRPC namespaces, errors, and CLI metadata. |
+| `packages/contracts/` | Defines stored, review, owner, and agent schemas and RPC errors. |
+| `packages/contracts/src/capabilities.ts` | Defines the owner and agent capabilities and CLI metadata. |
 | `packages/core/` | Defines pure artifact transitions in `src/artifact/`. Owns actor entry points, ports, and use cases in `src/application/`. |
+| `packages/core/src/artifact/operation-records.ts` | Records accepted writes, checks replays, and prunes expired operation records. |
 | `packages/client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
 | `packages/server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
 | `apps/runtime/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |

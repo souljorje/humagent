@@ -3,7 +3,7 @@ import type {
   AgentInput,
   OwnerInput,
   OwnerOutput,
-} from '@humagent/contracts/operations';
+} from '@humagent/contracts/capabilities';
 import type { OwnerSnapshot } from '@humagent/contracts/owner';
 import type { ItemSelector, Source } from '@humagent/contracts/primitives';
 import type { Artifact } from '@humagent/contracts/stored';

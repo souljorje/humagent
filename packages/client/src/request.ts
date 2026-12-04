@@ -1,4 +1,4 @@
-import type { RpcClient } from '@humagent/contracts/operations';
+import type { RpcClient } from '@humagent/contracts/capabilities';
 import {
   PROTOCOL_CHANGED,
   PROTOCOL_HEADER,

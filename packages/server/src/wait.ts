@@ -1,4 +1,4 @@
-import type { AgentInput, AgentResult } from '@humagent/contracts/operations';
+import type { AgentInput, AgentResult } from '@humagent/contracts/capabilities';
 import type { WaitEvent } from '@humagent/contracts/wire';
 import { wait } from '@humagent/core/agent';
 import type { ApplicationPorts } from '@humagent/core/ports';

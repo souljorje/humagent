@@ -4,7 +4,7 @@ import { LIMITS } from '@humagent/shared';
 import { ensure } from '#errors';
 
 import { NEW_ITEM } from './items';
-import { sendIntent } from './operations';
+import { sendIntent } from './operation-records';
 import type { Artifact, Submission, WriteOf } from './types';
 import { text } from './validate';
 

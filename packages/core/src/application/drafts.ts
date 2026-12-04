@@ -1,4 +1,4 @@
-import type { OwnerInput } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/capabilities';
 
 import type { Artifact } from '#artifact';
 

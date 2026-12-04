@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 
+import { cliFlagName } from '@humagent/contracts/capabilities';
 import { rpcErrors } from '@humagent/contracts/errors';
-import { cliFlagName } from '@humagent/contracts/operations';
 import { errorMessage } from '@humagent/shared';
 
 import { END_OF_OPTIONS, flagArgument, globalOptions } from './options';

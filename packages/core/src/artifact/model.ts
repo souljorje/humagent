@@ -17,7 +17,7 @@ import {
   pruneOperations,
   recordOperation,
   replayOperation,
-} from './operations';
+} from './operation-records';
 import { claim, release, take } from './receipts';
 import { clean, expire } from './retention';
 import { equalJson, orderChanges, readReview } from './reviews';

@@ -1,4 +1,4 @@
-import type { OwnerInput } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
 import {
   ALREADY_PROCESSED,

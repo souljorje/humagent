@@ -1,7 +1,7 @@
 import { createAgentClient } from '@humagent/client';
+import type { AgentInput } from '@humagent/contracts/capabilities';
 /** Discover the control origin and bind its typed agent client. */
 import { health, HEALTH_PATH } from '@humagent/contracts/local';
-import type { AgentInput } from '@humagent/contracts/operations';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
 import { status } from '@humagent/core/agent';
 

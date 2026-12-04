@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import textEdit from '@humagent/browser/text-edit.json';
+import { cliFlagName } from '@humagent/contracts/capabilities';
 import { MAX_PORT } from '@humagent/contracts/local';
-import { cliFlagName } from '@humagent/contracts/operations';
 import { demoSource, EXAMPLES } from '@humagent/runtime/assets';
 import { createServer } from '@humagent/runtime/server';
 import {

@@ -1,4 +1,4 @@
-import type { AgentInput } from '@humagent/contracts/operations';
+import type { AgentInput } from '@humagent/contracts/capabilities';
 
 import { ensure } from '#errors';
 
