@@ -8,7 +8,7 @@ import type { Artifact } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 
 import type { DocumentAssets } from '#runtime/assets';
-import { checkSegments } from '#runtime/paths';
+import { checkSegments } from '#runtime/http/paths';
 import {
   CONTENT_LENGTH_HEADER,
   CONTENT_SECURITY_POLICY_HEADER,
@@ -17,7 +17,7 @@ import {
   noStore,
   notFound,
   SCRIPT_MIME,
-} from '#runtime/response';
+} from '#runtime/http/response';
 
 import {
   attachesDocument,

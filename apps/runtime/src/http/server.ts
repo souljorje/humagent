@@ -5,13 +5,13 @@ import { APP_NAME, type Health, HEALTH_PATH } from '@humagent/contracts/local';
 import { registerRpc } from '@humagent/rpc-server/rpc';
 import { Hono } from 'hono';
 
-import { fail, JSON_HEADERS, notFound } from '#runtime/response';
+import { closeRuntime, createRuntime, type Runtime } from '#runtime/runtime';
+import { claimDirectory } from '#runtime/runtime-discovery';
+import { version } from '#runtime/version';
 
 import { authenticate } from './auth';
 import { type Env, listen } from './listener';
-import { claimDirectory } from './record';
-import { closeRuntime, createRuntime, type Runtime } from './runtime';
-import { version } from './version';
+import { fail, JSON_HEADERS, notFound } from './response';
 
 interface ServerOptions {
   directory: string;

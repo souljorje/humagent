@@ -21,9 +21,9 @@ import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 
 import { ASSET_PREFIX, type Assets } from '#runtime/assets';
-import { authenticateLive } from '#runtime/auth';
-import { closeListener, type Env, listen } from '#runtime/listener';
-import { checkEntryPath, isReserved, requestPath } from '#runtime/paths';
+import { authenticateLive } from '#runtime/http/auth';
+import { closeListener, type Env, listen } from '#runtime/http/listener';
+import { checkEntryPath, isReserved, requestPath } from '#runtime/http/paths';
 import {
   CONTENT_SECURITY_POLICY_HEADER,
   fail,
@@ -31,7 +31,7 @@ import {
   HTML_UTF8,
   noStore,
   notFound,
-} from '#runtime/response';
+} from '#runtime/http/response';
 import { version } from '#runtime/version';
 
 import { JOIN_POLICY, joinDocument } from './documents';

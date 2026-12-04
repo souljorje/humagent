@@ -1,6 +1,6 @@
 import { ensure } from '@humagent/core/errors';
 
-import { checkEntryPath, hasControlCharacter } from './paths';
+import { checkEntryPath, hasControlCharacter } from './http/paths';
 
 const LOOPBACK =
   /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?=[/?#]|$)/i;

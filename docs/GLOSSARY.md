@@ -14,7 +14,11 @@ Change the glossary first when a name changes.
 | artifact transition | A pure decision that returns the outcome of a write against an artifact. |
 | artifact projection | A read-only view of artifact state for an owner or an agent. |
 | runtime | The process that owns artifact state and serves the main and session origins. |
+| runtime discovery | The use of `server.json` to find the runtime for a data directory. |
+| control client | The runtime module that discovers the main origin and connects the agent client. |
+| runtime settings | Runtime options from the environment, including retention. |
 | artifact store | The runtime component that reads and persists artifact records. |
+| artifact file format | The versioned JSON structure of an artifact file. |
 | page | The source as the browser shows it. |
 | browser app | The private `@humagent/browser` package in `apps/browser/`. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |

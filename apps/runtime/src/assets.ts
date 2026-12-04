@@ -6,8 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { BROWSER_ENTRY, RESERVED_PATH } from '@humagent/contracts/wire';
 import { ensure } from '@humagent/core/errors';
 
-import { CSS_MIME, SCRIPT_MIME } from '#runtime/response';
-
+import { CSS_MIME, SCRIPT_MIME } from './http/response';
 import { version } from './version';
 
 export const ASSET_PREFIX = `${RESERVED_PATH}/assets/`;

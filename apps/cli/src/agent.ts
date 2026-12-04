@@ -10,8 +10,11 @@ import {
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import type { Client } from '@humagent/rpc-client/agent';
 import { MANIFEST } from '@humagent/runtime/assets';
-import { connect, offlineStatus } from '@humagent/runtime/client';
-import { readRecord, waitForRelease } from '@humagent/runtime/record';
+import { connect, offlineStatus } from '@humagent/runtime/control-client';
+import {
+  readRecord,
+  waitForRelease,
+} from '@humagent/runtime/runtime-discovery';
 import { appUrl, isHtml, isUrl } from '@humagent/runtime/sources';
 import {
   runtimeName,

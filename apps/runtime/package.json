@@ -8,10 +8,10 @@
   },
   "exports": {
     "./assets": "./src/assets.ts",
-    "./client": "./src/client.ts",
-    "./record": "./src/record.ts",
-    "./retention": "./src/retention.ts",
-    "./server": "./src/server.ts",
+    "./control-client": "./src/control-client.ts",
+    "./runtime-discovery": "./src/runtime-discovery.ts",
+    "./settings": "./src/settings.ts",
+    "./server": "./src/http/server.ts",
     "./version": "./src/version.ts",
     "./sources": "./src/pages/sources.ts"
   },

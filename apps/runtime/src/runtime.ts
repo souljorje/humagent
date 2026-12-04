@@ -21,15 +21,15 @@ import { registerRpc } from '@humagent/rpc-server/rpc';
 
 import { openStore } from './artifacts/store';
 import { type Assets, loadAssets } from './assets';
-import { authenticate } from './auth';
-import { closeListener } from './listener';
+import { authenticate } from './http/auth';
+import { closeListener } from './http/listener';
 import { bindFileSource } from './pages/files';
 import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
 import { type PageSource, resolveSource } from './pages/sources';
-import type { Claim } from './record';
-import { completedRetentionMs } from './retention';
+import type { Claim } from './runtime-discovery';
 import { readPorts, writePorts } from './session-ports';
+import { completedRetentionMs } from './settings';
 
 const EXPIRY_INTERVAL = 60_000;
 

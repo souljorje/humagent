@@ -5,15 +5,13 @@ import { getRequestListener, RequestError } from '@hono/node-server';
 import { OperationError } from '@humagent/core/errors';
 import type { Hono } from 'hono';
 
-import { fail } from '#runtime/response';
-
 import {
   checkSegments,
   isReserved,
   type RequestPath,
   requestPath,
 } from './paths';
-import { sendFailure } from './response';
+import { fail, sendFailure } from './response';
 
 export interface Env {
   Bindings: { incoming: IncomingMessage };

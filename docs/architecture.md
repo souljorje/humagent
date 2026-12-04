@@ -39,9 +39,14 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `packages/core/src/application/artifacts/` | Manages source binding and cleanup. Reads artifact state and builds snapshots in `queries.ts`. |
 | `packages/rpc-client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
 | `packages/rpc-server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
-| `apps/runtime/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
+| `apps/runtime/src/http/` | Starts the main server, binds loopback listeners, checks credentials, and maps failures to HTTP responses. |
+| `apps/runtime/src/runtime.ts` | Implements runtime ports and manages session origins. |
+| `apps/runtime/src/runtime-discovery.ts` | Claims the data directory and maintains the runtime discovery record. |
+| `apps/runtime/src/control-client.ts` | Connects to the runtime or reads status from storage when the runtime is stopped. |
+| `apps/runtime/src/settings.ts` | Reads runtime settings from the environment. |
 | `apps/runtime/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
-| `apps/runtime/src/artifacts/` | Implements the artifact store. |
+| `apps/runtime/src/artifacts/` | Implements the artifact store and validates the artifact file format in `file-format.ts`. |
+| `apps/runtime/src/storage.ts` | Writes JSON files atomically. |
 | `apps/runtime/src/session-ports.ts` | Reads and writes saved session ports. |
 | `apps/browser/` | Runs the browser client, the join page, and built-in plugins. |
 | `apps/browser/src/core/` | Manages the owner connection. Saves drafts and instruction, and sends feedback. |

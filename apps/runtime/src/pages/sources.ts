@@ -8,7 +8,7 @@ import { ensure, OperationError } from '@humagent/core/errors';
 import type { SourceTarget } from '@humagent/core/ports';
 
 import { appTarget } from '#runtime/app-url';
-import type { Fallback } from '#runtime/listener';
+import type { Fallback } from '#runtime/http/listener';
 
 export { appUrl } from '#runtime/app-url';
 

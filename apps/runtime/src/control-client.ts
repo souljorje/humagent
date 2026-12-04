@@ -6,7 +6,7 @@ import { status } from '@humagent/core/agent';
 import { createAgentClient } from '@humagent/rpc-client/agent';
 
 import { artifactReader } from './artifacts/store';
-import { readRecord } from './record';
+import { readRecord } from './runtime-discovery';
 
 export async function connect(directory: string) {
   const record = readRecord(directory);

@@ -10,7 +10,7 @@ import { errorMessage, isArtifactId } from '@humagent/shared';
 
 import { writeJson } from '#runtime/storage';
 
-import { readArtifact } from './record';
+import { readArtifact } from './file-format';
 
 const CHANGED_DURING_READ = 'Artifact file changed during read';
 const EXPECTED_DIRECTORY = 'Expected a private artifact directory';

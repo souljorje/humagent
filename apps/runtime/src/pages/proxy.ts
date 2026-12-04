@@ -20,13 +20,13 @@ import { ensure, OperationError } from '@humagent/core/errors';
 
 import { appUrl, tryAppUrl } from '#runtime/app-url';
 import type { DocumentAssets } from '#runtime/assets';
-import { INVALID_ORIGIN } from '#runtime/auth';
+import { INVALID_ORIGIN } from '#runtime/http/auth';
 import {
   CONTENT_ENCODING_HEADER,
   CONTENT_LENGTH_HEADER,
   HTML_MIME,
   sendFailure,
-} from '#runtime/response';
+} from '#runtime/http/response';
 
 import {
   attachesDocument,
