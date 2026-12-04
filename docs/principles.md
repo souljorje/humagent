@@ -27,6 +27,8 @@ These principles constrain every change. [Architecture](architecture.md) describ
 ## One source of truth
 
 - Define each schema, operation, permission rule, and name once. Derive the other forms from it.
+- In code, give each repeated value one shared constant. This applies to versions, codes, messages, paths, header names, limits, and labels.
+- Read the supported Node.js and Bun versions from `engines` in `package.json`. Never write a version as a literal in code.
 - Validate the shape once, at the boundary. The domain checks meaning and limits. Do not check a rule twice.
 - Each kind of state has one writable owner:
 
@@ -52,6 +54,7 @@ These principles constrain every change. [Architecture](architecture.md) describ
 - A reconnecting client loads a fresh snapshot of the runtime's state. It does not depend on each notification.
 - Identify the stored format and the protocol version. Report unsupported or damaged data clearly, and keep it on disk. Never replace it with empty state.
 - Breaking changes are allowed. Do not add migrations, adapters, or compatibility copies.
+- Do not add compatibility code: fallbacks, aliases, deprecated fields, or handling for older data, protocols, or runtimes.
 
 ## Context and authority
 
