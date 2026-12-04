@@ -2,6 +2,7 @@ import {
   changeInput,
   continueChanges,
   LIMITS,
+  OUTCOME_LABELS,
   ownerContext,
 } from '@humagent/contracts/values';
 import type {
@@ -134,9 +135,9 @@ function captureReview(artifact: Artifact, input: ReviewInput) {
       .flatMap(({ reviews }) => reviews)
       .find(({ id }) => id === review.relatedTo);
     ensure(
-      original?.outcome?.state === 'needs-input' &&
+      original?.outcome?.state === 'blocked' &&
         original.context.page === review.context.page,
-      'Related review must answer Needs input on the same page',
+      `Related review must answer a ${OUTCOME_LABELS.blocked} review on the same page`,
     );
   }
   return review;

@@ -83,10 +83,10 @@ A resumed receipt keeps its ID. Before you repeat an action, check the submissio
 
 ## Complete work
 
-Check the changes. Report each **Needs input** or **Failed** outcome before you complete the receipt.
+Check the changes. Report each **Blocked** or **Failed** outcome before you complete the receipt.
 
 ```sh
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state needs-input --note 'Which wording?'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state blocked --note 'Which wording?'
 humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state failed --note 'Source unavailable.'
 humagent wait ARTIFACT --done RECEIPT
 ```

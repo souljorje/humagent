@@ -100,7 +100,7 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
       )
       .result();
   await report(reviews.comment.id, 'completed', 'Aligned.');
-  await report(reviews['text-edit'].id, 'needs-input', 'Which wording?');
+  await report(reviews['text-edit'].id, 'blocked', 'Which wording?');
   await report(reviews.form.id, 'failed', 'Missing data.');
   await humagent
     .run('wait', source, '--no-wait', '--done', delivery.receipt)
@@ -112,10 +112,9 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     name: 'Feedback outcomes',
   });
   await expect(results.getByText('Outcomes (4/4)')).toBeVisible();
-  await results.getByRole('button', { name: /Needs input/ }).click();
-  await expect(
-    page.getByRole('dialog').getByText(/Which wording/),
-  ).toBeVisible();
+  await results.getByRole('button', { name: /Blocked/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/Which wording/)).toBeVisible();
   await page.getByRole('button', { name: 'Reply with review' }).click();
   const reply = page.getByRole('textbox', { name: 'Comment' });
   await reply.fill('Use the short headline.');
@@ -126,13 +125,14 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
   await expect(results.getByRole('button', { name: /Completed/ })).toHaveCount(
     0,
   );
-  await expect(
-    results.getByRole('button', { name: /Needs input/ }),
-  ).toBeVisible();
+  await expect(results.getByRole('button', { name: /Blocked/ })).toBeVisible();
   await expect(results.getByRole('button', { name: /Failed/ })).toBeVisible();
   const receive = await humagent.wait(source, '--attempt', delivery.attempt);
   const next = delivered(await receive());
-  expect(next.feedback[0]?.reviews[0]?.relatedTo).toBe(reviews['text-edit'].id);
+  expect(next.feedback[0]?.reviews[0]).toMatchObject({
+    relatedTo: reviews['text-edit'].id,
+    targets: [{ id: 'headline' }],
+  });
 });
 
 test('CLI end releases a wait and keeps drafts for reopening or discard', async ({

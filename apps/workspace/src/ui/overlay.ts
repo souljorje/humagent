@@ -803,7 +803,7 @@ function replyToReview(view: Overlay) {
   const { review } = current;
   const context = view.page.route.context();
   if (
-    review.outcome?.state !== 'needs-input' ||
+    review.outcome?.state !== 'blocked' ||
     context.page !== review.context.page
   )
     return;
@@ -903,8 +903,7 @@ function updatePanel(view: Overlay) {
   remove.hidden = !editing || !current.draft;
   remove.disabled = !!blocked;
   detail.hidden = editing;
-  view.reply.hidden =
-    editing || current.review.outcome?.state !== 'needs-input';
+  view.reply.hidden = editing || current.review.outcome?.state !== 'blocked';
   view.reply.disabled =
     !!blocked ||
     (!editing && current.review.context.page !== view.page.route.address());

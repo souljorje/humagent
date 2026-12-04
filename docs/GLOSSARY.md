@@ -35,7 +35,7 @@ Change the glossary first when a name changes.
 | receipt | The exact work delivered to one processing attempt. |
 | outcome | A report for one accepted review or one submission's instruction. |
 | Completed | The agent applied the feedback. |
-| Needs input | The agent needs more information or a decision from the owner. |
+| Blocked | The agent cannot continue without the owner's response. The owner answers with new related feedback on the same target. |
 | Failed | The agent could not apply the feedback. |
 | Browse mode | The default mode. Page controls act normally. A tool can open through its trigger. |
 | Select mode | The mode in which a click on the page selects an element. Page clicks, presses, and releases do not reach the page. |

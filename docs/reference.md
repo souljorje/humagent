@@ -34,14 +34,14 @@ Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to re
 
 ```sh
 humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state completed
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state needs-input --note 'Which wording?'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state blocked --note 'Which wording?'
 humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --instruction SUBMISSION --state failed --note 'Source unavailable.'
 humagent release ARTIFACT --attempt ATTEMPT
 humagent transfer ARTIFACT --from ATTEMPT --to NEW_ATTEMPT --home DATA_DIRECTORY
-humagent query ARTIFACT --tool comment --state needs-input --limit 10
+humagent query ARTIFACT --tool comment --state blocked --limit 10
 ```
 
-Use either `--review REVIEW` or `--instruction SUBMISSION` per report. Use the receipt's attempt. Outcome states are **Completed**, **Needs input**, and **Failed**.
+Use either `--review REVIEW` or `--instruction SUBMISSION` per report. Use the receipt's attempt. Outcome states are **Completed**, **Blocked**, and **Failed**.
 
 A wait conflict includes `artifact`, `attempt`, `unfinishedReceipts`, and `waiting` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
 
@@ -61,10 +61,10 @@ humagent wait ARTIFACT --home .local/demo --no-open
 2. Double-click a different heading. Save a text edit.
 3. Enter an **Instruction**. Select **Send**. Close the tab.
 4. Stop the runtime with the second command. Run the third command with the demo's artifact ID.
-5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment and **Needs input** for the text edit.
+5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment. Report **Blocked** for the text edit.
 6. Report the instruction with `--done RECEIPT --no-wait`. Use the same data directory.
 7. Run the demo command again. Open **Give feedback** and inspect **Outcomes**.
-8. Open the **Needs input** result. Choose **Reply with review**. Save the reply and select **Send**.
+8. Open the **Blocked** result. Choose **Reply with review**. Save the reply. Select **Send**.
 9. Choose **Clear completed**. Run `clean ARTIFACT` with the same data directory to remove the other reported results.
 
 The demo preserves existing files under `demos/VERSION` in the data directory.
@@ -233,7 +233,7 @@ The optional `instruction` applies to all reviews in the submission. Report it o
 | `summary` | The title and items that the composer shows. `comment` is the human's text. |
 | `context` | The captured source, page, revision, title, and viewport size |
 | `data` | The tool data, such as form values. |
-| `relatedTo` | The original review ID when this review answers Needs input. |
+| `relatedTo` | The ID of the Blocked review that this review answers. |
 
 Run `humagent tools` for the meaning of each tool and how to apply its reviews.
 
@@ -277,5 +277,5 @@ Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP 
 | Queued | The runtime accepted the submission. |
 | Delivered | The agent acquired the work. |
 | Completed | The agent applied the feedback. |
-| Needs input | The agent needs an answer from the owner. |
+| Blocked | See [the glossary](GLOSSARY.md). |
 | Failed | The agent could not apply the feedback. |

@@ -105,7 +105,7 @@ export interface SavedReview extends Review {
 
 export const OUTCOME_LABELS = {
   completed: 'Completed',
-  'needs-input': 'Needs input',
+  blocked: 'Blocked',
   failed: 'Failed',
 } as const;
 
