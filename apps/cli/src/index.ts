@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { rpcError } from '@humagent/client/reply';
+import { rpcError } from '@humagent/rpc-client/reply';
 import {
   minimumRuntime,
   runtimeSupported,

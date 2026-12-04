@@ -10,6 +10,7 @@ Change the glossary first when a name changes.
 | agent | The AI coding agent that receives the feedback and changes the source. |
 | source | The HTML file or local app that the owner reviews. |
 | artifact | The durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
+| source binding | The link between an artifact and its current source. Rebind changes this link. |
 | runtime | The process that owns artifact state and serves the main and session origins. |
 | artifact store | The runtime component that reads and persists artifact records. |
 | page | The source as the browser shows it. |
@@ -17,6 +18,8 @@ Change the glossary first when a name changes.
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | actor | The authenticated agent or the authenticated owner. An owner actor identifies the artifact that its session can access. |
 | capability | An RPC method in the owner or agent namespace. |
+| rpc-client | The private `@humagent/rpc-client` package. It has separate agent and owner entries. |
+| rpc-server | The private `@humagent/rpc-server` package. It has the RPC handler entry. |
 | operation record | A durable entry that identifies an accepted Send, Confirm, or Reply and refers to its accepted detail. |
 | operation ID | The UUIDv7 that identifies one Send, Confirm, or Reply intent. |
 | operation deadline | The last time the runtime can accept an operation ID. See the [feedback lifecycle](architecture.md#feedback-lifecycle). |

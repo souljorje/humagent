@@ -17,9 +17,9 @@
         "@changesets/cli": "3.0.3",
         "@humagent/browser": "workspace:*",
         "@humagent/cli": "workspace:*",
-        "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
         "@humagent/core": "workspace:*",
+        "@humagent/rpc-client": "workspace:*",
         "@humagent/shared": "workspace:*",
         "@playwright/test": "1.65.1",
         "@types/bun": "1.4.5",
@@ -36,8 +36,8 @@
       "name": "@humagent/browser",
       "version": "0.0.0",
       "dependencies": {
-        "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
+        "@humagent/rpc-client": "workspace:*",
         "@humagent/shared": "workspace:*",
       },
     },
@@ -46,8 +46,8 @@
       "version": "0.0.0",
       "dependencies": {
         "@humagent/browser": "workspace:*",
-        "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
+        "@humagent/rpc-client": "workspace:*",
         "@humagent/runtime": "workspace:*",
         "@humagent/shared": "workspace:*",
         "zod": "4.6.7",
@@ -59,21 +59,12 @@
       "dependencies": {
         "@hono/node-server": "2.1.11",
         "@hono/node-ws": "1.3.2",
-        "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
         "@humagent/core": "workspace:*",
-        "@humagent/server": "workspace:*",
+        "@humagent/rpc-client": "workspace:*",
+        "@humagent/rpc-server": "workspace:*",
         "@humagent/shared": "workspace:*",
         "hono": "4.13.22",
-      },
-    },
-    "packages/client": {
-      "name": "@humagent/client",
-      "version": "0.0.0",
-      "dependencies": {
-        "@humagent/contracts": "workspace:*",
-        "@humagent/shared": "workspace:*",
-        "@orpc/client": "2.0.0-beta.54",
       },
     },
     "packages/contracts": {
@@ -95,8 +86,17 @@
         "@humagent/contracts": "workspace:*",
       },
     },
-    "packages/server": {
-      "name": "@humagent/server",
+    "packages/rpc-client": {
+      "name": "@humagent/rpc-client",
+      "version": "0.0.0",
+      "dependencies": {
+        "@humagent/contracts": "workspace:*",
+        "@humagent/shared": "workspace:*",
+        "@orpc/client": "2.0.0-beta.54",
+      },
+    },
+    "packages/rpc-server": {
+      "name": "@humagent/rpc-server",
       "version": "0.0.0",
       "dependencies": {
         "@humagent/contracts": "workspace:*",
@@ -154,15 +154,15 @@
 
     "@humagent/cli": ["@humagent/cli@workspace:apps/cli"],
 
-    "@humagent/client": ["@humagent/client@workspace:packages/client"],
-
     "@humagent/contracts": ["@humagent/contracts@workspace:packages/contracts"],
 
     "@humagent/core": ["@humagent/core@workspace:packages/core"],
 
-    "@humagent/runtime": ["@humagent/runtime@workspace:apps/runtime"],
+    "@humagent/rpc-client": ["@humagent/rpc-client@workspace:packages/rpc-client"],
 
-    "@humagent/server": ["@humagent/server@workspace:packages/server"],
+    "@humagent/rpc-server": ["@humagent/rpc-server@workspace:packages/rpc-server"],
+
+    "@humagent/runtime": ["@humagent/runtime@workspace:apps/runtime"],
 
     "@humagent/shared": ["@humagent/shared@workspace:packages/shared"],
 

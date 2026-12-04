@@ -8,8 +8,8 @@
   },
   "dependencies": {
     "@humagent/browser": "workspace:*",
-    "@humagent/client": "workspace:*",
     "@humagent/contracts": "workspace:*",
+    "@humagent/rpc-client": "workspace:*",
     "@humagent/runtime": "workspace:*",
     "@humagent/shared": "workspace:*",
     "zod": "4.6.7"

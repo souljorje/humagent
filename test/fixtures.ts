@@ -8,13 +8,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createAgentClient } from '@humagent/client';
-import { createOwnerClient } from '@humagent/client/owner';
 import type {
   OpenedArtifact,
   OpenOnlyResult,
   WaitEvent,
 } from '@humagent/contracts/wire';
+import { createAgentClient } from '@humagent/rpc-client/agent';
+import { createOwnerClient } from '@humagent/rpc-client/owner';
 
 const local = fileURLToPath(new URL('../.local/', import.meta.url));
 export const cli = fileURLToPath(

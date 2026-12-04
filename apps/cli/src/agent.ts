@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { Client } from '@humagent/client';
 import {
   type AgentInput,
   type AgentName,
@@ -9,6 +8,7 @@ import {
   cliFlagName,
 } from '@humagent/contracts/capabilities';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
+import type { Client } from '@humagent/rpc-client/agent';
 import { MANIFEST } from '@humagent/runtime/assets';
 import { connect, offlineStatus } from '@humagent/runtime/client';
 import { readRecord, waitForRelease } from '@humagent/runtime/record';

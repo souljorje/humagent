@@ -14,8 +14,8 @@
     "./variables.css": "./src/ui/kit/variables.css"
   },
   "dependencies": {
-    "@humagent/client": "workspace:*",
     "@humagent/contracts": "workspace:*",
+    "@humagent/rpc-client": "workspace:*",
     "@humagent/shared": "workspace:*"
   }
 }

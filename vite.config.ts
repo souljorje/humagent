@@ -4,7 +4,7 @@ import { dts } from 'rolldown-plugin-dts';
 import { defineConfig, type Plugin } from 'vite';
 
 const browserSource =
-  /^(?:apps\/browser\/src\/|packages\/shared\/src\/|packages\/contracts\/src\/wire\.ts$|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
+  /^(?:apps\/browser\/src\/|packages\/shared\/src\/|packages\/contracts\/src\/wire\.ts$|packages\/rpc-client\/src\/(?:owner|request|reply)\.ts$)/;
 const browserDependencies =
   /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:@orpc\/(?:client|shared)|@standard-server\/(?:core|fetch|shared))\//;
 

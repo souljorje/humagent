@@ -301,7 +301,7 @@
     },
     {
       "files": [
-        "packages/client/src/**"
+        "packages/rpc-client/src/**"
       ],
       "rules": {
         "typescript/consistent-type-imports": [
@@ -344,7 +344,7 @@
     },
     {
       "files": [
-        "packages/server/src/**"
+        "packages/rpc-server/src/**"
       ],
       "rules": {
         "typescript/consistent-type-imports": [
@@ -412,8 +412,8 @@
                   "!@hono/node-server",
                   "!@hono/node-ws",
                   "!#runtime/**",
-                  "!@humagent/client",
-                  "!@humagent/server/rpc",
+                  "!@humagent/rpc-client/agent",
+                  "!@humagent/rpc-server/rpc",
                   "!@humagent/core/artifact",
                   "!@humagent/core/errors",
                   "!@humagent/core/access",
@@ -465,7 +465,7 @@
                   "!@humagent/shared",
                   "!@humagent/shared/operation-id",
                   "!#browser/**",
-                  "!@humagent/client/owner",
+                  "!@humagent/rpc-client/owner",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/capabilities",
                   "./..",
@@ -524,8 +524,8 @@
                   "!@humagent/shared",
                   "!node:*",
                   "!zod/mini",
-                  "!@humagent/client",
-                  "!@humagent/client/reply",
+                  "!@humagent/rpc-client/agent",
+                  "!@humagent/rpc-client/reply",
                   "!@humagent/runtime/assets",
                   "!@humagent/runtime/client",
                   "!@humagent/runtime/record",

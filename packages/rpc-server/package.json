@@ -1,16 +1,16 @@
 {
-  "name": "@humagent/client",
+  "name": "@humagent/rpc-server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/client.ts",
-    "./owner": "./src/owner.ts",
-    "./reply": "./src/reply.ts"
+    "./rpc": "./src/rpc.ts"
   },
   "dependencies": {
     "@humagent/contracts": "workspace:*",
+    "@humagent/core": "workspace:*",
     "@humagent/shared": "workspace:*",
-    "@orpc/client": "2.0.0-beta.54"
+    "@orpc/server": "2.0.0-beta.54",
+    "hono": "4.13.22"
   }
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { APP_NAME, type Health, HEALTH_PATH } from '@humagent/contracts/local';
-import { registerRpc } from '@humagent/server/rpc';
+import { registerRpc } from '@humagent/rpc-server/rpc';
 import { Hono } from 'hono';
 
 import { fail, JSON_HEADERS, notFound } from '#runtime/response';

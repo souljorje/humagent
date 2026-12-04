@@ -8,7 +8,7 @@
   "include": [
     "apps/browser/src",
     "examples/index.ts",
-    "packages/client/src",
-    "packages/server/src"
+    "packages/rpc-client/src",
+    "packages/rpc-server/src"
   ]
 }

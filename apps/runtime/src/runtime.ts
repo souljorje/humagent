@@ -17,7 +17,7 @@ import type {
   Waiter,
   WaitSignal,
 } from '@humagent/core/ports';
-import { registerRpc } from '@humagent/server/rpc';
+import { registerRpc } from '@humagent/rpc-server/rpc';
 
 import { openStore } from './artifacts/store';
 import { type Assets, loadAssets } from './assets';

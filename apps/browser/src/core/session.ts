@@ -1,4 +1,3 @@
-import { createOwnerClient, type OwnerClient } from '@humagent/client/owner';
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type {
   LiveMessage,
@@ -13,6 +12,10 @@ import {
   LIVE_PROTOCOL,
   OWNER_POLICY_CLOSE,
 } from '@humagent/contracts/wire';
+import {
+  createOwnerClient,
+  type OwnerClient,
+} from '@humagent/rpc-client/owner';
 import {
   AGENT_STATES,
   errorMessage,
