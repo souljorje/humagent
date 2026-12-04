@@ -1,10 +1,12 @@
-import { type Artifact, storedArtifact } from '@humagent/contracts/schemas';
-import { cloneJson } from '@humagent/contracts/values';
-import { ensure } from '@humagent/server/validation';
+import {
+  type Artifact,
+  ARTIFACT_FORMAT,
+  artifactFile,
+} from '@humagent/contracts/schemas';
+import { validateJson } from '@humagent/shared';
 
+import { ensure } from '#local/errors';
 import { object } from '#local/validation';
-
-export const FORMAT = 9;
 
 function unique(values: readonly string[]) {
   return new Set(values).size === values.length;
@@ -50,30 +52,38 @@ function validateReferences({
   }
 }
 
+// Stored reviews have the same depth budget at either position.
+function reviewRoot(path: readonly (string | number)[]) {
+  return (
+    path[0] === 'artifact' &&
+    ((path.length === 3 &&
+      path[1] === 'drafts' &&
+      typeof path[2] === 'number') ||
+      (path.length === 5 &&
+        path[1] === 'submissions' &&
+        typeof path[2] === 'number' &&
+        path[3] === 'reviews' &&
+        typeof path[4] === 'number'))
+  );
+}
+
 export function readArtifact(file: unknown, id: string): Artifact {
   object(file, 'Artifact file');
   ensure(
-    file.format === FORMAT,
-    'Unsupported artifact format. Expected format ' + FORMAT,
+    Object.getOwnPropertyDescriptor(file, 'format')?.value === ARTIFACT_FORMAT,
+    'Unsupported artifact format. Expected format ' + ARTIFACT_FORMAT,
   );
-  const value = file.artifact;
-  object(value, 'Stored artifact');
-  if (Array.isArray(value.drafts))
-    value.drafts.forEach((item: unknown) => cloneJson(item));
-  if (Array.isArray(value.submissions))
-    for (const submission of value.submissions) {
-      object(submission, 'Stored submission');
-      if (Array.isArray(submission.reviews))
-        submission.reviews.forEach((item: unknown) => cloneJson(item));
-    }
-  const parsed = storedArtifact.safeParse(value);
+  validateJson(file, reviewRoot);
+  object(file.artifact, 'Stored artifact');
+  const parsed = artifactFile.safeParse(file);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     throw new Error(
-      `Invalid stored artifact at ${issue?.path.join('.') || 'root'}. ${issue?.message ?? ''}`,
+      `Invalid stored artifact at ${issue?.path.slice(1).join('.') || 'root'}. ${issue?.message ?? ''}`,
     );
   }
-  ensure(parsed.data.id === id, 'Artifact ID does not match the filename');
-  validateReferences(parsed.data);
-  return parsed.data;
+  const { artifact } = parsed.data;
+  ensure(artifact.id === id, 'Artifact ID does not match the filename');
+  validateReferences(artifact);
+  return artifact;
 }

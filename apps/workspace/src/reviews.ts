@@ -1,11 +1,11 @@
+import type { SavedReview, Target } from '@humagent/contracts/schemas';
+import type { OwnerSnapshot } from '@humagent/contracts/wire';
 import {
   changeInput,
   cloneJson,
   errorMessage,
   hasValidChangeTargets,
-} from '@humagent/contracts/values';
-import type { SavedReview, Target } from '@humagent/contracts/values';
-import type { OwnerSnapshot } from '@humagent/contracts/wire';
+} from '@humagent/shared';
 
 import { FORM_TOOL } from '#workspace/core/keyed';
 import {

@@ -1,10 +1,15 @@
-import { rpcErrors, rpcErrorStatuses } from '@humagent/contracts/errors';
-import { contract, type Name } from '@humagent/contracts/operations';
-import { cloneJson, errorMessage } from '@humagent/contracts/values';
 import {
+  type ErrorCode,
+  rpcErrors,
+  rpcErrorStatuses,
+} from '@humagent/contracts/errors';
+import { contract, type Name } from '@humagent/contracts/operations';
+import {
+  privateHeaders,
   PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
+  protocolHeaders,
   RPC_PATH,
 } from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
@@ -28,11 +33,11 @@ import {
 } from '@humagent/core/lifecycle';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import { rebind } from '@humagent/core/sources';
+import { cloneJson, errorMessage, OperationError } from '@humagent/shared';
 import { implement, ORPCError } from '@orpc/server';
 import { BodyLimitPlugin, RPCHandler } from '@orpc/server/fetch';
 import type { Env, Hono } from 'hono';
 
-import { notFound, protocolHeaders } from './http';
 import { rpcFailure } from './rpc-errors';
 import { waitEvents } from './wait';
 
@@ -137,7 +142,7 @@ export function registerRpc<E extends Env>(
           const { context, path, decodeInput } = options;
           const actor = authenticate(context.request);
           // oRPC has matched one procedure in the flat contract.
-          authorize(path[0] as Name, actor);
+          authorize(context.ports, path[0] as Name, actor);
           checkHeaders(context.request);
           return await next({
             ...options,
@@ -156,10 +161,12 @@ export function registerRpc<E extends Env>(
       prefix: RPC_PATH,
       context: { ports, request: req.raw },
     });
-    if (!result.matched) notFound();
-    result.response.headers.set('cache-control', 'no-store');
-    result.response.headers.set('x-content-type-options', 'nosniff');
-    for (const [key, value] of Object.entries(protocolHeaders))
+    if (!result.matched)
+      throw new OperationError<ErrorCode>('NOT_FOUND', 'Not found');
+    for (const [key, value] of Object.entries({
+      ...privateHeaders,
+      ...protocolHeaders,
+    }))
       result.response.headers.set(key, value);
     return result.response;
   });

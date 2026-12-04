@@ -12,10 +12,10 @@ import {
   LIVE_PROTOCOL,
   OWNER_KEY_HEADER,
 } from '@humagent/contracts/wire';
-import { ensure, Failure } from '@humagent/server/validation';
 
 import { appUrl, tryAppUrl } from '#local/app-url';
 import type { DocumentAssets } from '#local/assets';
+import { ensure, OperationError } from '#local/errors';
 import { sendFailure } from '#local/response';
 
 import { attachesDocument, digest, inject } from './documents';
@@ -154,7 +154,9 @@ interface Reply {
 }
 
 const upstreamFailure = (error: unknown, message: string) =>
-  error instanceof Failure ? error : new Failure(502, 'UPSTREAM', message);
+  error instanceof OperationError
+    ? error
+    : new OperationError('UPSTREAM', message);
 
 /** Keep a redirect on the session origin. `appUrl` applies the loopback rule. */
 function redirectLocation(location: string, { origin, page }: Reply) {
@@ -164,7 +166,6 @@ function redirectLocation(location: string, { origin, page }: Reply) {
     redirect && target?.origin === new URL(page).origin,
     'Redirect leaves configured local application',
     'UPSTREAM_REDIRECT',
-    502,
   );
   return origin + target.pathname + target.search + redirect.hash;
 }
@@ -236,7 +237,6 @@ async function proxyApplication(
     read || req.headers.origin === undefined || req.headers.origin === origin,
     'Invalid origin',
     'FORBIDDEN',
-    403,
   );
   const attach =
     req.method !== 'HEAD' && attachesDocument(req.headers['sec-fetch-dest']);
@@ -285,7 +285,7 @@ async function proxyApplication(
   });
   request.on('timeout', () =>
     request.destroy(
-      new Failure(502, 'UPSTREAM', 'Local application timed out'),
+      new OperationError('UPSTREAM', 'Local application timed out'),
     ),
   );
   request.on('error', (error) => {
@@ -343,7 +343,7 @@ function upgradeApplication(
   socket: Duplex,
   head: Buffer,
 ) {
-  ensure(req.headers.origin === origin, 'Invalid origin', 'FORBIDDEN', 403);
+  ensure(req.headers.origin === origin, 'Invalid origin', 'FORBIDDEN');
   const protocols = req.headers['sec-websocket-protocol']
     ?.split(',')
     .map((value) => value.trim())

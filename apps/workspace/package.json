@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@humagent/client": "workspace:*",
-    "@humagent/contracts": "workspace:*"
+    "@humagent/contracts": "workspace:*",
+    "@humagent/shared": "workspace:*"
   }
 }

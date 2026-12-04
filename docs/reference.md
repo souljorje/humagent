@@ -249,7 +249,7 @@ The server checks the envelope and the limits only. It stores `data` as JSON and
 | Comment and instruction | 4,000 characters each |
 | Target text field and text edit | 50,000 characters each |
 
-The server rejects `__proto__`, `constructor`, and `prototype` keys at every depth. The artifact limits are in `packages/contracts/src/values/limits.ts`.
+The RPC decoder and artifact reader reject `__proto__`, `constructor`, and `prototype` keys at every depth. The artifact limits are in `packages/shared/src/limits.ts`.
 
 ## Targets and revisions
 

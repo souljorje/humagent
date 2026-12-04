@@ -1,12 +1,11 @@
-import type { ObjectValue } from '@humagent/contracts/values';
-import { ensure } from '@humagent/server/validation';
+import type { ObjectValue } from '@humagent/contracts/schemas';
+import { isObjectValue } from '@humagent/shared';
+
+import { ensure } from '#local/errors';
 
 export function object(
   value: unknown,
   name = 'Value',
 ): asserts value is ObjectValue {
-  ensure(
-    value !== null && typeof value === 'object' && !Array.isArray(value),
-    `${name} must be an object`,
-  );
+  ensure(isObjectValue(value), `${name} must be an object`);
 }

@@ -43,7 +43,7 @@ Formatting, lint, and build can run together. Type checks and fast tests run aft
 
 `bun run build` writes `dist/client`, `dist/node`, and `dist/examples` with Vite. The public protocol declarations live in `dist/node`.
 
-`tsconfig.json` checks the local runtime, CLI, and public protocol. `tsconfig.client.json` checks the browser, demo, and portable transport. Core and contracts each have a separate configuration. `tsconfig.test.json` checks all source, the tests, and the build configuration.
+`tsconfig.json` checks the local runtime, CLI, public protocol, and example build configuration. `tsconfig.client.json` checks the browser, demo, and portable server with Web types. Core, contracts, and shared have separate configurations. `tsconfig.test.json` checks all source, the tests, and the build configuration.
 
 ## Architecture
 

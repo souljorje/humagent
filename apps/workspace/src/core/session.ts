@@ -1,9 +1,6 @@
 import { createOwnerClient, type OwnerClient } from '@humagent/client/owner';
-import { RpcError } from '@humagent/client/reply';
 import type { Input } from '@humagent/contracts/operations';
-import { errorMessage } from '@humagent/contracts/values';
 import {
-  AGENT_STATES,
   LIVE_HEARTBEAT_MS,
   LIVE_KEY_PREFIX,
   LIVE_PATH,
@@ -13,6 +10,7 @@ import {
   type OwnerBootstrap,
   type OwnerSnapshot,
 } from '@humagent/contracts/wire';
+import { AGENT_STATES, errorMessage, OperationError } from '@humagent/shared';
 
 import { type Signal, signal } from '#workspace/signal';
 
@@ -77,9 +75,9 @@ function liveMessage(value: unknown): LiveMessage | undefined {
   }
 }
 
-function terminal(error: unknown): error is RpcError {
+function terminal(error: unknown): error is OperationError {
   return (
-    error instanceof RpcError &&
+    error instanceof OperationError &&
     ([401, 403, 410].includes(error.status ?? 0) ||
       (error.status === 404 && error.code === 'NOT_FOUND'))
   );
@@ -215,12 +213,12 @@ async function performWrite<T extends OwnerSnapshot>(
     const detail = errorMessage(cause);
     const message = controller.signal.aborted
       ? 'The request timed out.'
-      : cause instanceof RpcError &&
+      : cause instanceof OperationError &&
           cause.status === 404 &&
           cause.code === 'NOT_FOUND'
         ? GONE
         : detail || 'The request failed.';
-    if (cause instanceof RpcError && cause.code === 'ENDED') {
+    if (cause instanceof OperationError && cause.code === 'ENDED') {
       runtime.error.set(message);
       checkAccess(runtime);
     } else if (terminal(cause) && runtime.connection() !== 'stopped')
@@ -316,7 +314,11 @@ export function ownerSession(
         try {
           return await client.confirm(input, options);
         } catch (error) {
-          if (error instanceof RpcError && error.status && error.status < 500)
+          if (
+            error instanceof OperationError &&
+            error.status &&
+            error.status < 500
+          )
             refused();
           throw error;
         }
@@ -341,7 +343,11 @@ export function ownerSession(
             settle();
             return reply;
           } catch (error) {
-            if (error instanceof RpcError && error.status && error.status < 500)
+            if (
+              error instanceof OperationError &&
+              error.status &&
+              error.status < 500
+            )
               settle();
             throw error;
           }

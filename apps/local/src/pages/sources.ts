@@ -4,8 +4,8 @@ import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
 import type { Artifact } from '@humagent/core/artifact';
-import { ensure, Failure } from '@humagent/server/validation';
 
+import { ensure, OperationError } from '#local/errors';
 import type { Fallback } from '#local/listener';
 
 export { appUrl } from '#local/app-url';
@@ -31,16 +31,16 @@ export function sourceFileError(error: unknown): never {
   switch ((error as NodeJS.ErrnoException)?.code) {
     case 'ENOENT':
     case 'ENOTDIR':
-      throw new Failure(404, 'NOT_FOUND', 'File not found');
+      throw new OperationError('NOT_FOUND', 'File not found');
     case 'EPERM':
     case 'EACCES':
-      throw new Failure(403, 'FORBIDDEN', 'File access denied');
+      throw new OperationError('FORBIDDEN', 'File access denied');
     case 'EISDIR':
-      throw new Failure(400, 'INVALID_INPUT', 'Expected a file');
+      throw new OperationError('INVALID_INPUT', 'Expected a file');
     case 'ERR_INVALID_ARG_VALUE':
     case 'ELOOP':
     case 'ENAMETOOLONG':
-      throw new Failure(400, 'INVALID_PATH', 'Invalid file path');
+      throw new OperationError('INVALID_PATH', 'Invalid file path');
     default:
       throw error;
   }
@@ -64,7 +64,6 @@ export function sourceRoot(file: string, directory: string) {
       (!within(directory, root) || within(path.join(directory, 'demos'), root)),
     'Use a public source directory outside Humagent private state',
     'FORBIDDEN',
-    403,
   );
   return root;
 }

@@ -1,4 +1,4 @@
-import { LIMITS } from '@humagent/contracts/values';
+import { LIMITS } from '@humagent/shared';
 
 import type { PluginApi } from '#workspace/plugin-api';
 import { isText } from '#workspace/text';

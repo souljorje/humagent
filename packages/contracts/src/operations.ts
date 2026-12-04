@@ -6,30 +6,40 @@ import {
   type InferContractRouterOutputs,
   oc,
   type RouterContractClient,
+  type Schema,
   type as trustedOutput,
 } from '@orpc/contract';
 import * as z from 'zod/mini';
 
 import { rpcErrors } from './errors';
+import type { Infer, ReadonlyData } from './infer';
 import {
   acceptance,
+  agentView,
+  checkedJson,
+  cleanResult,
   draftVersion,
+  endedView,
   feedbackMode,
   identifier,
-  jsonValue,
   marker,
   outcomeState,
+  ownerSnapshot,
+  queryResult,
+  queryState,
   reviewInput,
+  reviewReply,
+  sendReply,
+  statusResult,
+  stopResult,
+  type WaitEvent,
   waitEvent,
 } from './schemas';
-import {
-  type AgentView,
-  OUTCOME_LABELS,
-  type OutcomeState,
-  type OwnerSnapshot,
-  type QueryResult,
-  type StatusResult,
-} from './values/index';
+
+function reply<S extends z.ZodMiniType>(_schema: S) {
+  // Application projections already have the contract's output shape.
+  return trustedOutput<Infer<S>>((output) => output);
+}
 
 interface CliOptions<Field extends string = string> {
   readonly positional?: { readonly field: Field };
@@ -66,7 +76,10 @@ function capability<S extends z.ZodMiniObject, O extends AnySchema>(
   description: string,
   cli?: CliOptions<Extract<keyof S['shape'], string>>,
 ) {
-  return oc.input(input).output(output).meta(describe({ description, cli }));
+  return oc
+    .input(input as Schema<ReadonlyData<z.input<S>>, ReadonlyData<z.output<S>>>)
+    .output(output)
+    .meta(describe({ description, cli }));
 }
 
 export const contract = oc.errors(rpcErrors).router({
@@ -91,7 +104,7 @@ export const contract = oc.errors(rpcErrors).router({
         }),
       ),
     }),
-    asyncIteratorObject(waitEvent),
+    asyncIteratorObject(waitEvent as Schema<WaitEvent, WaitEvent>),
     'Open an HTML file or localhost app, complete a receipt, and wait for feedback.',
     {
       positional: { field: 'source' },
@@ -107,7 +120,7 @@ export const contract = oc.errors(rpcErrors).router({
     z.strictObject({
       artifact: z.optional(artifact()),
     }),
-    trustedOutput<StatusResult>(),
+    reply(statusResult),
     'Show all artifacts or one artifact.',
     { positional: { field: 'artifact' } },
   ),
@@ -120,7 +133,7 @@ export const contract = oc.errors(rpcErrors).router({
           z.meta({ description: 'Discard drafts and the draft instruction.' }),
         ),
     }),
-    trustedOutput<AgentView & { readonly ended: true }>(),
+    reply(endedView),
     'End an artifact and retain accepted work.',
     {
       positional: { field: 'artifact' },
@@ -129,7 +142,7 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   clean: capability(
     z.strictObject({ artifact: z.optional(artifact()) }),
-    trustedOutput<{ readonly removed: number }>(),
+    reply(cleanResult),
     'Remove reported work and empty ended artifacts.',
     { positional: artifactPosition },
   ),
@@ -141,7 +154,7 @@ export const contract = oc.errors(rpcErrors).router({
       ),
       network: networkFlag,
     }),
-    trustedOutput<AgentView>(),
+    reply(agentView),
     'Bind an artifact to a new source.',
     {
       positional: artifactPosition,
@@ -169,7 +182,7 @@ export const contract = oc.errors(rpcErrors).router({
         .optional(z.string())
         .check(z.meta({ description: 'Note for the owner' })),
     }),
-    trustedOutput<AgentView>(),
+    reply(agentView),
     'Report an outcome for one review or instruction in a receipt.',
     {
       positional: artifactPosition,
@@ -191,7 +204,7 @@ export const contract = oc.errors(rpcErrors).router({
         z.meta({ description: 'Replacement attempt ID from the conflict' }),
       ),
     }),
-    trustedOutput<AgentView>(),
+    reply(agentView),
     'Transfer unfinished work to a new processing attempt.',
     {
       positional: artifactPosition,
@@ -203,7 +216,7 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   release: capability(
     z.strictObject({ artifact: artifact(), attempt: attempt() }),
-    trustedOutput<AgentView>(),
+    reply(agentView),
     'Release a processing attempt and return unfinished work to the queue.',
     { positional: artifactPosition, flags: [attemptFlag] },
   ),
@@ -217,12 +230,7 @@ export const contract = oc.errors(rpcErrors).router({
         .optional(identifier)
         .check(z.meta({ description: 'Filter by tool ID' })),
       state: z
-        .optional(
-          z.enum([
-            ...(Object.keys(OUTCOME_LABELS) as OutcomeState[]),
-            'pending',
-          ]),
-        )
+        .optional(queryState)
         .check(z.meta({ description: 'Filter by outcome or pending work' })),
       limit: z
         .optional(pageNumber)
@@ -233,7 +241,7 @@ export const contract = oc.errors(rpcErrors).router({
         .optional(pageNumber)
         .check(z.meta({ description: 'Next cursor from the previous result' })),
     }),
-    trustedOutput<QueryResult>(),
+    reply(queryResult),
     'Read a bounded page of accepted work.',
     {
       positional: artifactPosition,
@@ -248,7 +256,7 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   stop: capability(
     z.strictObject({}),
-    trustedOutput<{ readonly stopped: true }>(),
+    reply(stopResult),
     'Stop the server and retain saved artifacts.',
     {},
   ),
@@ -257,9 +265,9 @@ export const contract = oc.errors(rpcErrors).router({
       review: reviewInput,
       key: z.optional(z.string()),
       marker: z.optional(marker),
-      local: z.optional(jsonValue),
+      local: z.optional(checkedJson),
     }),
-    trustedOutput<OwnerSnapshot & { readonly reviewId: string }>(),
+    reply(reviewReply),
     'Save a draft in the current session.',
   ),
   confirm: capability(
@@ -269,37 +277,37 @@ export const contract = oc.errors(rpcErrors).router({
       previous: z.optional(draftVersion),
       review: reviewInput,
     }),
-    trustedOutput<OwnerSnapshot & { readonly reviewId: string }>(),
+    reply(reviewReply),
     'Confirm one interaction in the current feedback mode.',
   ),
   setMode: capability(
     z.strictObject({ mode: feedbackMode }),
-    trustedOutput<OwnerSnapshot>(),
+    reply(ownerSnapshot),
     'Set the feedback mode for this artifact.',
   ),
   removeDraft: capability(
     z.strictObject({ id: nonempty() }),
-    trustedOutput<OwnerSnapshot>(),
+    reply(ownerSnapshot),
     'Remove a pending draft from the current session.',
   ),
   setInstruction: capability(
     z.strictObject({ instruction: z.string() }),
-    trustedOutput<OwnerSnapshot>(),
+    reply(ownerSnapshot),
     'Set the instruction for the next Send.',
   ),
   send: capability(
     acceptance,
-    trustedOutput<OwnerSnapshot & { readonly submission: string }>(),
+    reply(sendReply),
     'Accept the selected draft versions and applicable instruction.',
   ),
   clearCompleted: capability(
     z.strictObject({}),
-    trustedOutput<OwnerSnapshot>(),
+    reply(ownerSnapshot),
     'Clear Completed outcomes from this artifact.',
   ),
   view: capability(
     z.strictObject({}),
-    trustedOutput<OwnerSnapshot>(),
+    reply(ownerSnapshot),
     'Read the current owner view.',
   ),
 });

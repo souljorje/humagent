@@ -1,22 +1,4 @@
-import type { ArtifactErrorCode } from './types';
-
-export class Failure extends Error {
-  constructor(
-    readonly code: ArtifactErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'Failure';
-  }
-}
-
-export function ensure(
-  value: unknown,
-  message: string,
-  code: ArtifactErrorCode = 'INVALID_INPUT',
-): asserts value {
-  if (!value) throw new Failure(code, message);
-}
+import { ensure } from '#errors';
 
 export function text(
   value: string,

@@ -1,14 +1,10 @@
-import type { Artifact, Delivery } from '@humagent/contracts/schemas';
+import type { Input } from '@humagent/contracts/operations';
 import type {
-  AcceptanceIntent,
-  Confirmation,
-  FeedbackMode,
-  Json,
-  MarkerPosition,
+  Artifact,
+  Delivery,
   Outcome,
-  ReviewInput,
   Source,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
 
 export type FeedbackDelivery = Omit<Delivery, 'artifact'>;
 
@@ -24,28 +20,17 @@ export type ArtifactDetails = Pick<
   'id' | 'title' | 'source' | 'sessionKey' | 'createdAt'
 >;
 
-export interface Report {
-  readonly attempt: string;
-  readonly receipt: string;
-  readonly review?: string;
-  readonly instruction?: string;
+export type Report = Omit<Input<'report'>, 'artifact' | keyof Outcome> & {
   readonly outcome: Outcome;
-}
+};
 
 type Transitions =
-  | {
-      readonly type: 'saveDraft';
-      readonly id: string;
-      readonly review: ReviewInput;
-      readonly key?: string;
-      readonly marker?: MarkerPosition;
-      readonly local?: Json;
-    }
-  | ({ readonly type: 'confirm' } & Confirmation)
-  | { readonly type: 'setMode'; readonly mode: FeedbackMode }
-  | { readonly type: 'removeDraft'; readonly id: string }
-  | { readonly type: 'setInstruction'; readonly instruction: string }
-  | ({ readonly type: 'send' } & AcceptanceIntent)
+  | ({ readonly type: 'saveDraft'; readonly id: string } & Input<'saveDraft'>)
+  | ({ readonly type: 'confirm' } & Input<'confirm'>)
+  | ({ readonly type: 'setMode' } & Input<'setMode'>)
+  | ({ readonly type: 'removeDraft' } & Input<'removeDraft'>)
+  | ({ readonly type: 'setInstruction' } & Input<'setInstruction'>)
+  | ({ readonly type: 'send' } & Input<'send'>)
   | { readonly type: 'claim'; readonly attempt: string }
   | {
       readonly type: 'take';
@@ -58,8 +43,9 @@ type Transitions =
       readonly attempt?: string;
     }
   | ({ readonly type: 'report' } & Report)
-  | { readonly type: 'release'; readonly attempt: string; readonly to?: string }
-  | { readonly type: 'end'; readonly discard?: boolean }
+  | ({ readonly type: 'release' } & Pick<Input<'release'>, 'attempt'> &
+      Partial<Pick<Input<'transfer'>, 'to'>>)
+  | ({ readonly type: 'end' } & Pick<Input<'end'>, 'discard'>)
   | {
       readonly type: 'clean';
       readonly completedOnly?: boolean;
@@ -77,29 +63,9 @@ export type Write = Transitions & { readonly at: number };
 
 export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
 
-export type ArtifactErrorCode =
-  | 'DRAFT_NOT_FOUND'
-  | 'EMPTY_SEND'
-  | 'ENDED'
-  | 'INVALID_INPUT'
-  | 'INVALID_SELECTION'
-  | 'OPERATION_CONFLICT'
-  | 'SESSION_FULL'
-  | 'STALE_ATTEMPT'
-  | 'STALE_DRAFT'
-  | 'STALE_MODE'
-  | 'STALE_RECEIPT';
-
-export type Result =
-  | {
-      readonly ok: true;
-      readonly artifact: Artifact | null;
-      readonly reviewId?: string;
-      readonly submission?: string;
-      readonly delivery?: FeedbackDelivery;
-    }
-  | {
-      readonly ok: false;
-      readonly code: ArtifactErrorCode;
-      readonly message: string;
-    };
+export interface Result {
+  readonly artifact: Artifact | null;
+  readonly reviewId?: string;
+  readonly submission?: string;
+  readonly delivery?: FeedbackDelivery;
+}

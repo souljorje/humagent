@@ -17,6 +17,8 @@
     "apps/local/src",
     "packages/contracts/src",
     "packages/core/src",
-    "src"
+    "packages/shared/src",
+    "src",
+    "examples/vite.config.ts"
   ]
 }

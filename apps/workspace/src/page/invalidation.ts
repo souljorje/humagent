@@ -1,4 +1,4 @@
-import type { Target } from '@humagent/contracts/values';
+import type { Target } from '@humagent/contracts/schemas';
 
 import { containsMatch } from './mutations';
 

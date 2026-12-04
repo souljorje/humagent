@@ -1,13 +1,12 @@
-import type {
-  AttemptConflict,
-  OpenedArtifact,
-  WaitResult,
-} from '@humagent/contracts/schemas';
+import type { Roles } from '@humagent/contracts/roles';
 import type {
   ArtifactReadError,
+  AttemptConflict,
   LiveSnapshot,
+  OpenedArtifact,
   Source,
-} from '@humagent/contracts/values';
+  WaitResult,
+} from '@humagent/contracts/schemas';
 
 import type { Artifact } from '#artifact';
 
@@ -88,6 +87,7 @@ export interface RuntimeControl {
 }
 
 export interface ApplicationPorts {
+  readonly roles: Roles;
   readonly storage: ArtifactStorage;
   readonly notifications: Notifications;
   readonly sources: Sources;

@@ -1,15 +1,15 @@
-import {
-  errorMessage,
-  formTool,
-  LIMITS,
-  OUTCOME_LABELS,
-} from '@humagent/contracts/values';
 import type {
   AcceptedReview,
   Context,
   MarkerPosition,
   SavedReview,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
+import {
+  errorMessage,
+  formTool,
+  LIMITS,
+  OUTCOME_LABELS,
+} from '@humagent/shared';
 
 import { comment } from '#workspace/comment';
 import {

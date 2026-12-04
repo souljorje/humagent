@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fail, JSON_HEADERS, notFound } from '@humagent/server/http';
+import type { Health } from '@humagent/contracts/local';
 import { registerRpc } from '@humagent/server/rpc';
 import { Hono } from 'hono';
+
+import { fail, JSON_HEADERS, notFound } from '#local/response';
 
 import { authenticate } from './auth';
 import { type Env, listen } from './listener';
@@ -28,7 +30,7 @@ export async function createServer(options: ServerOptions) {
     const app = new Hono<Env>().onError(fail).notFound(notFound);
     app.get('/health', () =>
       Response.json(
-        { app: 'humagent', pid: process.pid, version },
+        { app: 'humagent', pid: process.pid, version } satisfies Health,
         { headers: JSON_HEADERS },
       ),
     );

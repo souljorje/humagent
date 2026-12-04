@@ -1,4 +1,4 @@
-import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/values';
+import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/schemas';
 
 import {
   apply,
@@ -8,9 +8,9 @@ import {
   type Write,
 } from '#artifact';
 import { agentState } from '#artifact/views';
+import { ensure } from '#errors';
 
 import { type Actor, authorize, type Owner } from './access';
-import { ensure, OperationError } from './errors';
 import type { ApplicationPorts, ArtifactStorage } from './ports';
 
 export function getArtifact(
@@ -18,7 +18,7 @@ export function getArtifact(
   id: string,
 ) {
   const artifact = storage.load(id);
-  ensure(artifact, 'NOT_FOUND', 'Artifact not found');
+  ensure(artifact, 'Artifact not found', 'NOT_FOUND');
   return artifact;
 }
 
@@ -26,8 +26,8 @@ export function ownerArtifact(ports: ApplicationPorts, actor: Owner) {
   const artifact = getArtifact(ports, actor.artifact);
   ensure(
     artifact.sessionKey === actor.key,
-    'FORBIDDEN',
     'This source binding has changed',
+    'FORBIDDEN',
   );
   return artifact;
 }
@@ -37,7 +37,7 @@ export function ownerSnapshot(artifact: Artifact): OwnerSnapshot {
 }
 
 export function view(ports: ApplicationPorts, actor: Actor) {
-  authorize('view', actor);
+  authorize(ports, 'view', actor);
   return ownerSnapshot(ownerArtifact(ports, actor));
 }
 
@@ -52,7 +52,7 @@ function liveSnapshot(
 }
 
 export function liveView(ports: ApplicationPorts, actor: Actor) {
-  authorize('liveView', actor);
+  authorize(ports, 'liveView', actor);
   const artifact = ports.storage.load(actor.artifact);
   if (artifact?.sessionKey === actor.key) return liveSnapshot(ports, artifact);
 }
@@ -88,7 +88,6 @@ export function persistChange(
   input: WithoutTime,
 ) {
   const result = apply(artifact, { ...input, at: ports.now() });
-  if (!result.ok) throw new OperationError(result.code, result.message);
   const next = result.artifact;
   if (!next) ports.storage.remove(artifact);
   else if (next !== artifact) ports.storage.save(next, artifact);

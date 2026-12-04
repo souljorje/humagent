@@ -1,4 +1,4 @@
-import type { Context } from '@humagent/contracts/values';
+import type { Context } from '@humagent/contracts/schemas';
 import type { OwnerBootstrap } from '@humagent/contracts/wire';
 
 /** A fragment names a page only in a hash route. */

@@ -1,16 +1,11 @@
 #!/usr/bin/env node
 import { rpcError } from '@humagent/client/reply';
 import { runtimeName, version } from '@humagent/local/version';
+import { ensure } from '@humagent/shared';
 
 import { commands } from './commands';
 import { help } from './help';
-import {
-  ensure,
-  globalFlags,
-  invalidArgument,
-  type Options,
-  parse,
-} from './options';
+import { globalFlags, invalidArgument, type Options, parse } from './options';
 import { output, outputError } from './output';
 
 const knownFlags = new Map(

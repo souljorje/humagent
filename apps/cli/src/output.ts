@@ -1,5 +1,4 @@
-import { RpcError } from '@humagent/client/reply';
-import { errorMessage } from '@humagent/contracts/values';
+import { errorMessage } from '@humagent/shared';
 
 const machineOutput = (json: boolean) => json || !process.stdout.isTTY;
 
@@ -20,9 +19,7 @@ export async function outputError(error: unknown, json: boolean) {
       : 'ERROR';
   const message = errorMessage(error);
   const data =
-    error instanceof RpcError || (error instanceof Error && 'data' in error)
-      ? error.data
-      : undefined;
+    error instanceof Error && 'data' in error ? error.data : undefined;
   const details = data && typeof data === 'object' ? data : {};
   if (machineOutput(json)) {
     await output({ error: { ...details, code, message } });

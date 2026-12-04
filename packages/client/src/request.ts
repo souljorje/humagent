@@ -5,10 +5,11 @@ import {
   PROTOCOL_VERSION,
   RPC_PATH,
 } from '@humagent/contracts/wire';
+import { OperationError } from '@humagent/shared';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 
-import { RpcError, rpcError } from './reply';
+import { rpcError } from './reply';
 
 export function rpcClient(
   origin: string,
@@ -27,7 +28,7 @@ export function rpcClient(
         });
         if (response.headers.get(PROTOCOL_HEADER) !== PROTOCOL_VERSION) {
           response.body?.cancel().catch(() => {});
-          throw new RpcError('PROTOCOL_MISMATCH', PROTOCOL_CHANGED);
+          throw new OperationError('PROTOCOL_MISMATCH', PROTOCOL_CHANGED);
         }
         return response;
       },

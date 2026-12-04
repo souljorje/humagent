@@ -1,15 +1,11 @@
 import { cliCapability } from '@humagent/contracts/operations';
+import type { AgentName } from '@humagent/contracts/roles';
+import { ensure } from '@humagent/shared';
 import { toJSONSchema } from 'zod/mini';
 
-import { type AgentName, agentRunners } from './agent';
+import { agentRunners } from './agent';
 import { local } from './local';
-import {
-  ensure,
-  type Flag,
-  invalidArgument,
-  noOpen,
-  type Options,
-} from './options';
+import { type Flag, invalidArgument, noOpen, type Options } from './options';
 
 interface Position {
   readonly field: string;
@@ -54,6 +50,7 @@ function agentEntry<K extends AgentName>(name: K): Command {
         (property.type === 'boolean' || property.type === 'string') &&
         property.description,
       `Invalid CLI field: ${field}`,
+      'ERROR',
     );
     const { type, title, description, enum: values } = property;
     return {

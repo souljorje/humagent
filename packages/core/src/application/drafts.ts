@@ -1,3 +1,7 @@
+import type { Input } from '@humagent/contracts/operations';
+
+import { ensure } from '#errors';
+
 import { type Actor, authorize } from './access';
 import {
   change,
@@ -5,21 +9,20 @@ import {
   ownerSnapshot,
   type WriteInput,
 } from './artifacts';
-import { ensure } from './errors';
 import type { ApplicationPorts } from './ports';
 
 export function saveDraft(
   ports: ApplicationPorts,
   actor: Actor,
-  input: Omit<WriteInput<'saveDraft'>, 'id'>,
+  input: Input<'saveDraft'>,
 ) {
-  authorize('saveDraft', actor);
+  authorize(ports, 'saveDraft', actor);
   const { artifact, reviewId } = change(ports, ownerArtifact(ports, actor), {
     ...input,
     type: 'saveDraft',
     id: ports.ids.next(),
   });
-  ensure(reviewId, 'INTERNAL_ERROR', 'The saved draft has no ID');
+  ensure(reviewId, 'The saved draft has no ID', 'INTERNAL_ERROR');
   return { ...ownerSnapshot(artifact!), reviewId };
 }
 
@@ -30,7 +33,11 @@ type OwnerWrite =
   | { readonly type: 'clean'; readonly completedOnly: true };
 
 function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
-  authorize(write.type === 'clean' ? 'clearCompleted' : write.type, actor);
+  authorize(
+    ports,
+    write.type === 'clean' ? 'clearCompleted' : write.type,
+    actor,
+  );
   const { artifact } = change(ports, ownerArtifact(ports, actor), write);
   return ownerSnapshot(artifact!);
 }
@@ -38,7 +45,7 @@ function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
 export function setMode(
   ports: ApplicationPorts,
   actor: Actor,
-  input: WriteInput<'setMode'>,
+  input: Input<'setMode'>,
 ) {
   return ownerWrite(ports, actor, { ...input, type: 'setMode' });
 }
@@ -46,7 +53,7 @@ export function setMode(
 export function removeDraft(
   ports: ApplicationPorts,
   actor: Actor,
-  input: WriteInput<'removeDraft'>,
+  input: Input<'removeDraft'>,
 ) {
   return ownerWrite(ports, actor, { ...input, type: 'removeDraft' });
 }
@@ -54,7 +61,7 @@ export function removeDraft(
 export function setInstruction(
   ports: ApplicationPorts,
   actor: Actor,
-  input: WriteInput<'setInstruction'>,
+  input: Input<'setInstruction'>,
 ) {
   return ownerWrite(ports, actor, { ...input, type: 'setInstruction' });
 }

@@ -1,21 +1,12 @@
 /** Public types for plugins. Humagent supplies the runtime API in context. */
-import type { ChangeInput, Json, Summary } from '@humagent/contracts/values';
+import type {
+  ChangeInput,
+  Json,
+  Summary,
+  Target,
+} from '@humagent/contracts/schemas';
 
-export type { ChangeInput, Json, Summary };
-
-export interface Target {
-  readonly id?: string;
-  readonly selector?: string;
-  readonly text?: string;
-  readonly anchor?: {
-    readonly start?: number;
-    readonly end?: number;
-    readonly quote?: string;
-    readonly prefix?: string;
-    readonly suffix?: string;
-  };
-  readonly point?: { readonly x: number; readonly y: number };
-}
+export type { ChangeInput, Json, Summary, Target };
 
 export interface DraftInput {
   readonly changes?: readonly ChangeInput[];

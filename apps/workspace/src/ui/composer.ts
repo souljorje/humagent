@@ -1,9 +1,9 @@
-import { LIMITS, OUTCOME_LABELS } from '@humagent/contracts/values';
 import type {
   FeedbackMode,
   OwnerView,
   SavedReview,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
+import { LIMITS, OUTCOME_LABELS } from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
 import { type OwnerState, writeBlock } from '#workspace/core/session';

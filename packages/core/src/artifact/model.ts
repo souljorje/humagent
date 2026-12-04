@@ -1,18 +1,19 @@
+import type {
+  AcceptedReview,
+  ReviewInput,
+  SavedReview,
+} from '@humagent/contracts/schemas';
 import {
   changeInput,
   continueChanges,
   LIMITS,
   OUTCOME_LABELS,
   ownerContext,
-} from '@humagent/contracts/values';
-import type {
-  AcceptedReview,
-  ReviewData,
-  ReviewInput,
-  SavedReview,
-} from '@humagent/contracts/values';
+} from '@humagent/shared';
 
-import { equalJson, orderChanges, readJson, readReview } from './reviews';
+import { ensure } from '#errors';
+
+import { equalJson, orderChanges, readReview } from './reviews';
 import {
   accept,
   appendSubmission,
@@ -30,11 +31,11 @@ import type {
   Write,
   WriteOf,
 } from './types';
-import { ensure, Failure, text } from './validate';
+import { text } from './validate';
 import { deliveryView } from './views';
 
-type DraftInput = ReviewData &
-  Pick<SavedReview, 'id' | 'key' | 'marker' | 'local' | 'confirmationId'>;
+type DraftInput = Omit<SavedReview, 'changes' | 'draftVersion'> &
+  Pick<ReviewInput, 'changes'>;
 
 const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
 
@@ -119,7 +120,6 @@ function saveReview(
     ? artifact.drafts.map((item) => (item === previous ? saved : item))
     : [...artifact.drafts, saved];
   return {
-    ok: true,
     artifact: { ...artifact, drafts, changeOrder },
     reviewId: saved.id,
   };
@@ -145,11 +145,7 @@ function captureReview(artifact: Artifact, input: ReviewInput) {
 
 function saveDraft(artifact: Artifact, write: WriteOf<'saveDraft'>): Result {
   const review = captureReview(artifact, write.review);
-  const { key, marker, local } = readJson({
-    ...(write.key === undefined ? {} : { key: write.key }),
-    ...(write.marker === undefined ? {} : { marker: write.marker }),
-    ...(write.local === undefined ? {} : { local: write.local }),
-  });
+  const { key, marker, local } = write;
   const drafts = artifact.drafts;
   const previous =
     key === undefined
@@ -230,7 +226,7 @@ function sameConfirmation(
   });
 }
 
-function capture({ tool, targets, context, relatedTo }: ReviewData) {
+function capture({ tool, targets, context, relatedTo }: ReviewInput) {
   return { tool, targets, context: ownerContext(context), relatedTo };
 }
 
@@ -248,7 +244,7 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
       'Confirmation ID already names different content',
       'OPERATION_CONFLICT',
     );
-    return { ok: true, artifact, reviewId: saved.id, submission: operation };
+    return { artifact, reviewId: saved.id, submission: operation };
   }
   const repeatedDraft =
     mode === 'collect' &&
@@ -267,7 +263,7 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
       'Confirmation ID already names different content',
       'OPERATION_CONFLICT',
     );
-    return { ok: true, artifact, reviewId: repeatedDraft.id };
+    return { artifact, reviewId: repeatedDraft.id };
   }
   ensure(!artifact.ended, 'Artifact has ended', 'ENDED');
   ensure(
@@ -300,7 +296,6 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
     draft,
   );
   return {
-    ok: true,
     artifact: appendSubmission(
       {
         ...artifact,
@@ -358,10 +353,9 @@ function end(artifact: Artifact, discard: boolean | undefined): Artifact {
 function decide(artifact: Artifact, write: Write): Result {
   switch (write.type) {
     case 'open':
-      return { ok: true, artifact: { ...artifact, ended: false } };
+      return { artifact: { ...artifact, ended: false } };
     case 'rebind':
       return {
-        ok: true,
         artifact: {
           ...artifact,
           source: write.source,
@@ -371,34 +365,31 @@ function decide(artifact: Artifact, write: Write): Result {
       };
     case 'send':
       return {
-        ok: true,
         artifact: accept(artifact, write),
         submission: write.operation,
       };
     case 'confirm':
       return confirm(artifact, write);
     case 'claim':
-      return { ok: true, artifact: claim(artifact, write.attempt) };
+      return { artifact: claim(artifact, write.attempt) };
     case 'take': {
       const next = take(artifact, write.receipt, write.resume);
       return {
-        ok: true,
         artifact: next.artifact,
         delivery: next.receipt && deliveryView(next.artifact, next.receipt),
       };
     }
     case 'complete':
-      return { ok: true, artifact: complete(artifact, write) };
+      return { artifact: complete(artifact, write) };
     case 'report':
-      return { ok: true, artifact: report(artifact, write) };
+      return { artifact: report(artifact, write) };
     case 'release':
-      return { ok: true, artifact: release(artifact, write) };
+      return { artifact: release(artifact, write) };
     case 'end':
-      return { ok: true, artifact: end(artifact, write.discard) };
+      return { artifact: end(artifact, write.discard) };
     case 'clean': {
       const next = clean(artifact, !!write.completedOnly);
       return {
-        ok: true,
         artifact:
           !write.completedOnly && !write.waiting && next.ended && empty(next)
             ? null
@@ -412,7 +403,6 @@ function decide(artifact: Artifact, write: Write): Result {
       return saveDraft(artifact, write);
     case 'setMode':
       return {
-        ok: true,
         artifact:
           write.mode === artifact.mode
             ? artifact
@@ -421,7 +411,6 @@ function decide(artifact: Artifact, write: Write): Result {
     case 'removeDraft': {
       const draft = draftById(artifact, write.id);
       return {
-        ok: true,
         artifact: {
           ...artifact,
           drafts: artifact.drafts.filter((review) => review !== draft),
@@ -436,7 +425,6 @@ function decide(artifact: Artifact, write: Write): Result {
         true,
       );
       return {
-        ok: true,
         artifact: {
           ...artifact,
           instruction,
@@ -448,14 +436,9 @@ function decide(artifact: Artifact, write: Write): Result {
 }
 
 export function apply(artifact: Artifact, write: Write): Result {
-  try {
-    ensure(Number.isSafeInteger(write.at), 'Invalid write time');
-    const result = decide(artifact, write);
-    if (result.ok && result.artifact && result.artifact !== artifact)
-      return { ...result, artifact: commit(result.artifact, write.at) };
-    return result;
-  } catch (error) {
-    if (!(error instanceof Failure)) throw error;
-    return { ok: false, code: error.code, message: error.message };
-  }
+  ensure(Number.isSafeInteger(write.at), 'Invalid write time');
+  const result = decide(artifact, write);
+  if (result.artifact && result.artifact !== artifact)
+    return { ...result, artifact: commit(result.artifact, write.at) };
+  return result;
 }

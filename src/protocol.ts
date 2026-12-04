@@ -8,9 +8,9 @@ export type {
   Review,
   Summary,
   Target,
-} from '@humagent/contracts/values';
-export type { AgentState } from '@humagent/contracts/values';
-export type { Json } from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
+export type { AgentState } from '@humagent/contracts/schemas';
+export type { Json } from '@humagent/contracts/schemas';
 export type {
   AgentView,
   DeliveredFeedback as Feedback,
@@ -24,10 +24,10 @@ export type {
 } from '@humagent/contracts/wire';
 export { PROTOCOL_VERSION } from '@humagent/contracts/wire';
 export type { AttemptConflict } from '@humagent/contracts/schemas';
-import type { Input, Name, Output } from '@humagent/contracts/operations';
-import type { AgentName as AllowedAgentName } from '@humagent/core/access';
+import type { Input, Output } from '@humagent/contracts/operations';
+import type { AgentName } from '@humagent/contracts/roles';
 
-export type AgentName = AllowedAgentName<Name>;
+export type { AgentName };
 export type AgentInput<K extends AgentName> = Input<K>;
 type Result<T> = T extends AsyncIterable<infer Event> ? Event : T;
 export type AgentOutput<K extends AgentName> = Result<Output<K>>;

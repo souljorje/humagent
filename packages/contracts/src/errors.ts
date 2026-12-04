@@ -1,3 +1,5 @@
+import { DEFAULT_ERROR_CODE } from '@humagent/shared';
+
 import { attemptConflict } from './schemas';
 
 function rpcError(status: number, message?: string) {
@@ -15,7 +17,7 @@ export const rpcErrors = {
   FORBIDDEN: rpcError(403),
   INTERNAL_ERROR: rpcError(500),
   INTERRUPTED: rpcError(503),
-  INVALID_INPUT: rpcError(400, 'Invalid operation input'),
+  [DEFAULT_ERROR_CODE]: rpcError(400, 'Invalid operation input'),
   INVALID_JSON: rpcError(400, 'Malformed JSON'),
   INVALID_PATH: rpcError(400),
   INVALID_SELECTION: rpcError(400),
@@ -24,13 +26,25 @@ export const rpcErrors = {
   OPERATION_CONFLICT: rpcError(409),
   PROTOCOL_MISMATCH: rpcError(409),
   SESSION_FULL: rpcError(413),
+  SERVER_ACTIVE: rpcError(409),
   STALE_ATTEMPT: rpcError(409),
   STALE_DRAFT: rpcError(409),
   STALE_MODE: rpcError(409),
   STALE_RECEIPT: rpcError(409),
   TOO_LARGE: rpcError(413, 'Body exceeds 256 KiB'),
   UNAUTHORIZED: rpcError(401),
+  UPGRADE_REQUIRED: rpcError(426),
+  UPSTREAM: rpcError(502),
+  UPSTREAM_REDIRECT: rpcError(502),
 };
+
+export type ErrorCode = keyof typeof rpcErrors;
+
+export function errorDefinition(code: string) {
+  return Object.hasOwn(rpcErrors, code)
+    ? rpcErrors[code as ErrorCode]
+    : rpcErrors.ERROR;
+}
 
 export const rpcErrorStatuses = Object.fromEntries(
   Object.entries(rpcErrors).map(([code, definition]) => [

@@ -1,22 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-export class CliError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-export function ensure(
-  value: unknown,
-  message: string,
-  code = 'ERROR',
-): asserts value {
-  if (!value) throw new CliError(code, message);
-}
+import { OperationError } from '@humagent/shared';
 
 export function invalidArgument(
   name: string,
@@ -24,7 +9,7 @@ export function invalidArgument(
   expected: string,
 ): never {
   const supplied = value === undefined ? 'missing' : JSON.stringify(value);
-  throw new CliError(
+  throw new OperationError(
     'INVALID_ARGUMENT',
     `${name} is ${supplied}. Expected ${expected}.`,
   );

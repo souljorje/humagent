@@ -2,9 +2,10 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { getRequestListener, RequestError } from '@hono/node-server';
-import { fail } from '@humagent/server/http';
-import { Failure } from '@humagent/server/validation';
 import type { Hono } from 'hono';
+
+import { OperationError } from '#local/errors';
+import { fail } from '#local/response';
 
 import {
   checkSegments,
@@ -60,7 +61,7 @@ export async function listen<E extends Env>(
       errorHandler: (error) =>
         fail(
           error instanceof RequestError
-            ? new Failure(400, 'INVALID_INPUT', 'Invalid HTTP request')
+            ? new OperationError('INVALID_INPUT', 'Invalid HTTP request')
             : error,
         ),
     },

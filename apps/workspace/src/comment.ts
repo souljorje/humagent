@@ -1,4 +1,4 @@
-import { commentTool } from '@humagent/contracts/values';
+import { commentTool } from '@humagent/shared';
 
 import type { Plugin } from '#workspace/plugin-api';
 

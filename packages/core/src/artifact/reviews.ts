@@ -1,24 +1,14 @@
-import {
-  type Change,
-  type ChangeInput,
-  cloneJson,
-  errorMessage,
-  hasValidChangeTargets,
-  LIMITS,
-  type ReviewData,
-  type ReviewInput,
-  type Target,
-} from '@humagent/contracts/values';
+import type {
+  Change,
+  ChangeInput,
+  ReviewInput,
+  Target,
+} from '@humagent/contracts/schemas';
+import { hasValidChangeTargets, LIMITS } from '@humagent/shared';
 
-import { ensure, Failure, text } from './validate';
+import { ensure } from '#errors';
 
-export function readJson<T>(value: T): T {
-  try {
-    return cloneJson(value);
-  } catch (error) {
-    throw new Failure('INVALID_INPUT', errorMessage(error));
-  }
-}
+import { text } from './validate';
 
 function validateTarget(target: Target) {
   for (const field of ['id', 'selector', 'text'] as const)
@@ -34,7 +24,7 @@ function validateTarget(target: Target) {
   }
 }
 
-function validateReview(review: ReviewData) {
+function validateReview(review: ReviewInput) {
   ensure(
     review.tool.length <= LIMITS.key && /^[a-z][a-z0-9-]*$/.test(review.tool),
     'Invalid tool',
@@ -75,9 +65,8 @@ function validateReview(review: ReviewData) {
 }
 
 export function readReview<T extends ReviewInput>(review: T): T {
-  const copy = readJson(review);
-  validateReview(copy);
-  return copy;
+  validateReview(review);
+  return review;
 }
 
 export function equalJson(a: unknown, b: unknown): boolean {

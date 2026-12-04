@@ -6,8 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { PROTOCOL_VERSION } from '@humagent/contracts/wire';
 import { connect } from '@humagent/local/client';
 import { version } from '@humagent/local/version';
-
-import { ensure } from './options';
+import { ensure } from '@humagent/shared';
 
 /** Check every 100 ms until `check` returns a value, at most `attempts` times. */
 async function poll<T>(check: () => Promise<T | null>, attempts: number) {

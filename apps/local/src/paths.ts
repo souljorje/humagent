@@ -2,7 +2,8 @@
 import type { IncomingMessage } from 'node:http';
 
 import { RESERVED_PATH } from '@humagent/contracts/wire';
-import { ensure, Failure } from '@humagent/server/validation';
+
+import { ensure, OperationError } from '#local/errors';
 
 export function hasControlCharacter(value: string) {
   for (const char of value) if (char < ' ' || char === '\x7f') return true;
@@ -15,7 +16,6 @@ export function requestPath(req: IncomingMessage, origin: string): RequestPath {
     req.headers.host === new URL(origin).host,
     'Invalid host',
     'FORBIDDEN',
-    403,
   );
   return parsePath(req.url ?? '');
 }
@@ -30,7 +30,7 @@ function parsePath(route: string): RequestPath {
   try {
     return { route, decoded: decodeURIComponent(raw) };
   } catch {
-    throw new Failure(400, 'INVALID_PATH', 'Invalid URL encoding');
+    throw new OperationError('INVALID_PATH', 'Invalid URL encoding');
   }
 }
 
@@ -43,7 +43,6 @@ export function checkSegments({ route, decoded }: RequestPath) {
       !decoded.split('/').some((part) => part === '.' || part === '..'),
     'Invalid path segment',
     'FORBIDDEN',
-    403,
   );
 }
 
@@ -53,7 +52,7 @@ export const isReserved = (path: string) =>
 /** Check a path that the app proxy may open. The fixed host and port confine it. */
 export function checkEntryPath(route: string) {
   const { decoded } = parsePath(route);
-  ensure(!isReserved(decoded), 'This path is reserved', 'FORBIDDEN', 403);
+  ensure(!isReserved(decoded), 'This path is reserved', 'FORBIDDEN');
   return route;
 }
 

@@ -1,4 +1,5 @@
-import type { QueryFilter } from '@humagent/contracts/values';
+import type { Input } from '@humagent/contracts/operations';
+import type { Roles } from '@humagent/contracts/roles';
 
 import { queryView } from '#artifact';
 
@@ -7,18 +8,16 @@ import { change, getArtifact, persistChange, publish } from './artifacts';
 import { agentStatus } from './delivery';
 import type { ApplicationPorts, ArtifactStorage, Waiters } from './ports';
 
-type ArtifactSelection = { readonly artifact: string };
-type AttemptSelection = ArtifactSelection & { readonly attempt: string };
-
 export function status(
   ports: {
+    readonly roles: Roles;
     readonly storage: Pick<ArtifactStorage, 'load' | 'scan'>;
     readonly waiters: Pick<Waiters, 'current'>;
   },
   actor: Actor,
-  { artifact }: Partial<ArtifactSelection>,
+  { artifact }: Input<'status'>,
 ) {
-  authorize('status', actor);
+  authorize(ports, 'status', actor);
   if (artifact) return agentStatus(ports, getArtifact(ports, artifact));
   const { artifacts, errors } = ports.storage.scan();
   return {
@@ -30,9 +29,9 @@ export function status(
 export function end(
   ports: ApplicationPorts,
   actor: Actor,
-  { artifact, discard }: ArtifactSelection & { readonly discard?: boolean },
+  { artifact, discard }: Input<'end'>,
 ) {
-  authorize('end', actor);
+  authorize(ports, 'end', actor);
   const { artifact: next } = persistChange(
     ports,
     getArtifact(ports, artifact),
@@ -49,9 +48,9 @@ export function end(
 export function clean(
   ports: ApplicationPorts,
   actor: Actor,
-  { artifact }: Partial<ArtifactSelection>,
+  { artifact }: Input<'clean'>,
 ) {
-  authorize('clean', actor);
+  authorize(ports, 'clean', actor);
   const artifacts = artifact
     ? [getArtifact(ports, artifact)]
     : ports.storage.scan().artifacts;
@@ -68,7 +67,11 @@ export function clean(
 
 function releaseAttempt(
   ports: ApplicationPorts,
-  { artifact, attempt, to }: AttemptSelection & { readonly to?: string },
+  {
+    artifact,
+    attempt,
+    to,
+  }: Input<'release'> & Partial<Pick<Input<'transfer'>, 'to'>>,
 ) {
   const { artifact: next } = persistChange(
     ports,
@@ -87,9 +90,9 @@ function releaseAttempt(
 export function release(
   ports: ApplicationPorts,
   actor: Actor,
-  input: AttemptSelection,
+  input: Input<'release'>,
 ) {
-  authorize('release', actor);
+  authorize(ports, 'release', actor);
   return releaseAttempt(ports, {
     artifact: input.artifact,
     attempt: input.attempt,
@@ -99,23 +102,23 @@ export function release(
 export function transfer(
   ports: ApplicationPorts,
   actor: Actor,
-  input: AttemptSelection & { readonly to: string },
+  input: Input<'transfer'>,
 ) {
-  authorize('transfer', actor);
+  authorize(ports, 'transfer', actor);
   return releaseAttempt(ports, input);
 }
 
 export function query(
   ports: ApplicationPorts,
   actor: Actor,
-  { artifact, ...filter }: ArtifactSelection & QueryFilter,
+  { artifact, ...filter }: Input<'query'>,
 ) {
-  authorize('query', actor);
+  authorize(ports, 'query', actor);
   return queryView(getArtifact(ports, artifact), filter);
 }
 
-export function stop({ runtime }: ApplicationPorts, actor: Actor) {
-  authorize('stop', actor);
-  runtime.stop();
+export function stop(ports: ApplicationPorts, actor: Actor) {
+  authorize(ports, 'stop', actor);
+  ports.runtime.stop();
   return { stopped: true as const };
 }

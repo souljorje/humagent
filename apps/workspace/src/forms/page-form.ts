@@ -2,7 +2,8 @@ import type {
   Json,
   ObjectValue,
   SavedReview,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
+import { isObjectValue } from '@humagent/shared';
 
 import { FORM_TOOL, type KeyedSaves, submitKeyed } from '#workspace/core/keyed';
 import { containsMatch, watchPage } from '#workspace/page/mutations';
@@ -87,13 +88,9 @@ function showFailures(binding: Binding) {
   }
 }
 
-function isObject(value: Json | undefined): value is ObjectValue {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 export function isPageFormAnswers(data: Json | undefined): data is ObjectValue {
   return (
-    isObject(data) &&
+    isObjectValue(data) &&
     Object.values(data).every(
       (value) =>
         value === null ||
@@ -115,10 +112,10 @@ function readSnapshot(drafts: readonly SavedReview[], page: string) {
       !isPageFormAnswers(data)
     )
       continue;
-    const metadata = isObject(local) ? local.formPartitions : undefined;
+    const metadata = isObjectValue(local) ? local.formPartitions : undefined;
     saved.set(key, {
       values: data,
-      partitions: isObject(metadata) ? metadata : undefined,
+      partitions: isObjectValue(metadata) ? metadata : undefined,
     });
   }
   return saved;

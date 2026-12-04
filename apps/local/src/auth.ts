@@ -6,7 +6,8 @@ import {
   OWNER_KEY_HEADER,
 } from '@humagent/contracts/wire';
 import type { Actor, Owner } from '@humagent/core/access';
-import { ensure } from '@humagent/server/validation';
+
+import { ensure } from '#local/errors';
 
 function equal(a: string | null, b: string) {
   return (
@@ -16,7 +17,7 @@ function equal(a: string | null, b: string) {
   );
 }
 
-export type Access =
+type Access =
   | { role: 'agent'; token: string }
   | { role: 'owner'; artifact: string; key: string };
 
@@ -26,12 +27,12 @@ export function authenticate(
   access: Access,
 ): Actor {
   const from = request.headers.get('origin');
-  ensure(from === null || from === origin, 'Invalid origin', 'FORBIDDEN', 403);
+  ensure(from === null || from === origin, 'Invalid origin', 'FORBIDDEN');
   const authorized =
     access.role === 'agent'
       ? equal(request.headers.get('authorization'), `Bearer ${access.token}`)
       : equal(request.headers.get(OWNER_KEY_HEADER), access.key);
-  ensure(authorized, 'Unauthorized', 'UNAUTHORIZED', 401);
+  ensure(authorized, 'Unauthorized', 'UNAUTHORIZED');
   return access.role === 'agent'
     ? { role: 'agent' }
     : { role: 'owner', artifact: access.artifact, key: access.key };
@@ -47,7 +48,6 @@ export function authenticateLive(
     request.headers.get('origin') === origin,
     'Invalid origin',
     'FORBIDDEN',
-    403,
   );
   const [protocol, credential, ...rest] =
     request.headers
@@ -60,7 +60,6 @@ export function authenticateLive(
       equal(credential ?? null, LIVE_KEY_PREFIX + key),
     'Unauthorized',
     'UNAUTHORIZED',
-    401,
   );
   return { role: 'owner', artifact, key };
 }

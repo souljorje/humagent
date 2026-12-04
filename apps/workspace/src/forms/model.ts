@@ -1,4 +1,4 @@
-import { isReservedJsonKey } from '@humagent/contracts/values';
+import { isObjectValue, isReservedJsonKey } from '@humagent/shared';
 
 import type {
   FieldSpec,
@@ -18,8 +18,7 @@ function empty(value: Json) {
 }
 
 function fieldValues(value: Json | undefined): FieldValues | undefined {
-  if (value && typeof value === 'object' && !Array.isArray(value))
-    return value as FieldValues;
+  if (isObjectValue(value)) return value;
 }
 
 export function resolveFields(spec: FormSpec) {

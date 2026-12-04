@@ -1,4 +1,4 @@
-import type { Input } from '@humagent/contracts/operations';
+import type { Input, Output } from '@humagent/contracts/operations';
 import type { WaitEvent } from '@humagent/contracts/wire';
 import type { Actor } from '@humagent/core/access';
 import type { ApplicationPorts } from '@humagent/core/ports';
@@ -12,7 +12,7 @@ export async function waitEvents(
   actor: Actor,
   input: Input<'wait'>,
   signal?: AbortSignal,
-) {
+): Promise<Output<'wait'>> {
   const cancel = new AbortController();
   const prepared = await wait(
     ports,

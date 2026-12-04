@@ -1,11 +1,11 @@
 import type { Input } from '@humagent/contracts/operations';
+import type { SavedReview } from '@humagent/contracts/schemas';
 import {
   changeInput,
   continueChanges,
   errorMessage,
   ownerContext,
-} from '@humagent/contracts/values';
-import type { SavedReview } from '@humagent/contracts/values';
+} from '@humagent/shared';
 
 import type { Page, SelectionContext } from '#workspace/page/page';
 import type { DraftInput, Plugin } from '#workspace/plugin-api';

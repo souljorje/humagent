@@ -1,13 +1,13 @@
+import type { Input } from '@humagent/contracts/operations';
 import type {
   AgentState,
   AgentView,
   OwnerView,
-  QueryFilter,
   QueryItem,
   QueryResult,
   Review,
   SavedReview,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
 
 import { hasItems, pendingItems, pendingReceipt } from './submissions';
 import type { Artifact, FeedbackDelivery, Receipt, Submission } from './types';
@@ -170,7 +170,7 @@ export function deliveryView(
 
 function* queryItems(
   artifact: Artifact,
-  { submission, tool, state }: QueryFilter,
+  { submission, tool, state }: Omit<Input<'query'>, 'artifact'>,
 ): Generator<QueryItem> {
   for (const {
     id,
@@ -208,7 +208,10 @@ function* queryItems(
   }
 }
 
-export function queryView(artifact: Artifact, query: QueryFilter): QueryResult {
+export function queryView(
+  artifact: Artifact,
+  query: Omit<Input<'query'>, 'artifact'>,
+): QueryResult {
   const limit = Math.max(1, Math.min(100, Number(query.limit ?? 25)));
   const cursor = Number(query.cursor ?? 0);
   const items = queryItems(artifact, query)

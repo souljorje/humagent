@@ -2,22 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { Client } from '@humagent/client';
-import type { Input, Name } from '@humagent/contracts/operations';
-import { errorMessage } from '@humagent/contracts/values';
+import type { Input, Output } from '@humagent/contracts/operations';
+import type { AgentName } from '@humagent/contracts/roles';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
-import type { AgentName as AllowedAgentName } from '@humagent/core/access';
 import { MANIFEST } from '@humagent/local/assets';
 import { connect, offlineStatus } from '@humagent/local/client';
 import { readRecord, waitForRelease } from '@humagent/local/record';
 import { appUrl, isHtml, isUrl } from '@humagent/local/sources';
 import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
+import { ensure, errorMessage, isArtifactId } from '@humagent/shared';
 
 import { openBrowser } from './browser';
-import { ensure, invalidArgument, type Options } from './options';
+import { invalidArgument, type Options } from './options';
 import { output } from './output';
 import { service } from './service';
-
-export type AgentName = AllowedAgentName<Name>;
 
 type Runner<K extends AgentName> = (
   input: Input<K>,
@@ -26,10 +24,8 @@ type Runner<K extends AgentName> = (
 
 const REPLY_TIMEOUT = 65000;
 
-const artifactId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
 function sourceArgument(value: string, name: '<source>' | '--source') {
-  if (name === '<source>' && artifactId.test(value)) return value;
+  if (name === '<source>' && isArtifactId(value)) return value;
   if (isUrl(value)) {
     try {
       appUrl(value);
@@ -79,7 +75,7 @@ export async function wait(
       announce(frame, !frame.ended && !flags.has('no-open'), !input.openOnly);
     else result = frame.result;
   }
-  ensure(result, 'The wait ended without a result');
+  ensure(result, 'The wait ended without a result', 'ERROR');
   await output(
     result,
     result.status === undefined ? openedText(result) : undefined,
@@ -101,10 +97,11 @@ function command<K extends Exclude<AgentName, 'wait' | 'status' | 'stop'>>(
 ): Runner<K> {
   return async (input, { directory }) => {
     const { client } = await service(directory);
-    const run = client[name] as (
+    // The selected client method and its input share the same operation name.
+    const run = client[name] as unknown as (
       value: Input<K>,
       options: { signal: AbortSignal },
-    ) => Promise<unknown>;
+    ) => Promise<Output<K>>;
     await output(
       await run(input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
     );

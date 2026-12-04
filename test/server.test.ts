@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
-import { RpcError } from '@humagent/client/reply';
 import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
@@ -16,6 +15,7 @@ import {
   PROTOCOL_VERSION,
   RPC_PATH,
 } from '@humagent/contracts/wire';
+import { OperationError } from '@humagent/shared';
 
 import {
   agentClient,
@@ -35,7 +35,7 @@ let agent: ReturnType<typeof agentClient>;
 let main: { origin: string; token: string };
 
 const refused = (code: string) => (error: unknown) =>
-  error instanceof RpcError && error.code === code;
+  error instanceof OperationError && error.code === code;
 
 const post = (
   origin: string,

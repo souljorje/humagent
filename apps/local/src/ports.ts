@@ -6,24 +6,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { type StoredPorts, storedPorts } from '@humagent/contracts/local';
+
 import { writeJson } from './storage';
 
 const portsFile = (home: string) => path.join(home, 'ports.json');
 
-const isPort = (value: unknown): value is number =>
-  Number.isInteger(value) && (value as number) > 0 && (value as number) < 65536;
-
 /** Read the saved ports. Ignore a missing or invalid file. */
 export function readPorts(home: string): Map<string, number> {
   try {
-    const saved: unknown = JSON.parse(fs.readFileSync(portsFile(home), 'utf8'));
-    if (!saved || typeof saved !== 'object' || Array.isArray(saved))
-      return new Map();
-    return new Map(
-      Object.entries(saved).filter((entry): entry is [string, number] =>
-        isPort(entry[1]),
-      ),
+    const parsed = storedPorts.safeParse(
+      JSON.parse(fs.readFileSync(portsFile(home), 'utf8')),
     );
+    return new Map(parsed.success ? Object.entries(parsed.data) : []);
   } catch {
     return new Map();
   }
@@ -32,7 +27,8 @@ export function readPorts(home: string): Map<string, number> {
 /** Save the ports. A failed write only loses the reuse. */
 export function writePorts(home: string, ports: ReadonlyMap<string, number>) {
   try {
-    writeJson(portsFile(home), Object.fromEntries(ports));
+    const saved: StoredPorts = Object.fromEntries(ports);
+    writeJson(portsFile(home), saved);
   } catch {
     // The next start takes a free port.
   }

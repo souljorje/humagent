@@ -1,4 +1,4 @@
-import { errorMessage } from '@humagent/contracts/values';
+import { errorMessage } from '@humagent/shared';
 
 import { signal } from '#workspace/signal';
 

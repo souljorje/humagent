@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./values": "./src/values/index.ts",
     "./wire": "./src/wire.ts",
     "./operations": "./src/operations.ts",
     "./schemas": "./src/schemas.ts",
-    "./errors": "./src/errors.ts"
+    "./errors": "./src/errors.ts",
+    "./roles": "./src/roles.ts",
+    "./local": "./src/local.ts"
   },
   "dependencies": {
+    "@humagent/shared": "workspace:*",
     "@orpc/contract": "2.0.0-beta.54",
     "zod": "4.6.7"
   }

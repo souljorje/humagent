@@ -1,9 +1,11 @@
+import type { Input } from '@humagent/contracts/operations';
 import type {
   AttemptConflict,
   OpenedArtifact,
+  Source,
   WaitResult,
 } from '@humagent/contracts/schemas';
-import type { Source } from '@humagent/contracts/values';
+import { isArtifactId } from '@humagent/shared';
 
 import {
   type Artifact,
@@ -13,11 +15,11 @@ import {
   pendingItems,
 } from '#artifact';
 import { hasUnfinishedReceipts } from '#artifact/views';
+import { ensure, OperationError } from '#errors';
 
 import { type Actor, authorize } from './access';
 import { change, getArtifact, persistChange, publish } from './artifacts';
 import { agentStatus, completeReceipt, deliver } from './delivery';
-import { ensure, OperationError } from './errors';
 import type {
   ApplicationPorts,
   Sources,
@@ -25,17 +27,6 @@ import type {
   Waiter,
   WaitSignal,
 } from './ports';
-
-interface SourceInput {
-  readonly source: string;
-  readonly network?: boolean;
-}
-
-interface WaitInput extends SourceInput {
-  readonly done?: string;
-  readonly openOnly?: boolean;
-  readonly attempt?: string;
-}
 
 export interface Wait {
   readonly opened?: OpenedArtifact & { readonly ended?: true };
@@ -76,10 +67,10 @@ function active(ports: ApplicationPorts, signal: WaitSignal) {
 function createBoundArtifact(
   ports: ApplicationPorts,
   source: Source,
-  input: WaitInput,
+  input: Input<'wait'>,
 ) {
   checkExplicitAttempt(undefined, input.attempt);
-  ensure(!input.done, 'STALE_RECEIPT', 'Receipt is unknown for this source');
+  ensure(!input.done, 'Receipt is unknown for this source', 'STALE_RECEIPT');
   const artifact = createArtifact({
     id: ports.ids.next(),
     title: ports.sources.title(source),
@@ -94,9 +85,9 @@ function createBoundArtifact(
 export async function rebind(
   ports: ApplicationPorts,
   actor: Actor,
-  input: SourceInput & { readonly artifact: string },
+  input: Input<'rebind'>,
 ) {
-  authorize('rebind', actor);
+  authorize(ports, 'rebind', actor);
   const source = await resolveSource(
     ports.sources,
     ports.sources.identify(input.source),
@@ -106,8 +97,8 @@ export async function rebind(
   const bound = findBound(ports, source);
   ensure(
     !bound || artifact.id === bound.id,
-    'INVALID_INPUT',
     'Source already belongs to another artifact',
+    'INVALID_INPUT',
   );
   const result = persistChange(ports, artifact, {
     type: 'rebind',
@@ -122,8 +113,8 @@ export async function rebind(
 function checkExplicitAttempt(current: string | undefined, attempt?: string) {
   ensure(
     attempt === undefined || attempt === current,
-    'STALE_ATTEMPT',
     'Processing attempt is no longer active',
+    'STALE_ATTEMPT',
   );
 }
 
@@ -166,8 +157,8 @@ function afterOpen(
   const latest = getArtifact(ports, before.id);
   ensure(
     before.sessionKey === latest.sessionKey,
-    'INTERRUPTED',
     'The source changed. Repeat the wait.',
+    'INTERRUPTED',
   );
   if (latest.ended && latest.version !== before.version) return;
   return latest;
@@ -231,7 +222,7 @@ function startListening(
 async function listen(
   ports: ApplicationPorts,
   artifact: Artifact,
-  input: Pick<WaitInput, 'attempt' | 'done'>,
+  input: Pick<Input<'wait'>, 'attempt' | 'done'>,
   signal: WaitSignal,
   target?: SourceTarget,
 ): Promise<Wait> {
@@ -256,7 +247,7 @@ async function listen(
 function waitForArtifact(
   ports: ApplicationPorts,
   artifact: Artifact,
-  input: WaitInput,
+  input: Input<'wait'>,
   signal: WaitSignal,
   target?: SourceTarget,
 ) {
@@ -279,11 +270,11 @@ function waitForArtifact(
 export async function wait(
   ports: ApplicationPorts,
   actor: Actor,
-  input: WaitInput,
+  input: Input<'wait'>,
   signal: WaitSignal,
 ): Promise<Wait> {
-  authorize('wait', actor);
-  if (/^[\w-]{1,200}$/.test(input.source))
+  authorize(ports, 'wait', actor);
+  if (isArtifactId(input.source))
     return waitForArtifact(
       ports,
       getArtifact(ports, input.source),
@@ -295,7 +286,7 @@ export async function wait(
   let artifact = findBound(ports, target);
   if (!artifact) {
     const source = await resolveSource(ports.sources, target, input.network);
-    ensure(active(ports, signal), 'INTERRUPTED', 'Wait was interrupted');
+    ensure(active(ports, signal), 'Wait was interrupted', 'INTERRUPTED');
     artifact =
       findBound(ports, source) ?? createBoundArtifact(ports, source, input);
   }

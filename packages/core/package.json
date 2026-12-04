@@ -5,20 +5,21 @@
   "type": "module",
   "imports": {
     "#artifact": "./src/artifact/index.ts",
-    "#artifact/views": "./src/artifact/views.ts"
+    "#artifact/views": "./src/artifact/views.ts",
+    "#errors": "./src/errors.ts"
   },
   "exports": {
     "./artifact": "./src/artifact/index.ts",
     "./access": "./src/application/access.ts",
     "./delivery": "./src/application/delivery.ts",
     "./drafts": "./src/application/drafts.ts",
-    "./errors": "./src/application/errors.ts",
     "./lifecycle": "./src/application/lifecycle.ts",
     "./ports": "./src/application/ports.ts",
     "./artifacts": "./src/application/artifacts.ts",
     "./sources": "./src/application/sources.ts"
   },
   "dependencies": {
-    "@humagent/contracts": "workspace:*"
+    "@humagent/contracts": "workspace:*",
+    "@humagent/shared": "workspace:*"
   }
 }

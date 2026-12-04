@@ -1,9 +1,5 @@
-import { LIMITS } from '@humagent/contracts/values';
-import type {
-  MarkerPosition,
-  Target,
-  TargetInput,
-} from '@humagent/contracts/values';
+import type { MarkerPosition, Target } from '@humagent/contracts/schemas';
+import { LIMITS } from '@humagent/shared';
 
 /** Capture and find a locator on the source page. */
 import { clickPoint } from '#workspace/dom';
@@ -170,7 +166,7 @@ export type Selection = {
   readonly anchor: MarkerPosition;
   readonly textNode?: Text;
 } & (
-  | { readonly captured: true; readonly target: TargetInput }
+  | { readonly captured: true; readonly target: Target }
   | { readonly captured?: false; readonly target: Target }
 );
 

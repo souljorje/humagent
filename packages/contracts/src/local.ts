@@ -1,0 +1,41 @@
+import { isObjectValue } from '@humagent/shared';
+import * as z from 'zod/mini';
+
+import type { Infer } from './infer';
+
+const claim = z.strictObject({
+  pid: z.int().check(z.positive()),
+});
+const server = z.object({
+  ...claim.shape,
+  origin: z.string().check(z.regex(/^http:\/\/127\.0\.0\.1:[0-9]+$/)),
+  token: z.string().check(z.minLength(1)),
+  version: z.string(),
+});
+export const directoryRecord = z.union([
+  server,
+  z.extend(claim, { origin: z.optional(z.never()) }),
+]);
+export type DirectoryRecord = Infer<typeof directoryRecord>;
+export type ServerRecord = Infer<typeof server>;
+
+export const health = z.object({
+  app: z.literal('humagent'),
+  pid: claim.shape.pid,
+  version: server.shape.version.check(z.minLength(1)),
+});
+export type Health = Infer<typeof health>;
+
+const port = z.int().check(z.gte(1), z.lte(65535));
+export const storedPorts = z.pipe(
+  z.custom<Readonly<Record<string, unknown>>>(isObjectValue),
+  z.transform((input) =>
+    Object.fromEntries(
+      Object.entries(input).flatMap(([id, value]) => {
+        const parsed = port.safeParse(value);
+        return parsed.success ? [[id, parsed.data] as const] : [];
+      }),
+    ),
+  ),
+);
+export type StoredPorts = Infer<typeof storedPorts>;

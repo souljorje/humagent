@@ -21,6 +21,7 @@
     "@humagent/contracts": "workspace:*",
     "@humagent/core": "workspace:*",
     "@humagent/server": "workspace:*",
+    "@humagent/shared": "workspace:*",
     "hono": "4.13.22"
   }
 }

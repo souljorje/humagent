@@ -1,14 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {
-  commentTool,
-  formTool,
-  type ToolInfo,
-} from '@humagent/contracts/values';
 import { demoSource, EXAMPLES } from '@humagent/local/assets';
 import { createServer } from '@humagent/local/server';
 import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
+import { commentTool, formTool } from '@humagent/shared';
 import textEdit from '@humagent/workspace/text-edit.json';
 
 import { wait } from './agent';
@@ -50,7 +46,7 @@ export const local = {
 } as const;
 
 /** The enabled tools: the core Comment and page forms, then the built-in plugins. */
-const TOOLS: readonly ToolInfo[] = [commentTool, formTool, textEdit];
+const TOOLS = [commentTool, formTool, textEdit];
 
 async function tools(_argument: string | undefined, { flags }: Options) {
   const text = TOOLS.map(

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { RESERVED_PATH } from '@humagent/contracts/wire';
-import { ensure } from '@humagent/server/validation';
+
+import { ensure } from '#local/errors';
 
 import { version } from './version';
 

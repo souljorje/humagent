@@ -15,15 +15,15 @@ import {
   OPEN_PATH,
 } from '@humagent/contracts/wire';
 import type { Owner } from '@humagent/core/access';
-import { fail, noStore, notFound } from '@humagent/server/http';
-import { ensure, Failure } from '@humagent/server/validation';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 
 import { ASSET_PREFIX, type Assets } from '#local/assets';
 import { authenticateLive } from '#local/auth';
+import { ensure } from '#local/errors';
 import { closeListener, type Env, listen } from '#local/listener';
 import { checkEntryPath, isReserved, requestPath } from '#local/paths';
+import { fail, failureStatus, noStore, notFound } from '#local/response';
 import { version } from '#local/version';
 
 import { JOIN_POLICY, joinDocument } from './documents';
@@ -122,7 +122,7 @@ function routeUpgrade(
     appSockets.add(socket);
     socket.once('close', () => appSockets.delete(socket));
   } catch (error) {
-    const status = error instanceof Failure ? error.status : 500;
+    const status = failureStatus(error);
     socket.end(
       `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
     );
@@ -173,7 +173,6 @@ export async function startPageServer(
         c.req.header('upgrade')?.toLowerCase() === 'websocket',
         'Expected a WebSocket upgrade',
         'UPGRADE_REQUIRED',
-        426,
       );
       c.set('actor', authenticateLive(c.req.raw, origin, key, artifact));
       await next();

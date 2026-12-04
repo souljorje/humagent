@@ -19,6 +19,7 @@
         "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
         "@humagent/core": "workspace:*",
+        "@humagent/shared": "workspace:*",
         "@humagent/workspace": "workspace:*",
         "@playwright/test": "1.65.1",
         "@types/bun": "1.4.5",
@@ -37,8 +38,8 @@
       "dependencies": {
         "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
-        "@humagent/core": "workspace:*",
         "@humagent/local": "workspace:*",
+        "@humagent/shared": "workspace:*",
         "@humagent/workspace": "workspace:*",
         "zod": "4.6.7",
       },
@@ -53,6 +54,7 @@
         "@humagent/contracts": "workspace:*",
         "@humagent/core": "workspace:*",
         "@humagent/server": "workspace:*",
+        "@humagent/shared": "workspace:*",
         "hono": "4.13.22",
       },
     },
@@ -62,6 +64,7 @@
       "dependencies": {
         "@humagent/client": "workspace:*",
         "@humagent/contracts": "workspace:*",
+        "@humagent/shared": "workspace:*",
       },
     },
     "packages/client": {
@@ -69,6 +72,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@humagent/contracts": "workspace:*",
+        "@humagent/shared": "workspace:*",
         "@orpc/client": "2.0.0-beta.54",
       },
     },
@@ -76,6 +80,7 @@
       "name": "@humagent/contracts",
       "version": "0.0.0",
       "dependencies": {
+        "@humagent/shared": "workspace:*",
         "@orpc/contract": "2.0.0-beta.54",
         "zod": "4.6.7",
       },
@@ -85,6 +90,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@humagent/contracts": "workspace:*",
+        "@humagent/shared": "workspace:*",
       },
     },
     "packages/server": {
@@ -93,9 +99,14 @@
       "dependencies": {
         "@humagent/contracts": "workspace:*",
         "@humagent/core": "workspace:*",
+        "@humagent/shared": "workspace:*",
         "@orpc/server": "2.0.0-beta.54",
         "hono": "4.13.22",
       },
+    },
+    "packages/shared": {
+      "name": "@humagent/shared",
+      "version": "0.0.0",
     },
   },
   "packages": {
@@ -148,6 +159,8 @@
     "@humagent/local": ["@humagent/local@workspace:apps/local"],
 
     "@humagent/server": ["@humagent/server@workspace:packages/server"],
+
+    "@humagent/shared": ["@humagent/shared@workspace:packages/shared"],
 
     "@humagent/workspace": ["@humagent/workspace@workspace:apps/workspace"],
 

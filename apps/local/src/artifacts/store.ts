@@ -2,19 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  ARTIFACT_FORMAT,
+  type ArtifactFile,
   type ArtifactReadError,
-  errorMessage,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
 import type { Artifact } from '@humagent/core/artifact';
-import { OperationError } from '@humagent/core/errors';
 import type { ArtifactStorage } from '@humagent/core/ports';
-import { ensure } from '@humagent/server/validation';
+import { errorMessage, isArtifactId } from '@humagent/shared';
 
+import { ensure, OperationError } from '#local/errors';
 import { writeJson } from '#local/storage';
 
-import { FORMAT, readArtifact } from './record';
+import { readArtifact } from './record';
 
-const artifactId = /^[\w-]{1,200}$/;
 const FILE_EXTENSION = '.json';
 const artifactDirectory = (home: string) => path.join(home, 'artifacts');
 const artifactFile = (directory: string, id: string) =>
@@ -73,7 +73,7 @@ function parse(id: string, file: string, json: string): ReadResult {
 function read({ directory, cache }: Reader, id: string) {
   const file = artifactFile(directory, id);
   try {
-    ensure(artifactId.test(id), 'Invalid artifact filename');
+    ensure(isArtifactId(id), 'Invalid artifact filename');
     const stat = fileStat(file);
     const cached = cache.get(id);
     if (stat && cached && sameStat(stat, cached.stat)) return cached.result;
@@ -114,7 +114,7 @@ function unreadable({ id, path, reason }: ArtifactReadError) {
 }
 
 function load(reader: Reader, id: string) {
-  ensure(artifactId.test(id), 'Invalid artifact ID');
+  ensure(isArtifactId(id), 'Invalid artifact ID');
   const result = hasDirectory(reader) ? read(reader, id) : undefined;
   if (result?.error) throw unreadable(result.error);
   return result?.artifact;
@@ -176,19 +176,23 @@ export function artifactReader(
 
 function save(reader: Reader, artifact: Artifact, previous?: Artifact) {
   const { id } = artifact;
-  ensure(artifactId.test(id), 'Invalid artifact ID');
+  ensure(isArtifactId(id), 'Invalid artifact ID');
   ensure(hasDirectory(reader), 'Expected a private artifact directory');
   const file = artifactFile(reader.directory, id);
-  const stat = writeJson(file, { format: FORMAT, artifact }, () => {
-    if (!checkCurrent(reader, id, previous) && previous)
-      throw changed(id, file);
-  });
+  const stat = writeJson(
+    file,
+    { format: ARTIFACT_FORMAT, artifact } satisfies ArtifactFile,
+    () => {
+      if (!checkCurrent(reader, id, previous) && previous)
+        throw changed(id, file);
+    },
+  );
   reader.cache.set(id, { stat, result: { artifact } });
 }
 
 function remove(reader: Reader, artifact: Artifact) {
   const { id } = artifact;
-  ensure(artifactId.test(id), 'Invalid artifact ID');
+  ensure(isArtifactId(id), 'Invalid artifact ID');
   if (checkCurrent(reader, id, artifact))
     fs.rmSync(artifactFile(reader.directory, id));
   reader.cache.delete(id);

@@ -3,9 +3,9 @@ import { dts } from 'rolldown-plugin-dts';
 import { defineConfig, type Plugin } from 'vite';
 
 const browserSource =
-  /^(?:apps\/workspace\/src\/|packages\/contracts\/src\/(?:values\/|wire\.ts$)|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
+  /^(?:apps\/workspace\/src\/|packages\/shared\/src\/|packages\/contracts\/src\/wire\.ts$|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
 const browserDependencies =
-  /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:zod|@orpc\/(?:client|shared)|@standard-server\/(?:core|fetch|shared))\//;
+  /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:@orpc\/(?:client|shared)|@standard-server\/(?:core|fetch|shared))\//;
 
 function browserBoundary(): Plugin {
   return {

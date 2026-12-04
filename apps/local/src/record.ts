@@ -4,24 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { ensure } from '@humagent/server/validation';
-import * as z from 'zod/mini';
+import {
+  type DirectoryRecord,
+  directoryRecord,
+  type ServerRecord,
+} from '@humagent/contracts/local';
+
+import { ensure } from '#local/errors';
 
 import { writeJson } from './storage';
 
-const pid = z.int().check(z.positive());
-const claimRecord = z.strictObject({ pid });
-const serverRecord = z.object({
-  pid,
-  origin: z.string().check(z.regex(/^http:\/\/127\.0\.0\.1:[0-9]+$/)),
-  token: z.string().check(z.minLength(1)),
-  version: z.string(),
-});
-const record = z.union([serverRecord, claimRecord]);
-
-type ServerRecord = z.infer<typeof serverRecord>;
-type DirectoryRecord =
-  ServerRecord | (z.infer<typeof claimRecord> & { origin?: never });
 const recordFile = (directory: string) => path.join(directory, 'server.json');
 
 export function readRecord(directory: string) {
@@ -30,7 +22,9 @@ export function readRecord(directory: string) {
 
 function readRecordFile(file: string): DirectoryRecord | null {
   try {
-    const parsed = record.safeParse(JSON.parse(fs.readFileSync(file, 'utf8')));
+    const parsed = directoryRecord.safeParse(
+      JSON.parse(fs.readFileSync(file, 'utf8')),
+    );
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -98,17 +92,17 @@ function claimFile(record: string, candidate: string) {
 function recoverClaim(record: string, candidate: string) {
   const message = 'Another server owns this state directory';
   const stale = deadOwner(record);
-  ensure(stale, message, 'SERVER_ACTIVE', 409);
+  ensure(stale, message, 'SERVER_ACTIVE');
   const recovery = record + '.recovery';
   const previous: string[] = [];
   let claim = recovery;
   while (!claimFile(claim, candidate)) {
-    ensure(deadOwner(claim), message, 'SERVER_ACTIVE', 409);
+    ensure(deadOwner(claim), message, 'SERVER_ACTIVE');
     previous.push(claim);
     claim = recovery + '.' + previous.length;
   }
   try {
-    ensure(deadOwner(record) === stale, message, 'SERVER_ACTIVE', 409);
+    ensure(deadOwner(record) === stale, message, 'SERVER_ACTIVE');
     fs.renameSync(candidate, record);
     for (const abandoned of previous.reverse())
       fs.rmSync(abandoned, { force: true });

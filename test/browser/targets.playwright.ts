@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import type { Target } from '@humagent/contracts/values';
+import type { Target } from '@humagent/contracts/schemas';
 import { expect, test } from '@playwright/test';
 import { build } from 'vite';
 

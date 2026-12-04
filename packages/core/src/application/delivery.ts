@@ -1,10 +1,7 @@
-import type {
-  AcceptanceIntent,
-  Confirmation,
-  Outcome,
-} from '@humagent/contracts/values';
+import type { Input } from '@humagent/contracts/operations';
 
 import { agentView, type Artifact } from '#artifact';
+import { ensure } from '#errors';
 
 import { type Actor, authorize } from './access';
 import {
@@ -16,7 +13,6 @@ import {
   publish,
   type WriteInput,
 } from './artifacts';
-import { ensure } from './errors';
 import type { ApplicationPorts, Waiters } from './ports';
 
 export function deliver(
@@ -48,9 +44,9 @@ export function deliver(
 export function send(
   ports: ApplicationPorts,
   actor: Actor,
-  input: AcceptanceIntent,
+  input: Input<'send'>,
 ) {
-  authorize('send', actor);
+  authorize(ports, 'send', actor);
   const artifact = ownerArtifact(ports, actor);
   const result = change(ports, artifact, { ...input, type: 'send' });
   const accepted = result.artifact!;
@@ -61,9 +57,9 @@ export function send(
 export function confirm(
   ports: ApplicationPorts,
   actor: Actor,
-  input: Confirmation,
+  input: Input<'confirm'>,
 ) {
-  authorize('confirm', actor);
+  authorize(ports, 'confirm', actor);
   const artifact = ownerArtifact(ports, actor);
   const {
     artifact: accepted,
@@ -75,8 +71,8 @@ export function confirm(
   });
   ensure(
     accepted && reviewId,
-    'INTERNAL_ERROR',
     'The confirmed review has no ID',
+    'INTERNAL_ERROR',
   );
   if (submission && accepted !== artifact) deliver(ports, accepted, false);
   return { ...ownerSnapshot(accepted), reviewId };
@@ -90,15 +86,12 @@ export function completeReceipt(
   return change(ports, artifact, { ...input, type: 'complete' }).artifact!;
 }
 
-type ReportInput = Omit<WriteInput<'report'>, 'outcome'> &
-  Outcome & { readonly artifact: string };
-
 export function report(
   ports: ApplicationPorts,
   actor: Actor,
-  input: ReportInput,
+  input: Input<'report'>,
 ) {
-  authorize('report', actor);
+  authorize(ports, 'report', actor);
   const { artifact, state, note, ...target } = input;
   const result = change(ports, getArtifact(ports, artifact), {
     type: 'report',

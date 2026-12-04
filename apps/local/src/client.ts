@@ -1,11 +1,13 @@
-/** Discover the control origin and bind its typed agent client. */
 import { createAgentClient } from '@humagent/client';
+/** Discover the control origin and bind its typed agent client. */
+import { health } from '@humagent/contracts/local';
+import type { Input } from '@humagent/contracts/operations';
+import { roles } from '@humagent/contracts/roles';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
 import { status } from '@humagent/core/lifecycle';
 
 import { artifactReader } from './artifacts/store';
 import { readRecord } from './record';
-import { object } from './validation';
 
 export async function connect(directory: string) {
   const record = readRecord(directory);
@@ -16,18 +18,15 @@ export async function connect(directory: string) {
       signal: AbortSignal.timeout(1000),
     });
     if (!response.ok) return null;
-    const info = await response.json();
-    object(info);
+    const info = health.safeParse(await response.json());
     if (
-      info.app !== 'humagent' ||
-      info.pid !== record.pid ||
-      typeof info.version !== 'string' ||
-      !info.version ||
-      info.version !== record.version
+      !info.success ||
+      info.data.pid !== record.pid ||
+      info.data.version !== record.version
     )
       return null;
     return {
-      version: info.version,
+      version: info.data.version,
       protocol: response.headers.get(PROTOCOL_HEADER),
       record,
       client: createAgentClient(record.origin, record.token),
@@ -37,12 +36,10 @@ export async function connect(directory: string) {
   }
 }
 
-export function offlineStatus(
-  directory: string,
-  input: { readonly artifact?: string },
-) {
+export function offlineStatus(directory: string, input: Input<'status'>) {
   return status(
     {
+      roles,
       storage: artifactReader(directory),
       waiters: { current: () => undefined },
     },

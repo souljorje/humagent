@@ -6,7 +6,7 @@
   "overrides": [
     {
       "files": [
-        "packages/contracts/src/values/**"
+        "packages/shared/src/**"
       ],
       "rules": {
         "typescript/consistent-type-imports": [
@@ -32,6 +32,24 @@
               }
             ]
           }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "checkGlobalObject": true,
+            "globalObjects": [
+              "global"
+            ],
+            "globals": [
+              "process",
+              "Buffer",
+              "Bun",
+              "require",
+              "module",
+              "__dirname",
+              "__filename"
+            ]
+          }
         ]
       }
     },
@@ -54,6 +72,7 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!@humagent/shared",
                   "!zod/mini",
                   "!@orpc/contract",
                   "./..",
@@ -62,6 +81,35 @@
                   "./**/../**"
                 ],
                 "message": "Import only from this layer and its declared package entry points."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/errors.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!@humagent/contracts/errors",
+                  "!@humagent/shared"
+                ],
+                "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/contracts/errors",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
               }
             ]
           }
@@ -87,7 +135,9 @@
                 "group": [
                   "*",
                   "!./**",
-                  "!@humagent/contracts/values",
+                  "!#errors",
+                  "!@humagent/contracts/operations",
+                  "!@humagent/shared",
                   "!@humagent/contracts/schemas",
                   "./..",
                   "./../**",
@@ -102,8 +152,64 @@
                 "name": "@humagent/contracts/schemas",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/operations",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
               }
             ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "checkGlobalObject": true,
+            "globalObjects": [
+              "global"
+            ],
+            "globals": [
+              {
+                "name": "Date",
+                "message": "Pass time to the artifact as input."
+              },
+              {
+                "name": "crypto",
+                "message": "Pass generated IDs to the artifact as input."
+              },
+              {
+                "name": "performance",
+                "message": "Pass time to the artifact as input."
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "Math",
+            "property": "random",
+            "message": "Pass generated values to the artifact as input."
+          },
+          {
+            "object": "globalThis",
+            "property": "Math",
+            "message": "Use the standard Math object directly."
+          },
+          {
+            "object": "self",
+            "property": "Math",
+            "message": "Use the standard Math object directly."
+          },
+          {
+            "object": "window",
+            "property": "Math",
+            "message": "Use the standard Math object directly."
+          },
+          {
+            "object": "global",
+            "property": "Math",
+            "message": "Use the standard Math object directly."
           }
         ]
       }
@@ -127,9 +233,12 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!#errors",
+                  "!@humagent/contracts/operations",
+                  "!@humagent/contracts/roles",
+                  "!@humagent/shared",
                   "!#artifact",
                   "!#artifact/views",
-                  "!@humagent/contracts/values",
                   "!@humagent/contracts/schemas",
                   "./..",
                   "./../**",
@@ -142,6 +251,16 @@
             "paths": [
               {
                 "name": "@humagent/contracts/schemas",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/roles",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/operations",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -169,6 +288,8 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!@humagent/contracts/roles",
+                  "!@humagent/shared",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "!@orpc/client",
@@ -179,6 +300,18 @@
                   "./**/../**"
                 ],
                 "message": "Import only from this layer and its declared package entry points."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@humagent/contracts/operations",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/roles",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
               }
             ]
           }
@@ -204,16 +337,15 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!@humagent/shared",
                   "!hono",
                   "!@humagent/core/access",
                   "!@humagent/core/delivery",
                   "!@humagent/core/drafts",
-                  "!@humagent/core/errors",
                   "!@humagent/core/lifecycle",
                   "!@humagent/core/ports",
                   "!@humagent/core/artifacts",
                   "!@humagent/core/sources",
-                  "!@humagent/contracts/values",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "!@humagent/contracts/errors",
@@ -250,26 +382,26 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!@humagent/contracts/local",
+                  "!@humagent/contracts/errors",
+                  "!@humagent/contracts/roles",
+                  "!@humagent/contracts/operations",
+                  "!@humagent/shared",
                   "!node:*",
                   "!hono",
                   "!@hono/node-server",
                   "!@hono/node-ws",
-                  "!zod/mini",
                   "!#local/**",
                   "!@humagent/client",
-                  "!@humagent/server/http",
                   "!@humagent/server/rpc",
-                  "!@humagent/server/validation",
                   "!@humagent/core/artifact",
                   "!@humagent/core/access",
                   "!@humagent/core/delivery",
                   "!@humagent/core/drafts",
-                  "!@humagent/core/errors",
                   "!@humagent/core/lifecycle",
                   "!@humagent/core/ports",
                   "!@humagent/core/artifacts",
                   "!@humagent/core/sources",
-                  "!@humagent/contracts/values",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/schemas",
                   "!node:*/**",
@@ -305,10 +437,10 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!@humagent/contracts/schemas",
+                  "!@humagent/shared",
                   "!#workspace/**",
                   "!@humagent/client/owner",
-                  "!@humagent/client/reply",
-                  "!@humagent/contracts/values",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "./..",
@@ -322,6 +454,11 @@
             "paths": [
               {
                 "name": "@humagent/contracts/operations",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/schemas",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -349,6 +486,8 @@
                 "group": [
                   "*",
                   "!./**",
+                  "!@humagent/contracts/roles",
+                  "!@humagent/shared",
                   "!node:*",
                   "!zod/mini",
                   "!@humagent/client",
@@ -360,10 +499,8 @@
                   "!@humagent/local/sources",
                   "!@humagent/local/version",
                   "!@humagent/workspace/text-edit.json",
-                  "!@humagent/contracts/values",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
-                  "!@humagent/core/access",
                   "!node:*/**",
                   "./..",
                   "./../**",
@@ -371,13 +508,6 @@
                   "./**/../**"
                 ],
                 "message": "Import only from this layer and its declared package entry points."
-              }
-            ],
-            "paths": [
-              {
-                "name": "@humagent/core/access",
-                "allowTypeImports": true,
-                "message": "Import only the types from this entry point."
               }
             ]
           }
@@ -403,11 +533,10 @@
                 "group": [
                   "*",
                   "!./**",
-                  "!@humagent/contracts/values",
+                  "!@humagent/contracts/roles",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "!@humagent/contracts/schemas",
-                  "!@humagent/core/access",
                   "./..",
                   "./../**",
                   "./**/..",
@@ -417,11 +546,6 @@
               }
             ],
             "paths": [
-              {
-                "name": "@humagent/core/access",
-                "allowTypeImports": true,
-                "message": "Import only the types from this entry point."
-              },
               {
                 "name": "@humagent/contracts/operations",
                 "allowTypeImports": true,

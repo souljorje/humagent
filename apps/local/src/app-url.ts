@@ -1,4 +1,4 @@
-import { ensure } from '@humagent/server/validation';
+import { ensure } from '#local/errors';
 
 import { checkEntryPath, hasControlCharacter } from './paths';
 

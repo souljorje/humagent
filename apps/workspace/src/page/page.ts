@@ -6,7 +6,7 @@ import type {
   MarkerPosition,
   SavedReview,
   Target,
-} from '@humagent/contracts/values';
+} from '@humagent/contracts/schemas';
 
 import { createElement } from '#workspace/dom';
 import type { Plugin } from '#workspace/plugin-api';

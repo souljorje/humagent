@@ -1,4 +1,7 @@
-import { LIMITS, type Outcome } from '@humagent/contracts/values';
+import type { Outcome } from '@humagent/contracts/schemas';
+import { LIMITS } from '@humagent/shared';
+
+import { ensure } from '#errors';
 
 import { equalJson } from './reviews';
 import type {
@@ -8,7 +11,7 @@ import type {
   Submission,
   WriteOf,
 } from './types';
-import { ensure, text } from './validate';
+import { text } from './validate';
 
 export function accept(artifact: Artifact, write: WriteOf<'send'>) {
   const { type: _, at: _at, operation, revision, ...intent } = write;

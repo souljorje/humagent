@@ -1,5 +1,5 @@
-import { LIMITS } from '@humagent/contracts/values';
-import type { Target } from '@humagent/contracts/values';
+import type { Target } from '@humagent/contracts/schemas';
+import { LIMITS } from '@humagent/shared';
 
 type Anchor = NonNullable<Target['anchor']>;
 const CONTEXT = 32;

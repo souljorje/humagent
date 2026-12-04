@@ -2,12 +2,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import path from 'node:path';
 
-import type { OpenedArtifact, WaitResult } from '@humagent/contracts/schemas';
-import type { LiveSnapshot } from '@humagent/contracts/values';
+import { roles } from '@humagent/contracts/roles';
+import type {
+  LiveSnapshot,
+  OpenedArtifact,
+  WaitResult,
+} from '@humagent/contracts/schemas';
 import { OPEN_PATH } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
 import { liveView, sweepIdle } from '@humagent/core/artifacts';
-import { OperationError } from '@humagent/core/errors';
 import type {
   ApplicationPorts,
   ArtifactStorage,
@@ -17,7 +20,6 @@ import type {
   WaitSignal,
 } from '@humagent/core/ports';
 import { registerRpc } from '@humagent/server/rpc';
-import { Failure } from '@humagent/server/validation';
 
 import { appTarget } from './app-url';
 import { openStore } from './artifacts/store';
@@ -204,27 +206,10 @@ function reserve(
   return waiter;
 }
 
-function sourceFailure(error: unknown): never {
-  if (error instanceof Failure) {
-    switch (error.code) {
-      case 'FORBIDDEN':
-      case 'INVALID_INPUT':
-      case 'INVALID_PATH':
-      case 'NOT_FOUND':
-        throw new OperationError(error.code, error.message);
-    }
-  }
-  throw error;
-}
-
 function identifySource(input: string): SourceTarget {
   if (!isUrl(input)) return { kind: 'file', value: path.resolve(input) };
-  try {
-    const { source, entry, host } = appTarget(input);
-    return { kind: 'url', value: source, entry, host };
-  } catch (error) {
-    return sourceFailure(error);
-  }
+  const { source, entry, host } = appTarget(input);
+  return { kind: 'url', value: source, entry, host };
 }
 
 function shellQuote(value: string) {
@@ -233,6 +218,7 @@ function shellQuote(value: string) {
 
 function applicationPorts(runtime: Runtime): ApplicationPorts {
   const ports: ApplicationPorts = {
+    roles,
     storage: runtime.store,
     now: Date.now,
     ids: {
@@ -243,9 +229,8 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
       title: (source) => path.basename(source.value) || source.value,
       identify: identifySource,
       resolveFile: (value, network) =>
-        fileSourceOf(value, runtime.directory, network).catch(sourceFailure),
-      open: (artifact) =>
-        pageServer(runtime, ports, artifact).catch(sourceFailure),
+        fileSourceOf(value, runtime.directory, network),
+      open: (artifact) => pageServer(runtime, ports, artifact),
     },
     notifications: {
       publish: (id, snapshot) => publish(runtime, id, snapshot),

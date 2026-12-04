@@ -4,11 +4,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import type { Artifact } from '@humagent/core/artifact';
-import { noStore, notFound } from '@humagent/server/http';
-import { ensure } from '@humagent/server/validation';
 
 import type { DocumentAssets } from '#local/assets';
+import { ensure } from '#local/errors';
 import { checkSegments } from '#local/paths';
+import { noStore, notFound } from '#local/response';
 
 import {
   attachesDocument,
@@ -52,7 +52,6 @@ async function safeFile(root: string, decoded: string) {
     !decoded.split('/').some((part) => part.startsWith('.')),
     'Hidden files are forbidden',
     'FORBIDDEN',
-    403,
   );
   const file = await fs
     .realpath(path.resolve(root, `.${decoded}`))
@@ -66,7 +65,6 @@ async function safeFile(root: string, decoded: string) {
         .some((part) => part.startsWith('.')),
     'Path escapes the shared directory',
     'FORBIDDEN',
-    403,
   );
   return file;
 }
@@ -92,15 +90,15 @@ async function serveFile(
   if (req.method !== 'GET' && req.method !== 'HEAD') notFound();
   const file = await safeFile(root, decoded);
   const type = MIME[path.extname(file).toLowerCase()];
-  ensure(type, 'This file type is not shared', 'FORBIDDEN', 403);
+  ensure(type, 'This file type is not shared', 'FORBIDDEN');
   const stat = await fs.stat(file).catch(sourceFileError);
-  ensure(stat.isFile(), 'Not a file', 'FORBIDDEN', 403);
-  ensure(stat.size <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE', 413);
+  ensure(stat.isFile(), 'Not a file', 'FORBIDDEN');
+  ensure(stat.size <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE');
   const bytes =
     req.method === 'HEAD'
       ? null
       : await fs.readFile(file).catch(sourceFileError);
-  ensure(!bytes || bytes.length <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE', 413);
+  ensure(!bytes || bytes.length <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE');
   const body =
     bytes && attachesDocument(req.headers['sec-fetch-dest']) && isHtml(file)
       ? inject(
