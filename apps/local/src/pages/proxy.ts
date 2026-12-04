@@ -12,9 +12,9 @@ import {
   CONTENT_TYPE_HEADER,
   LIVE_KEY_PREFIX,
   LIVE_PROTOCOL,
-  LIVE_PROTOCOL_HEADER,
   NO_STORE,
   OWNER_KEY_HEADER,
+  WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
 
 import { appUrl, tryAppUrl } from '#local/app-url';
@@ -122,7 +122,7 @@ function requestHeaders(
   const { headers } = request;
   const forwarded = forwardHeaders(headers, [
     OWNER_KEY_HEADER,
-    LIVE_PROTOCOL_HEADER,
+    WEBSOCKET_PROTOCOL_HEADER,
   ]);
   const bearer = /^Bearer[ \t]+(\S+)$/i.exec(
     headers.authorization?.trim() ?? '',
@@ -364,7 +364,7 @@ function upgradeApplication(
   head: Buffer,
 ) {
   ensure(req.headers.origin === origin, INVALID_ORIGIN, 'FORBIDDEN');
-  const protocols = req.headers[LIVE_PROTOCOL_HEADER]?.split(',')
+  const protocols = req.headers[WEBSOCKET_PROTOCOL_HEADER]?.split(',')
     .map((value) => value.trim())
     .filter(
       (value) => value !== LIVE_PROTOCOL && !value.startsWith(LIVE_KEY_PREFIX),
@@ -374,7 +374,7 @@ function upgradeApplication(
     connection: 'Upgrade',
     upgrade: 'websocket',
     ...(protocols?.length
-      ? { [LIVE_PROTOCOL_HEADER]: protocols.join(', ') }
+      ? { [WEBSOCKET_PROTOCOL_HEADER]: protocols.join(', ') }
       : {}),
   };
   const address = addressOf(application);

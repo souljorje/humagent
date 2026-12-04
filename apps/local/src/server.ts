@@ -13,8 +13,6 @@ import { claimDirectory } from './record';
 import { closeRuntime, createRuntime, type Runtime } from './runtime';
 import { version } from './version';
 
-export { MAX_PORT } from '@humagent/contracts/local';
-
 interface ServerOptions {
   directory: string;
   port?: number;

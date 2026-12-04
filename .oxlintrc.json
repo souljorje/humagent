@@ -500,6 +500,7 @@
                   "!@humagent/local/version",
                   "!@humagent/workspace/text-edit.json",
                   "!@humagent/contracts/errors",
+                  "!@humagent/contracts/local",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "!node:*/**",

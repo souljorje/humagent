@@ -3,8 +3,8 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   LIVE_KEY_PREFIX,
   LIVE_PROTOCOL,
-  LIVE_PROTOCOL_HEADER,
   OWNER_KEY_HEADER,
+  WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
 import type { Actor, Owner } from '@humagent/core/access';
 
@@ -51,7 +51,7 @@ export function authenticateLive(
   ensure(request.headers.get('origin') === origin, INVALID_ORIGIN, 'FORBIDDEN');
   const [protocol, credential, ...rest] =
     request.headers
-      .get(LIVE_PROTOCOL_HEADER)
+      .get(WEBSOCKET_PROTOCOL_HEADER)
       ?.split(',')
       .map((value) => value.trim()) ?? [];
   ensure(

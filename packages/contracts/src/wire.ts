@@ -37,12 +37,12 @@ export const OWNER_POLICY_CLOSE = 1008;
 export const BOOTSTRAP_ID = '__humagent-bootstrap';
 export const OWNER_KEY_STORAGE = 'humagent.sessionKey';
 export const OWNER_KEY_HEADER = 'x-humagent-session';
-export const LIVE_PROTOCOL_HEADER = 'sec-websocket-protocol';
 /** Offer this subprotocol first, followed by the prefixed session key. */
 export const LIVE_PROTOCOL = `humagent.v${PROTOCOL_VERSION}`;
 export const LIVE_KEY_PREFIX = 'humagent.key.';
 
 export const CONTENT_TYPE_HEADER = 'content-type';
+export const WEBSOCKET_PROTOCOL_HEADER = 'sec-websocket-protocol';
 export const JSON_MIME = 'application/json';
 export const CACHE_CONTROL_HEADER = 'cache-control';
 export const NO_STORE = 'no-store';

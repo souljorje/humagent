@@ -25,7 +25,7 @@ import {
 } from '#workspace/core/drafts';
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
 import { type OwnerState, writeBlock } from '#workspace/core/session';
-import { createElement, isComposing, setText } from '#workspace/dom';
+import { createElement, setText } from '#workspace/dom';
 import {
   type FieldEntries,
   type FormModel,
@@ -365,7 +365,7 @@ function saveEditor(view: Overlay, event?: Event) {
   if (
     event &&
     (!(event instanceof KeyboardEvent) ||
-      isComposing(event) ||
+      event.isComposing ||
       event.key !== 'Enter' ||
       event.shiftKey)
   )
@@ -410,7 +410,7 @@ const ARROWS = new Map([
 ]);
 
 function keyCommand(view: Overlay, event: KeyboardEvent) {
-  if (isComposing(event)) return;
+  if (event.isComposing) return;
   if (event.key === 'Escape') {
     if (view.open()) closePanel(view);
     else if (view.cursor) {

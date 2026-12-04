@@ -110,8 +110,6 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     location.reload();
   });
   window.addEventListener('beforeunload', (event) => {
-    if (!unsaved()) return;
-    event.preventDefault();
-    event.returnValue = true;
+    if (unsaved()) event.preventDefault();
   });
 }
