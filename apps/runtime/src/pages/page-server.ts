@@ -15,7 +15,7 @@ import {
   OPEN_PATH,
   OWNER_POLICY_CLOSE,
 } from '@humagent/contracts/wire';
-import type { Owner } from '@humagent/core/access';
+import type { Owner } from '@humagent/core/authorization';
 import { ensure } from '@humagent/core/errors';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';

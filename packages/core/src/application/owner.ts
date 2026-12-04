@@ -1,14 +1,26 @@
+import { clearCompleted } from '#application/artifacts/cleanup';
+import {
+  getArtifact,
+  liveSnapshot,
+  ownerSnapshot,
+} from '#application/artifacts/queries';
+import { reply } from '#application/feedback/clarification';
+import {
+  confirm,
+  lookupConfirmation,
+} from '#application/feedback/confirmation';
+import {
+  removeDraft,
+  saveDraft,
+  setInstruction,
+} from '#application/feedback/drafts';
+import { send } from '#application/feedback/publication';
+import { withdraw } from '#application/feedback/withdrawal';
 import type { Artifact } from '#artifact';
 import { ensure } from '#errors';
 
-import type { Owner } from './access';
-import { getArtifact, liveSnapshot, ownerSnapshot } from './artifacts';
-import { reply } from './clarification';
-import { confirm, lookupConfirmation } from './confirmation';
-import { removeDraft, saveDraft, setInstruction } from './drafts';
-import { clearCompleted } from './maintenance';
+import type { Owner } from './authorization';
 import type { ApplicationPorts } from './ports';
-import { send, withdraw } from './publication';
 
 function ownerArtifact(ports: ApplicationPorts, actor: Owner) {
   const artifact = getArtifact(ports, actor.artifact);

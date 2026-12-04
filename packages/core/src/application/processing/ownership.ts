@@ -1,7 +1,8 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
-import { agentStatus, getArtifact, persistChange, publish } from './artifacts';
-import type { ApplicationPorts } from './ports';
+import { agentStatus, getArtifact } from '#application/artifacts/queries';
+import { persistChange, publish } from '#application/commit';
+import type { ApplicationPorts } from '#application/ports';
 
 function releaseAttempt(
   ports: ApplicationPorts,

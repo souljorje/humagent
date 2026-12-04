@@ -11,7 +11,7 @@ import {
 
 import { ensure } from '#errors';
 
-import { complete, reply, report, respond, withdraw } from './decisions';
+import { reply } from './clarification';
 import { liveItems } from './items';
 import {
   priorOperation,
@@ -19,7 +19,9 @@ import {
   recordOperation,
   replayOperation,
 } from './operation-records';
+import { deliveryView } from './projections';
 import { claim, release, take } from './receipts';
+import { complete, report, respond } from './reporting';
 import { clean, expire } from './retention';
 import { equalJson, orderChanges, readReview } from './reviews';
 import { accept, acceptedReview, appendSubmission } from './submissions';
@@ -33,7 +35,7 @@ import type {
   WriteRequest,
 } from './types';
 import { text } from './validate';
-import { deliveryView } from './views';
+import { withdraw } from './withdrawal';
 
 type DraftInput = Omit<DraftReview, 'content' | 'draftVersion'> & {
   readonly content: Omit<ReviewContent, 'changes'> &

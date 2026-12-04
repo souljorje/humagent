@@ -1,10 +1,11 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
+import { persistChange } from '#application/commit';
+import type { ApplicationPorts, SourceBinding } from '#application/ports';
 import { createArtifact } from '#artifact';
 import { ensure } from '#errors';
 
-import { agentStatus, getArtifact, persistChange } from './artifacts';
-import type { ApplicationPorts, SourceBinding } from './ports';
+import { agentStatus, getArtifact } from './queries';
 
 export function createBoundArtifact(
   ports: ApplicationPorts,

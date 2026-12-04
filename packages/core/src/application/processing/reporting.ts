@@ -1,9 +1,9 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
+import { agentStatus, getArtifact } from '#application/artifacts/queries';
+import { change } from '#application/commit';
+import type { ApplicationPorts } from '#application/ports';
 import { ensure } from '#errors';
-
-import { agentStatus, change, getArtifact } from './artifacts';
-import type { ApplicationPorts } from './ports';
 
 function selectItem(review?: string, instruction?: string) {
   if (review && !instruction) return { kind: 'review' as const, id: review };

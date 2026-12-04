@@ -8,7 +8,7 @@ import {
   type WaitResult,
 } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
-import { expireArtifacts } from '@humagent/core/maintenance';
+import { expireArtifacts } from '@humagent/core/cleanup';
 import { liveView } from '@humagent/core/owner';
 import type {
   ApplicationPorts,

@@ -11,12 +11,15 @@ Change the glossary first when a name changes.
 | source | The HTML file or local app that the owner reviews. |
 | artifact | The durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
 | source binding | The link between an artifact and its current source. Rebind changes this link. |
+| artifact transition | A pure decision that returns the outcome of a write against an artifact. |
+| artifact projection | A read-only view of artifact state for an owner or an agent. |
 | runtime | The process that owns artifact state and serves the main and session origins. |
 | artifact store | The runtime component that reads and persists artifact records. |
 | page | The source as the browser shows it. |
 | browser app | The private `@humagent/browser` package in `apps/browser/`. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | actor | The authenticated agent or the authenticated owner. An owner actor identifies the artifact that its session can access. |
+| authorization | The decision that an actor can perform an operation in its scope. |
 | capability | An RPC method in the owner or agent namespace. |
 | rpc-client | The private `@humagent/rpc-client` package. It has separate agent and owner entries. |
 | rpc-server | The private `@humagent/rpc-server` package. It has the RPC handler entry. |
@@ -24,6 +27,7 @@ Change the glossary first when a name changes.
 | operation ID | The UUIDv7 that identifies one Send, Confirm, or Reply intent. |
 | operation deadline | The last time the runtime can accept an operation ID. See the [feedback lifecycle](architecture.md#feedback-lifecycle). |
 | application operation | A function that coordinates a use case through ports. |
+| artifact commit | The application step that applies a transition and saves the artifact if it changes. |
 | port | An interface that gives an application operation access to an effect. |
 | client controller | The client code that executes owner actions and prevents conflicting commands. |
 | toolbar | The tool controls inside the compact selection editor. |

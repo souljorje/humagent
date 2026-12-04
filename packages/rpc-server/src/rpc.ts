@@ -14,8 +14,8 @@ import {
   RPC_PATH,
   rpcResponseHeaders,
 } from '@humagent/contracts/wire';
-import type { Actor, Owner } from '@humagent/core/access';
 import * as agent from '@humagent/core/agent';
+import type { Actor, Owner } from '@humagent/core/authorization';
 import { owner } from '@humagent/core/owner';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import {

@@ -6,23 +6,22 @@ import type {
 import type { AgentInput } from '@humagent/contracts/capabilities';
 import { isArtifactId } from '@humagent/shared';
 
-import { type Artifact, hasUnfinishedReceipts, nextAttemptId } from '#artifact';
-import { ensure, INACTIVE_ATTEMPT, OperationError } from '#errors';
-
+import { getArtifact } from '#application/artifacts/queries';
+import { createBoundArtifact } from '#application/artifacts/source-binding';
 import {
   change,
-  getArtifact,
   persistChange,
   publish,
   type WriteInput,
-} from './artifacts';
+} from '#application/commit';
 import type {
   ApplicationPorts,
   SourceTarget,
   Waiter,
   WaitSignal,
-} from './ports';
-import { createBoundArtifact } from './sources';
+} from '#application/ports';
+import { type Artifact, hasUnfinishedReceipts, nextAttemptId } from '#artifact';
+import { ensure, INACTIVE_ATTEMPT, OperationError } from '#errors';
 
 export interface Wait {
   readonly opened?: OpenedArtifact;

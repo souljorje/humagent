@@ -6,7 +6,7 @@ import {
   OWNER_KEY_HEADER,
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
-import type { Actor, Owner } from '@humagent/core/access';
+import type { Actor, Owner } from '@humagent/core/authorization';
 import { ensure } from '@humagent/core/errors';
 
 export const INVALID_ORIGIN = 'Invalid origin';

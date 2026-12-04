@@ -1,10 +1,9 @@
-import type { Clarification } from '@humagent/contracts/primitives';
 import type { ItemLifecycle } from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
-import { isWithdrawable, requireItem, updateItems } from './items';
+import { requireItem, updateItems } from './items';
 import {
   acquisitionOf,
   attemptOf,
@@ -139,46 +138,5 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
     ...lifecycle,
     conversation: response ? [...conversation, response] : conversation,
     state: next,
-  }));
-}
-
-export function withdraw(
-  artifact: Artifact,
-  { item, at }: WriteOf<'withdraw'>,
-) {
-  const entry = requireItem(artifact, item, at);
-  if (entry.lifecycle.state.kind === 'withdrawn') return artifact;
-  ensure(
-    isWithdrawable(entry.lifecycle),
-    'Only an item that was never acquired can be withdrawn',
-    'NOT_WITHDRAWABLE',
-  );
-  return updateItems(artifact, [entry], (lifecycle) => ({
-    ...lifecycle,
-    state: { kind: 'withdrawn', at },
-  }));
-}
-
-export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
-  const { item, block, at } = write;
-  const entry = requireItem(artifact, item, at);
-  const { state: current } = entry.lifecycle;
-  ensure(
-    current.kind === 'blocked' &&
-      current.humanRequired &&
-      current.block === block,
-    'Reply must identify the outstanding human action',
-    'STALE_ACTION',
-  );
-  const clarification: Clarification = {
-    kind: 'clarification',
-    block,
-    at,
-    text: text(write.text, 'Clarification', LIMITS.comment),
-  };
-  return updateItems(artifact, [entry], (lifecycle) => ({
-    ...lifecycle,
-    state: { kind: 'queued' },
-    conversation: [...lifecycle.conversation, clarification],
   }));
 }

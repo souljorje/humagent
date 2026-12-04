@@ -1,9 +1,9 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 
+import { ownerSnapshot } from '#application/artifacts/queries';
+import { change, updateOwner } from '#application/commit';
+import type { ApplicationPorts } from '#application/ports';
 import type { Artifact } from '#artifact';
-
-import { change, ownerSnapshot, updateOwner } from './artifacts';
-import type { ApplicationPorts } from './ports';
 
 export function saveDraft(
   ports: ApplicationPorts,
