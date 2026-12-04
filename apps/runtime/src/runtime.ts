@@ -27,9 +27,9 @@ import { bindFileSource } from './pages/files';
 import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
 import { type PageSource, resolveSource } from './pages/sources';
-import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
 import { completedRetentionMs } from './retention';
+import { readPorts, writePorts } from './session-ports';
 
 const SWEEP_INTERVAL = 60_000;
 
@@ -51,7 +51,7 @@ export interface Runtime {
   readonly assets: Assets;
   readonly pages: Map<string, PageBinding>;
   /** The last port of each session origin. */
-  readonly ports: Map<string, number>;
+  readonly sessionPorts: Map<string, number>;
   readonly retired: Set<Promise<void>>;
   readonly waiting: Map<string, Registration>;
   origin: string;
@@ -63,9 +63,9 @@ export interface Runtime {
 /** Save the port of a session origin, and forget the ports of removed artifacts. */
 function rememberPort(runtime: Runtime, id: string, origin: string) {
   const port = Number(new URL(origin).port);
-  if (runtime.ports.get(id) === port) return;
-  runtime.ports.set(id, port);
-  writePorts(runtime.directory, runtime.ports);
+  if (runtime.sessionPorts.get(id) === port) return;
+  runtime.sessionPorts.set(id, port);
+  writePorts(runtime.directory, runtime.sessionPorts);
 }
 
 async function startPage(
@@ -89,7 +89,7 @@ async function startPage(
           key: sessionKey,
         }),
       ),
-    runtime.ports.get(id),
+    runtime.sessionPorts.get(id),
   );
   return {
     ...page,
@@ -158,7 +158,8 @@ function publish(runtime: Runtime, id: string, snapshot: LiveSnapshot) {
 function retire(runtime: Runtime, id: string) {
   const binding = runtime.pages.get(id);
   runtime.pages.delete(id);
-  if (runtime.ports.delete(id)) writePorts(runtime.directory, runtime.ports);
+  if (runtime.sessionPorts.delete(id))
+    writePorts(runtime.directory, runtime.sessionPorts);
   if (!binding) return;
   const retired = binding.pending.then((page) => page.close());
   runtime.retired.add(retired);
@@ -246,7 +247,7 @@ export function createRuntime(directory: string, claim: Claim) {
     token: randomBytes(32).toString('hex'),
     store: openStore(directory),
     pages: new Map(),
-    ports: readPorts(directory),
+    sessionPorts: readPorts(directory),
     retired: new Set(),
     waiting: new Map(),
     origin: '',

@@ -3,9 +3,13 @@ import path from 'node:path';
 
 import { MAX_PORT } from '@humagent/contracts/local';
 import { cliFlagName } from '@humagent/contracts/operations';
-import { demoSource, EXAMPLES } from '@humagent/local/assets';
-import { createServer } from '@humagent/local/server';
-import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
+import { demoSource, EXAMPLES } from '@humagent/runtime/assets';
+import { createServer } from '@humagent/runtime/server';
+import {
+  runtimeName,
+  runtimeVersion,
+  version,
+} from '@humagent/runtime/version';
 import { commentTool, formTool } from '@humagent/shared';
 import textEdit from '@humagent/workspace/text-edit.json';
 

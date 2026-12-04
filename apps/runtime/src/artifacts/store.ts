@@ -8,7 +8,7 @@ import { ensure, OperationError } from '@humagent/core/errors';
 import type { ArtifactStorage, SourceIdentity } from '@humagent/core/ports';
 import { errorMessage, isArtifactId } from '@humagent/shared';
 
-import { writeJson } from '#local/storage';
+import { writeJson } from '#runtime/storage';
 
 import { readArtifact } from './record';
 

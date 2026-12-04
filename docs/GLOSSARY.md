@@ -10,6 +10,7 @@ Change the glossary first when a name changes.
 | agent | The AI coding agent that receives the feedback and changes the source. |
 | source | The HTML file or local app that the owner reviews. |
 | artifact | The durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
+| runtime | The process that owns artifact state and serves the main and session origins. |
 | artifact store | The runtime component that reads and persists artifact records. |
 | page | The source as the browser shows it. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
@@ -23,6 +24,7 @@ Change the glossary first when a name changes.
 | toolbar | The tool controls inside the compact selection editor. |
 | composer | The glass panel that shows agent activity, pending drafts, the instruction, the feedback mode, and Send. |
 | session | The owner's authenticated access to an artifact. |
+| session port | The TCP port of a session origin. The runtime saves the last port for each artifact. |
 | feedback | The reviews and instruction the owner sends to the agent. |
 | submission | The immutable reviews and applicable instruction accepted by Send or by Confirm in Live. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |

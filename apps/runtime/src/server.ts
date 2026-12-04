@@ -5,7 +5,7 @@ import { APP_NAME, type Health, HEALTH_PATH } from '@humagent/contracts/local';
 import { registerRpc } from '@humagent/server/rpc';
 import { Hono } from 'hono';
 
-import { fail, JSON_HEADERS, notFound } from '#local/response';
+import { fail, JSON_HEADERS, notFound } from '#runtime/response';
 
 import { authenticate } from './auth';
 import { type Env, listen } from './listener';

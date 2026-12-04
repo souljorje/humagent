@@ -13,11 +13,11 @@ flowchart TD
     Bridge --> Core[Application operations]
     Core --> Model[Pure artifact model]
     Core --> Ports[Application ports]
-    Local[Local runtime] -. implements .-> Ports
-    Local -->|Load and persist| Disk[Artifact JSON]
-    Local -->|Read or proxy| Source[HTML file or local app]
-    Local -->|Page and WebSocket snapshots| Browser
-    Local -->|Owner live view| Core
+    Runtime[Runtime] -. implements .-> Ports
+    Runtime -->|Load and persist| Disk[Artifact JSON]
+    Runtime -->|Read or proxy| Source[HTML file or local app]
+    Runtime -->|Page and WebSocket snapshots| Browser
+    Runtime -->|Owner live view| Core
 ```
 
 The page server serves HTML or proxies the local app. It injects the browser client into the reviewed page. The client renders Humagent's controls in a shadow root in the top layer.
@@ -33,9 +33,10 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `packages/core/` | Defines pure artifact transitions in `src/artifact/`. Owns actor entry points, ports, and use cases in `src/application/`. |
 | `packages/client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
 | `packages/server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
-| `apps/local/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
-| `apps/local/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
-| `apps/local/src/artifacts/` | Implements the artifact store. |
+| `apps/runtime/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
+| `apps/runtime/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
+| `apps/runtime/src/artifacts/` | Implements the artifact store. |
+| `apps/runtime/src/session-ports.ts` | Reads and writes saved session ports. |
 | `apps/workspace/` | Runs the browser client, the join page, and built-in plugins. |
 | `apps/workspace/src/core/` | Tracks the connection and snapshot. Saves drafts and instruction, and sends feedback. |
 | `apps/workspace/src/page/` | Captures and resolves targets. Applies and undoes previews. |
@@ -117,7 +118,7 @@ For an uncertain Live confirmation, the browser reads a fresh owner view. It nev
 - The core imports runtime values from shared and types from contracts.
 - The shared package has no dependencies. Lint and type checks enforce this boundary.
 - The core and contracts compile with ECMAScript types. The workspace, portable server, and shared package compile with Web types. The browser build checks the modules that reach its entries.
-- The workspace uses the owner client. The CLI uses the agent client. The local runtime supplies the bridge with ports and authentication.
+- The workspace uses the owner client. The CLI uses the agent client. The runtime supplies the bridge with ports and authentication.
 - The client controller guards commands before it starts asynchronous work. Views pass editor input, render results, and manage the DOM and focus.
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.

@@ -1,4 +1,4 @@
-import { minimumRuntime, version } from '@humagent/local/version';
+import { minimumRuntime, version } from '@humagent/runtime/version';
 
 import { commands } from './commands';
 import { type Flag, flagArgument, globalFlags } from './options';

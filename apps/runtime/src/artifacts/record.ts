@@ -8,7 +8,7 @@ import { items, validReceiptReferences } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';
 
-import { object } from '#local/validation';
+import { object } from '#runtime/validation';
 
 function unique(values: readonly string[]) {
   return new Set(values).size === values.length;

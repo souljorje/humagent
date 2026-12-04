@@ -7,8 +7,8 @@ import {
   type OwnerBootstrap,
 } from '@humagent/contracts/wire';
 
-import type { DocumentAssets } from '#local/assets';
-import { version } from '#local/version';
+import type { DocumentAssets } from '#runtime/assets';
+import { version } from '#runtime/version';
 
 const MIB = 1024 * 1024;
 export const FETCH_DESTINATION_HEADER = 'sec-fetch-dest';

@@ -5,7 +5,7 @@ import { getRequestListener, RequestError } from '@hono/node-server';
 import { OperationError } from '@humagent/core/errors';
 import type { Hono } from 'hono';
 
-import { fail } from '#local/response';
+import { fail } from '#runtime/response';
 
 import {
   checkSegments,

@@ -20,10 +20,10 @@ import { ensure } from '@humagent/core/errors';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 
-import { ASSET_PREFIX, type Assets } from '#local/assets';
-import { authenticateLive } from '#local/auth';
-import { closeListener, type Env, listen } from '#local/listener';
-import { checkEntryPath, isReserved, requestPath } from '#local/paths';
+import { ASSET_PREFIX, type Assets } from '#runtime/assets';
+import { authenticateLive } from '#runtime/auth';
+import { closeListener, type Env, listen } from '#runtime/listener';
+import { checkEntryPath, isReserved, requestPath } from '#runtime/paths';
 import {
   CONTENT_SECURITY_POLICY_HEADER,
   fail,
@@ -31,8 +31,8 @@ import {
   HTML_UTF8,
   noStore,
   notFound,
-} from '#local/response';
-import { version } from '#local/version';
+} from '#runtime/response';
+import { version } from '#runtime/version';
 
 import { JOIN_POLICY, joinDocument } from './documents';
 import type { PageSource } from './sources';

@@ -9,11 +9,15 @@ import {
   cliFlagName,
 } from '@humagent/contracts/operations';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
-import { MANIFEST } from '@humagent/local/assets';
-import { connect, offlineStatus } from '@humagent/local/client';
-import { readRecord, waitForRelease } from '@humagent/local/record';
-import { appUrl, isHtml, isUrl } from '@humagent/local/sources';
-import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
+import { MANIFEST } from '@humagent/runtime/assets';
+import { connect, offlineStatus } from '@humagent/runtime/client';
+import { readRecord, waitForRelease } from '@humagent/runtime/record';
+import { appUrl, isHtml, isUrl } from '@humagent/runtime/sources';
+import {
+  runtimeName,
+  runtimeVersion,
+  version,
+} from '@humagent/runtime/version';
 import { ensure, errorMessage, isArtifactId } from '@humagent/shared';
 
 import { openBrowser } from './browser';

@@ -14,7 +14,7 @@
   },
   "include": [
     "apps/cli/src",
-    "apps/local/src",
+    "apps/runtime/src",
     "packages/contracts/src",
     "packages/core/src",
     "packages/shared/src",

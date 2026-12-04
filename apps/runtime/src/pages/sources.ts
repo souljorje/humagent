@@ -7,10 +7,10 @@ import type { Artifact } from '@humagent/core/artifact';
 import { ensure, OperationError } from '@humagent/core/errors';
 import type { SourceTarget } from '@humagent/core/ports';
 
-import { appTarget } from '#local/app-url';
-import type { Fallback } from '#local/listener';
+import { appTarget } from '#runtime/app-url';
+import type { Fallback } from '#runtime/listener';
 
-export { appUrl } from '#local/app-url';
+export { appUrl } from '#runtime/app-url';
 
 export interface PageSource {
   readonly entryPath: string;

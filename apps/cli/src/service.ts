@@ -4,9 +4,9 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { PROTOCOL_VERSION } from '@humagent/contracts/wire';
-import { connect } from '@humagent/local/client';
-import { completedRetentionMs } from '@humagent/local/retention';
-import { version } from '@humagent/local/version';
+import { connect } from '@humagent/runtime/client';
+import { completedRetentionMs } from '@humagent/runtime/retention';
+import { version } from '@humagent/runtime/version';
 import { ensure } from '@humagent/shared';
 
 import { flagArgument, globalOptions, SERVER_COMMAND } from './options';

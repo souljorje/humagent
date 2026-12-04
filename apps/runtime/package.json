@@ -1,10 +1,10 @@
 {
-  "name": "@humagent/local",
+  "name": "@humagent/runtime",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "imports": {
-    "#local/*": "./src/*.ts"
+    "#runtime/*": "./src/*.ts"
   },
   "exports": {
     "./assets": "./src/assets.ts",

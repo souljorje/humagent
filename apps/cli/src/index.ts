@@ -4,7 +4,7 @@ import {
   minimumRuntime,
   runtimeSupported,
   version,
-} from '@humagent/local/version';
+} from '@humagent/runtime/version';
 import { ensure } from '@humagent/shared';
 
 import { commands } from './commands';

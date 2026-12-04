@@ -386,7 +386,7 @@
     },
     {
       "files": [
-        "apps/local/src/**"
+        "apps/runtime/src/**"
       ],
       "rules": {
         "typescript/consistent-type-imports": [
@@ -411,7 +411,7 @@
                   "!hono",
                   "!@hono/node-server",
                   "!@hono/node-ws",
-                  "!#local/**",
+                  "!#runtime/**",
                   "!@humagent/client",
                   "!@humagent/server/rpc",
                   "!@humagent/core/artifact",
@@ -526,13 +526,13 @@
                   "!zod/mini",
                   "!@humagent/client",
                   "!@humagent/client/reply",
-                  "!@humagent/local/assets",
-                  "!@humagent/local/client",
-                  "!@humagent/local/record",
-                  "!@humagent/local/retention",
-                  "!@humagent/local/server",
-                  "!@humagent/local/sources",
-                  "!@humagent/local/version",
+                  "!@humagent/runtime/assets",
+                  "!@humagent/runtime/client",
+                  "!@humagent/runtime/record",
+                  "!@humagent/runtime/retention",
+                  "!@humagent/runtime/server",
+                  "!@humagent/runtime/sources",
+                  "!@humagent/runtime/version",
                   "!@humagent/workspace/text-edit.json",
                   "!@humagent/contracts/errors",
                   "!@humagent/contracts/local",
