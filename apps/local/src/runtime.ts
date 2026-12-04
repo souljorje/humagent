@@ -232,10 +232,7 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
     },
     notifications: {
       publish: (id, snapshot) => publish(runtime, id, snapshot),
-      viewing: (id) => {
-        const binding = runtime.pages.get(id);
-        return !!binding && (binding.page?.viewing() ?? true);
-      },
+      pageBound: (id) => runtime.pages.has(id),
       retire: (id) => retire(runtime, id),
     },
     waiters: {

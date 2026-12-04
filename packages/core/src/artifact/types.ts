@@ -1,8 +1,9 @@
-import type { Input } from '@humagent/contracts/operations';
+import type { Input, Output } from '@humagent/contracts/operations';
 import type {
   Artifact,
   Delivery,
   ItemSelector,
+  OwnerSnapshot,
   Source,
 } from '@humagent/contracts/schemas';
 
@@ -25,7 +26,7 @@ type AgentItemInput<K extends 'report' | 'respond'> = Omit<
   'artifact' | 'review' | 'instruction'
 > & { readonly item: ItemSelector; readonly responseId: string };
 
-type Transitions =
+export type WriteRequest =
   | ({ readonly type: 'saveDraft'; readonly id: string } & Input<'saveDraft'>)
   | ({ readonly type: 'confirm' } & Input<'confirm'>)
   | ({ readonly type: 'setMode' } & Input<'setMode'>)
@@ -51,35 +52,59 @@ type Transitions =
   | ({ readonly type: 'respond' } & AgentItemInput<'respond'>)
   | ({ readonly type: 'reply' } & Input<'reply'>)
   | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
-  | { readonly type: 'expire' }
+  | { readonly type: 'sweep'; readonly protected: boolean }
   | ({ readonly type: 'release' } & Pick<Input<'release'>, 'attempt'> & {
         readonly replacement?: {
           readonly id: string;
           readonly receipt: string;
         };
       })
-  | ({ readonly type: 'end' } & Pick<Input<'end'>, 'discard'>)
   | {
       readonly type: 'clean';
       readonly completedOnly?: boolean;
-      readonly waiting?: boolean;
     }
   | {
       readonly type: 'rebind';
       readonly source: Source;
       readonly title: string;
       readonly sessionKey: string;
-    }
-  | { readonly type: 'open' };
+    };
 
-export type Write = Transitions & { readonly at: number };
+export type Write = WriteRequest & { readonly at: number };
 
 export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
 
-export interface Result {
-  readonly artifact: Artifact | null;
-  readonly alreadyProcessed?: true;
-  readonly reviewId?: string;
-  readonly submission?: string;
-  readonly delivery?: FeedbackDelivery;
-}
+export type OperationWrite = WriteOf<'send' | 'confirm' | 'reply'>;
+
+type Updated = { readonly status: 'updated'; readonly artifact: Artifact };
+type WithArtifact<T> = T extends OwnerSnapshot
+  ? Omit<T, keyof OwnerSnapshot> & { readonly artifact: Artifact }
+  : never;
+
+type SpecificOutcomes = {
+  saveDraft: WithArtifact<Output<'saveDraft'>> & {
+    readonly status: 'accepted';
+  };
+  confirm: WithArtifact<Output<'confirm'>>;
+  send: WithArtifact<Output<'send'>>;
+  reply: WithArtifact<Output<'reply'>>;
+  take:
+    | {
+        readonly status: 'delivery';
+        readonly artifact: Artifact;
+        readonly delivery: FeedbackDelivery;
+      }
+    | { readonly status: 'waiting'; readonly artifact: Artifact };
+  clean: {
+    readonly status: 'cleaned';
+    readonly artifact: Artifact;
+    readonly removed: number;
+  };
+  sweep: Updated | { readonly status: 'removed' };
+};
+
+type Outcomes = SpecificOutcomes & {
+  [K in Exclude<Write['type'], keyof SpecificOutcomes>]: Updated;
+};
+
+export type OutcomeOf<K extends Write['type']> = Outcomes[K];

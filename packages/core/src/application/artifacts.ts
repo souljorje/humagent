@@ -1,12 +1,6 @@
 import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/schemas';
 
-import {
-  apply,
-  type Artifact,
-  isIdleExpired,
-  ownerView,
-  type Write,
-} from '#artifact';
+import { apply, type Artifact, ownerView, type WriteRequest } from '#artifact';
 import { agentState } from '#artifact/views';
 import { ensure } from '#errors';
 
@@ -68,48 +62,40 @@ export function publish(ports: ApplicationPorts, artifact: Artifact) {
 }
 
 export function sweepArtifacts(ports: ApplicationPorts) {
-  const at = ports.now();
   for (const artifact of ports.storage.scan().artifacts) {
     const { id } = artifact;
-    if (
-      !isIdleExpired(artifact, at) ||
-      ports.waiters.current(id) ||
-      ports.notifications.viewing(id)
-    ) {
-      change(ports, artifact, { type: 'expire' });
-      continue;
-    }
-    ports.storage.remove(artifact);
-    ports.notifications.retire(id);
+    change(ports, artifact, {
+      type: 'sweep',
+      protected:
+        !!ports.waiters.current(id) || ports.notifications.pageBound(id),
+    });
   }
 }
 
-export type WriteInput<T extends Write['type']> = Omit<
-  Extract<Write, { type: T }>,
-  'type' | 'at'
+export type WriteInput<T extends WriteRequest['type']> = Omit<
+  Extract<WriteRequest, { type: T }>,
+  'type'
 >;
-type WithoutTime<T = Write> = T extends Write ? Omit<T, 'at'> : never;
 
-export function persistChange(
+export function persistChange<const I extends WriteRequest>(
   ports: ApplicationPorts,
   artifact: Artifact,
-  input: WithoutTime,
+  input: I,
 ) {
-  const result = apply(artifact, { ...input, at: ports.now() });
-  const next = result.artifact;
-  if (!next) ports.storage.remove(artifact);
-  else if (next !== artifact) ports.storage.save(next, artifact);
+  const result = apply(artifact, input, ports.now());
+  if (result.status === 'removed') ports.storage.remove(artifact);
+  else if (result.artifact !== artifact)
+    ports.storage.save(result.artifact, artifact);
   return result;
 }
 
-export function change(
+export function change<const I extends WriteRequest>(
   ports: ApplicationPorts,
   artifact: Artifact,
-  input: WithoutTime,
+  input: I,
 ) {
   const result = persistChange(ports, artifact, input);
-  const next = result.artifact;
-  if (!next) ports.notifications.retire(artifact.id);
-  else if (next !== artifact) publish(ports, next);
+  if (result.status === 'removed') ports.notifications.retire(artifact.id);
+  else if (result.artifact !== artifact) publish(ports, result.artifact);
   return result;
 }

@@ -440,6 +440,7 @@
                   "!./**",
                   "!@humagent/contracts/schemas",
                   "!@humagent/shared",
+                  "!@humagent/shared/operation-id",
                   "!#workspace/**",
                   "!@humagent/client/owner",
                   "!@humagent/contracts/wire",

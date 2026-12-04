@@ -4,7 +4,7 @@ import {
   artifactFile,
   type ItemLifecycle,
 } from '@humagent/contracts/schemas';
-import { itemKey, items, operations, roundOf } from '@humagent/core/artifact';
+import { items, validReceiptReferences } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';
 
@@ -31,25 +31,16 @@ function validateConversation({ conversation, decision }: ItemLifecycle) {
 }
 
 function validateReferences(artifact: Artifact) {
-  const { drafts, submissions, attempt, attemptGeneration } = artifact;
-  const retained = new Map<
-    string,
-    { lifecycle: ItemLifecycle; round: number }
-  >();
-  for (const { item, lifecycle } of items(artifact)) {
-    validateConversation(lifecycle);
-    retained.set(itemKey(item), { lifecycle, round: roundOf(lifecycle) });
-  }
+  const { drafts, submissions, operations, attempt, attemptGeneration } =
+    artifact;
+  for (const { lifecycle } of items(artifact)) validateConversation(lifecycle);
   ensure(
     unique([
       ...drafts.map(({ id }) => id),
       ...submissions.flatMap(({ reviews }) => reviews.map(({ id }) => id)),
     ]) &&
-      unique(
-        operations(artifact)
-          .map(({ id }) => id)
-          .toArray(),
-      ) &&
+      unique(submissions.map(({ id }) => id)) &&
+      unique(operations.map(({ id }) => id)) &&
       (!attempt ||
         (attemptGeneration > 0 &&
           attempt.id.startsWith(`${attemptGeneration}-`) &&
@@ -57,18 +48,7 @@ function validateReferences(artifact: Artifact) {
           unique(attempt.receipts.map(({ id }) => id)))),
     'Invalid stored artifact references',
   );
-  for (const receipt of attempt?.receipts ?? []) {
-    ensure(unique(receipt.items.map(itemKey)), INVALID_RECEIPT_MEMBERSHIP);
-    for (const member of receipt.items) {
-      const item = retained.get(itemKey(member));
-      ensure(
-        item &&
-          item.lifecycle.acquiredBy === attempt?.id &&
-          member.round <= item.round,
-        INVALID_RECEIPT_MEMBERSHIP,
-      );
-    }
-  }
+  ensure(validReceiptReferences(artifact), INVALID_RECEIPT_MEMBERSHIP);
 }
 
 // Stored reviews have the same depth budget at either position.

@@ -3,16 +3,13 @@ import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
+import { isWithdrawable, liveItems, requireItem, updateItems } from './items';
 import {
-  currentMember,
-  isWithdrawable,
-  itemKey,
-  liveItems,
-  requireItem,
-  updateItems,
-} from './items';
-import type { RetainedOperation } from './operations';
-import { attemptOf, receiptOf } from './receipts';
+  attemptOf,
+  currentMembership,
+  receiptMembers,
+  receiptOf,
+} from './receipts';
 import type { Artifact, WriteOf } from './types';
 import { text } from './validate';
 
@@ -27,15 +24,11 @@ function completion({ at, retentionMs }: WriteOf<'complete' | 'report'>) {
 
 export function complete(artifact: Artifact, write: WriteOf<'complete'>) {
   if (write.attempt !== undefined) attemptOf(artifact, write.attempt);
-  const receipt = receiptOf(artifact, write.receipt);
-  const members = new Map(
-    receipt.items.map((member) => [itemKey(member), member]),
-  );
+  const members = receiptMembers(receiptOf(artifact, write.receipt));
   const current = liveItems(artifact, write.at)
-    .filter(({ item, lifecycle }) => {
-      const member = members.get(itemKey(item));
-      return !lifecycle.decision && member && currentMember(member, lifecycle);
-    })
+    .filter(
+      (entry) => !entry.lifecycle.decision && currentMembership(members, entry),
+    )
     .toArray();
   return updateItems(artifact, current, (lifecycle) => ({
     ...lifecycle,
@@ -109,17 +102,13 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
     'Item already has a different final decision',
     'FINAL_CONFLICT',
   );
-  const key = itemKey(entry.item);
-  const member =
-    write.receipt === undefined
-      ? undefined
-      : receiptOf(artifact, write.receipt).items.find(
-          (member) => itemKey(member) === key,
-        );
   ensure(
     write.receipt === undefined
       ? externalBlock(entry.lifecycle)
-      : member && currentMember(member, entry.lifecycle),
+      : currentMembership(
+          receiptMembers(receiptOf(artifact, write.receipt)),
+          entry,
+        ),
     'Report requires a receipt for the current acquisition or an external block',
     'STALE_RECEIPT',
   );
@@ -163,23 +152,8 @@ export function withdraw(
   }));
 }
 
-export function reply(
-  artifact: Artifact,
-  write: WriteOf<'reply'>,
-  prior: RetainedOperation,
-) {
-  const { operation, item, block, at } = write;
-  if (prior) {
-    ensure(
-      prior.kind === 'reply' &&
-        itemKey(prior.item) === itemKey(item) &&
-        prior.clarification.block === block &&
-        prior.clarification.text === write.text,
-      'Reply ID already names different content',
-      'OPERATION_CONFLICT',
-    );
-    return artifact;
-  }
+export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
+  const { item, block, at } = write;
   const entry = requireItem(artifact, item, at);
   const { decision } = entry.lifecycle;
   ensure(
@@ -191,7 +165,6 @@ export function reply(
   );
   const clarification: Clarification = {
     kind: 'clarification',
-    operation,
     block,
     at,
     text: text(write.text, 'Clarification', LIMITS.comment),

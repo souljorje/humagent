@@ -116,43 +116,43 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
   await results.getByRole('button', { name: /Blocked/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText(/Which wording/)).toBeVisible();
-  await page.getByRole('button', { name: 'Reply with review' }).click();
+  await dialog.getByRole('button', { name: 'Reply', exact: true }).click();
   const reply = page.getByRole('textbox', { name: 'Comment' });
   await reply.fill('Use the short headline.');
   await reply.press('Enter');
+  await expect(reply).toBeHidden();
+
+  await expect(results.getByRole('button', { name: /Blocked/ })).toHaveCount(0);
+  const receive = await humagent.wait(source, '--attempt', delivery.attempt);
+  const next = delivered(await receive());
+  expect(next.feedback[0]?.reviews[0]).toMatchObject({
+    id: reviews['text-edit'].id,
+    conversation: [
+      { kind: 'response', text: 'Which wording?' },
+      { kind: 'clarification', text: 'Use the short headline.' },
+    ],
+  });
+
+  await results.getByRole('button', { name: /· Completed$/ }).click();
+  await dialog.getByRole('button', { name: 'Reply with review' }).click();
+  await reply.fill('Match their colors too.');
+  await reply.press('Enter');
   await sendButton(page).click();
+  const related = delivered(
+    await (
+      await humagent.wait(source, '--attempt', delivery.attempt)
+    )(),
+  );
+  expect(related.feedback[0]?.reviews[0]).toMatchObject({
+    relatedTo: reviews.comment.id,
+    targets: [{ id: 'mock-headline' }, { text: cta }],
+  });
 
   await results.getByRole('button', { name: 'Clear completed' }).click();
   await expect(results.getByRole('button', { name: /Completed/ })).toHaveCount(
     0,
   );
-  await expect(results.getByRole('button', { name: /Blocked/ })).toBeVisible();
   await expect(results.getByRole('button', { name: /Failed/ })).toBeVisible();
-  const receive = await humagent.wait(source, '--attempt', delivery.attempt);
-  const next = delivered(await receive());
-  expect(next.feedback[0]?.reviews[0]).toMatchObject({
-    relatedTo: reviews['text-edit'].id,
-    targets: [{ id: 'headline' }],
-  });
-});
-
-test('CLI end releases a wait and keeps drafts for reopening or discard', async ({
-  page,
-  humagent,
-}) => {
-  const opened = await humagent.open(['demo']);
-  await openComposer(page);
-  await instructionField(page).fill('Review this.');
-  await expect(sendButton(page)).toBeEnabled();
-  const ended = await humagent.wait(opened.source.value);
-  await humagent.run('end', opened.artifact).result();
-  expect(await ended()).toEqual({ status: 'ended', artifact: opened.artifact });
-  await expect(sendButton(page)).toBeDisabled();
-  await humagent.open(['demo']);
-  await openComposer(page);
-  await expect(instructionField(page)).toHaveValue('Review this.');
-  await humagent.run('end', opened.artifact, '--discard').result();
-  await expect(instructionField(page)).toHaveValue('');
 });
 
 test('Live mode survives reload and restart, while forms and instructions wait for Send', async ({

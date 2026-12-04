@@ -1,3 +1,5 @@
+import type { ItemProjection } from '@humagent/contracts/schemas';
+
 import { createElement } from '#workspace/dom';
 import type { Json, Summary } from '#workspace/plugin-api';
 import { textDiff } from '#workspace/text-diff';
@@ -64,4 +66,3 @@ export function renderSummary(
   }
   if (comment) element.append(createElement('p', { textContent: comment }));
 }
-import type { ItemProjection } from '@humagent/contracts/schemas';

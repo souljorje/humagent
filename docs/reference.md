@@ -28,7 +28,6 @@ Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to re
 | `opened` | Use the private URL from the result. The command exited after opening the page with `--no-wait`. |
 | `feedback` | Process the items and report their states. |
 | `completed` | The command reported the receipt with `--done` and `--no-wait`. |
-| `ended` | Stop waiting. An ended artifact can still have queued work. |
 | `interrupted` | Check the current attempt before you resume. |
 
 ### Item processing
@@ -71,7 +70,7 @@ humagent wait ARTIFACT --home .local/demo --no-open
 5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment. Report **Blocked** for the text edit with `--action human --response-text 'Which wording should I use?'`.
 6. Report the instruction with `--done RECEIPT --no-wait`. Use the same data directory.
 7. Run the demo command again. Open **Give feedback** and inspect **Outcomes**.
-8. Open the **Blocked** result. Choose **Reply with review** to add a related correction. Save the correction and select **Send**.
+8. Open the **Blocked** result. Choose **Reply** and confirm your clarification. Resume the wait with the same attempt.
 9. Choose **Clear completed**. Run `clean ARTIFACT` with the same data directory to remove any remaining Failed or Withdrawn items.
 
 The demo preserves existing files under `demos/VERSION` in the data directory.
@@ -97,7 +96,6 @@ Update it with `npx skills update humagent`.
 ```sh
 humagent status [ARTIFACT]
 humagent rebind ARTIFACT --source NEW_SOURCE
-humagent end ARTIFACT [--discard]
 humagent clean [ARTIFACT]
 humagent stop
 humagent server --port N
@@ -105,9 +103,7 @@ humagent server --port N
 
 `status` reports the runtime, protocol, artifacts, and counts for each item state. When the runtime is stopped, `status` reads artifacts from disk and leaves the runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
 
-`end` marks the artifact ended and releases its waiting stream. Add `--discard` to remove drafts and the draft instruction. Accepted work remains. Run `wait ARTIFACT --no-wait` to reopen it for review. Run `wait ARTIFACT` to claim and process accepted work while it stays ended.
-
-`clean` removes Completed, Failed, and Withdrawn items and empty ended artifacts. It keeps Queued, Processing, and Blocked items and active claims. `stop` keeps saved artifacts.
+`clean` removes Completed, Failed, and Withdrawn items. The `removed` count reports how many items it removed. `stop` keeps saved artifacts.
 
 | Setting | Meaning |
 | --- | --- |
@@ -122,9 +118,13 @@ The runtime reads the retention setting at startup. Autostart uses the environme
 
 Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic sweeps remove expired detail. Clear completed removes Completed items early.
 
-Artifact files live under `artifacts/` and use format 12. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+Artifact files live under `artifacts/` and use format 13. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
 
-The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, or active processing attempt.
+Only the idle sweep removes an artifact. It requires at least three days since the last change outside the sweep and all these conditions.
+
+- The artifact has no drafts, draft instruction, retained items, or active processing attempt.
+- The runtime has no waiting agent or opening or running page binding for the artifact.
+- The artifact has no operation records within the [operation deadline](architecture.md#feedback-lifecycle).
 
 ## Page contract
 
@@ -176,14 +176,14 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 8 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 8`.
+Protocol 9 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 9`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
 The oRPC envelope carries the input or result in `json`. RPC requests have a 256 KiB body limit.
 On an RPC error, `json` contains a stable `code` and a readable `message`.
 Both wait conflict codes carry the replacement attempt ID in `data.replacement`. The CLI uses that ID to build the recovery commands.
-The clients send each write once.
+The clients send each write once. Send, Confirm, and Reply use the [operation deadline](architecture.md#feedback-lifecycle).
 
 Use `errorBodySchema` and `ErrorBody` from `humagent/protocol` for JSON errors from non-RPC routes, such as page and open routes.
 These errors contain `error` and `message` at the top level.
@@ -192,8 +192,8 @@ Wait streams events over server-sent events. When a page opens, wait yields `eve
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v8`.
-Sent reviews omit `local`, `confirmationId`, and `key`.
+The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v9`.
+Sent reviews omit `local` and `key`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.
 `AgentOutput<'wait'>` describes one wait event. The CLI prints the result as JSON when you use `--json`.

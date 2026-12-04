@@ -4,13 +4,7 @@ import type {
   SavedReview,
   SentReview,
 } from '@humagent/contracts/schemas';
-import {
-  errorMessage,
-  formTool,
-  isSamePageReply,
-  ITEM_LABELS,
-  LIMITS,
-} from '@humagent/shared';
+import { errorMessage, formTool, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
 import { comment } from '#workspace/comment';
 import {
@@ -23,6 +17,10 @@ import {
   removeDraft,
   TARGET_UNAVAILABLE,
 } from '#workspace/core/drafts';
+import {
+  reviewReplyAction,
+  withdrawAction,
+} from '#workspace/core/item-actions';
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
 import { type OwnerState, writeBlock } from '#workspace/core/session';
 import { createElement, isComposing, setText } from '#workspace/dom';
@@ -146,6 +144,7 @@ interface Overlay {
   readonly sheets: ReadonlyMap<string, CSSStyleSheet>;
   readonly detail: HTMLParagraphElement;
   readonly reply: HTMLButtonElement;
+  readonly withdraw: HTMLButtonElement;
   readonly error: HTMLParagraphElement;
   readonly close: HTMLButtonElement;
   readonly save: HTMLButtonElement;
@@ -236,11 +235,7 @@ function dirty(view: Overlay, current: Editor) {
 }
 
 function selecting(view: Overlay) {
-  return (
-    view.expanded() &&
-    view.session.connection() !== 'stopped' &&
-    !view.session.snapshot()?.artifact.ended
-  );
+  return view.expanded() && view.session.connection() !== 'stopped';
 }
 
 function protectInput(view: Overlay) {
@@ -340,7 +335,7 @@ function editorSaveState(view: Overlay, current: Editor) {
   const comment = current.plugin.comment !== false;
   const visible = !!(current.save || current.form || comment);
   const label =
-    current.save?.label ||
+    (current.replyTarget ? 'Reply' : current.save?.label) ||
     (view.session.snapshot()?.artifact.mode === 'live'
       ? 'Confirm and send'
       : 'Save');
@@ -803,22 +798,30 @@ function replyToReview(view: Overlay) {
   const review = view.session
     .snapshot()
     ?.artifact.sent.find(({ id }) => id === current.review.id);
-  if (!review || !isSamePageReply(review, context.page)) return;
-  const selections = review.targets.length
-    ? view.page.relatedSelections(review)
-    : [];
-  if (!selections) {
+  const action = reviewReplyAction(review, context.page);
+  if (!action) return;
+  const selections =
+    action.kind === 'related'
+      ? action.review.targets.length
+        ? view.page.relatedSelections(action.review)
+        : []
+      : undefined;
+  if (action.kind === 'related' && !selections) {
     view.session.error.set(TARGET_UNAVAILABLE);
     return;
   }
   const source = view.restoreFocus;
   if (!closePanel(view, false)) return;
   view.restoreFocus = source;
-  openEditor(
-    view,
-    { plugin: comment, relatedTo: review.id, error: signal('') },
-    captureSelection(context, selections),
-  );
+  const error = signal('');
+  if (action.kind === 'reply')
+    openEditor(view, { plugin: comment, replyTarget: action.target, error });
+  else if (selections)
+    openEditor(
+      view,
+      { plugin: comment, relatedTo: action.review.id, error },
+      captureSelection(context, selections),
+    );
 }
 
 function dockPoint({ dock, panel }: Overlay): MarkerPosition {
@@ -905,8 +908,11 @@ function updatePanel(view: Overlay) {
         .snapshot()
         ?.artifact.sent.find(({ id }) => id === current.review.id);
   view.reply.hidden = !accepted;
-  view.reply.disabled =
-    !!blocked || !isSamePageReply(accepted, view.page.route.address());
+  const action = reviewReplyAction(accepted, view.page.route.address());
+  view.reply.disabled = !!blocked || !action;
+  setText(view.reply, action?.kind === 'reply' ? 'Reply' : 'Reply with review');
+  view.withdraw.hidden = !accepted?.withdrawable;
+  view.withdraw.disabled = !!blocked;
   if (!editing) {
     panel.ariaLabel = toolLabel(view, current.review.tool);
     field.hidden = true;
@@ -1013,7 +1019,7 @@ function updatePage(view: Overlay, measure: boolean) {
         view.restoreFocus = source;
         view.open.set({ review });
       }
-    } else if (artifact?.ended) closePanel(view);
+    }
   }
   const inspection =
     view.page.inspect(
@@ -1053,13 +1059,18 @@ function updatePage(view: Overlay, measure: boolean) {
 function openEditor(
   view: Overlay,
   current: Editor,
-  selection = captureSelection(
-    current.draft?.context ?? view.page.route.context(),
-    [],
-  ),
+  captured?: SelectionContext,
 ) {
   const { field, open, custom, page } = view;
-  if (selection.invalidated || selection.context.page !== page.route.address())
+  const selection =
+    captured ??
+    (current.replyTarget
+      ? undefined
+      : captureSelection(current.draft?.context ?? page.route.context(), []));
+  if (
+    selection &&
+    (selection.invalidated || selection.context.page !== page.route.address())
+  )
     return;
   const { content, host, root, styles } = custom;
   const { plugin, draft } = current;
@@ -1082,7 +1093,7 @@ function openEditor(
   if (fields) current.form = form;
   open.set(current);
   let failure = view.ingress.failure(plugin);
-  if (!failure)
+  if (!failure && selection)
     try {
       renderView(view, current, form, selection);
     } catch (cause) {
@@ -1230,10 +1241,12 @@ export function createOverlay(
     className: 'keyboard-hint',
     hidden: true,
   });
+  const withdrawItem = withdrawAction(actions.drafts.session);
   const composer = createComposer(shadow, session, on, {
     ...actions,
     clearCompleted: actions.drafts.session.clearCompleted,
     setMode: actions.drafts.session.setMode,
+    withdraw: withdrawItem,
     delete: (id) => {
       deleteReview(view, id);
     },
@@ -1281,6 +1294,7 @@ export function createOverlay(
     hidden: true,
   });
   const reply = button('Reply with review');
+  const withdraw = button('Withdraw');
   const close = button('', 'close', 'pill-close compact-icon');
   const save = button('', 'check', 'pill-save round-icon primary');
   const remove = button('', 'trash', 'pill-delete compact-icon');
@@ -1289,6 +1303,7 @@ export function createOverlay(
   panelActions.append(
     tooltipAnchor(remove),
     tooltipAnchor(reply),
+    tooltipAnchor(withdraw),
     tooltipAnchor(close),
     tooltipAnchor(save),
   );
@@ -1331,6 +1346,7 @@ export function createOverlay(
     field,
     detail,
     reply,
+    withdraw,
     custom: { host, root, content, styles },
     sheets,
     error,
@@ -1348,6 +1364,11 @@ export function createOverlay(
   });
   on('click', close, () => closePanel(view));
   on('click', reply, () => replyToReview(view));
+  on('click', withdraw, () => {
+    const current = view.open();
+    if (current && 'review' in current)
+      withdrawItem({ kind: 'review', id: current.review.id });
+  });
   on('click', remove, () => {
     const draft = editorOf(view)?.draft;
     if (draft) deleteReview(view, draft.id);

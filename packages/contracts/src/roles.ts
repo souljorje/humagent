@@ -9,7 +9,6 @@ export const roles = Object.freeze({
   release: 'agent',
   query: 'agent',
   status: 'agent',
-  end: 'agent',
   clean: 'agent',
   stop: 'agent',
   saveDraft: 'owner',

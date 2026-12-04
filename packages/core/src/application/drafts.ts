@@ -1,7 +1,4 @@
 import type { Input, Output } from '@humagent/contracts/operations';
-import { ALREADY_PROCESSED } from '@humagent/shared';
-
-import { ensure } from '#errors';
 
 import { type Actor, authorize } from './access';
 import {
@@ -24,8 +21,7 @@ export function saveDraft(
     type: 'saveDraft',
     id: ports.ids.next(),
   });
-  ensure(reviewId, 'The saved draft has no ID', 'INTERNAL_ERROR');
-  return { ...ownerSnapshot(ports, artifact!), reviewId };
+  return { ...ownerSnapshot(ports, artifact), reviewId };
 }
 
 type OwnerWrite =
@@ -42,7 +38,7 @@ function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
     actor,
   );
   const { artifact } = change(ports, ownerArtifact(ports, actor), write);
-  return ownerSnapshot(ports, artifact!);
+  return ownerSnapshot(ports, artifact);
 }
 
 export function setMode(
@@ -88,13 +84,10 @@ export function reply(
 ): Output<'reply'> {
   authorize(ports, 'reply', actor);
   const original = ownerArtifact(ports, actor);
-  const { artifact, alreadyProcessed } = change(ports, original, {
+  const { artifact, ...outcome } = change(ports, original, {
     ...input,
     type: 'reply',
   });
-  if (artifact !== original) deliver(ports, artifact!, false);
-  return {
-    ...ownerSnapshot(ports, artifact!),
-    status: alreadyProcessed ? ALREADY_PROCESSED : ('accepted' as const),
-  };
+  if (outcome.status === 'accepted') deliver(ports, artifact, false);
+  return { ...ownerSnapshot(ports, artifact), ...outcome };
 }

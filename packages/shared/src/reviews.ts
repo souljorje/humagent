@@ -14,7 +14,6 @@ export const ITEM_STATES = Object.keys(
 ) as (keyof typeof ITEM_LABELS)[];
 export const REPORT_STATES = ['completed', 'failed', 'blocked'] as const;
 export const ACTIONS = ['human', 'external'] as const;
-export const ALREADY_PROCESSED = 'already-processed';
 
 export const FEEDBACK_MODES = ['collect', 'live'] as const;
 

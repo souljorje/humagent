@@ -25,8 +25,6 @@ import {
   type ConfirmReply,
   confirmReply,
   draftVersion,
-  type EndedView,
-  endedView,
   feedbackMode,
   identifier,
   itemSelector,
@@ -161,23 +159,10 @@ export const contract = oc.router({
     'Show all artifacts or one artifact.',
     { positional: 'artifact' },
   ),
-  end: capability(
-    z.strictObject({
-      artifact: artifact(),
-      discard: z
-        .optional(z.boolean())
-        .check(
-          z.meta({ description: 'Discard drafts and the draft instruction.' }),
-        ),
-    }),
-    reply<EndedView>(endedView),
-    'End an artifact and retain accepted work.',
-    { positional: 'artifact' },
-  ),
   clean: capability(
     z.strictObject({ artifact: z.optional(artifact()) }),
     reply(cleanResult),
-    'Remove terminal items and empty ended artifacts.',
+    'Remove terminal items.',
     { positional: 'artifact' },
   ),
   rebind: capability(

@@ -1,14 +1,12 @@
 import type {
   AcceptedReview,
   ItemLifecycle,
-  ItemProjection,
   ItemSelector,
 } from '@humagent/contracts/schemas';
-import { ITEM_STATES } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
-import type { Artifact, Membership, Submission } from './types';
+import type { Artifact, Submission } from './types';
 
 export const NEW_ITEM: ItemLifecycle = { conversation: [] };
 
@@ -68,74 +66,6 @@ export function requireItem(
 
 export function isWithdrawable({ acquiredBy, decision }: ItemLifecycle) {
   return !acquiredBy && !decision;
-}
-
-export function roundOf({ conversation }: ItemLifecycle) {
-  return conversation.reduce(
-    (round, entry) => round + Number(entry.kind === 'clarification'),
-    0,
-  );
-}
-
-export function currentMember(member: Membership, lifecycle: ItemLifecycle) {
-  return member.round === roundOf(lifecycle);
-}
-
-export function heldItems(artifact: Artifact) {
-  const held = new Map<string, Membership>();
-  for (const receipt of artifact.attempt?.receipts ?? [])
-    for (const member of receipt.items) held.set(itemKey(member), member);
-  return held;
-}
-
-export function itemState(
-  entry: ItemEntry,
-  held: ReadonlyMap<string, Membership>,
-) {
-  const { lifecycle } = entry;
-  if (lifecycle.decision) return lifecycle.decision.state;
-  const member = held.get(itemKey(entry.item));
-  return member && currentMember(member, lifecycle) ? 'processing' : 'queued';
-}
-
-export function itemView(
-  entry: ItemEntry,
-  held: ReadonlyMap<string, Membership>,
-): ItemProjection {
-  const { conversation, decision } = entry.lifecycle;
-  const block = decision?.state === 'blocked' ? decision : undefined;
-  const requestedAction = block && {
-    block: block.block,
-    humanRequired: block.humanRequired,
-  };
-  return {
-    state: itemState(entry, held),
-    conversation,
-    decidedAt: decision?.at,
-    expiresAt: decision?.state === 'completed' ? decision.expiresAt : undefined,
-    withdrawable: isWithdrawable(entry.lifecycle),
-    requestedAction,
-  };
-}
-
-export function progressOf(
-  entries: readonly ItemEntry[],
-  held: ReadonlyMap<string, Membership>,
-) {
-  const counts = Object.fromEntries(
-    ITEM_STATES.map((state) => [state, 0]),
-  ) as Record<(typeof ITEM_STATES)[number], number>;
-  let needsAttention = 0;
-  let waiting = 0;
-  for (const entry of entries) {
-    counts[itemState(entry, held)]++;
-    const decision = entry.lifecycle.decision;
-    if (decision?.state === 'blocked') {
-      if (decision.humanRequired) needsAttention++;
-      else waiting++;
-    }
-  }
-  return { ...counts, total: entries.length, needsAttention, waiting };
 }
 
 function updateSubmission(

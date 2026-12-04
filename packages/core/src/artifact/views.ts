@@ -2,35 +2,80 @@ import type { Input } from '@humagent/contracts/operations';
 import type {
   AgentState,
   AgentView,
+  ItemProjection,
   OwnerView,
   QueryResult,
   Review,
   SavedReview,
 } from '@humagent/contracts/schemas';
+import { ITEM_STATES } from '@humagent/shared';
 
 import {
-  heldItems,
+  isWithdrawable,
   type ItemEntry,
-  itemKey,
-  itemView,
   liveItems,
-  progressOf,
   submissionItems,
 } from './items';
-import { hasPendingItems, hasUnfinishedReceipts } from './receipts';
+import {
+  currentMembership,
+  hasPendingItems,
+  hasUnfinishedReceipts,
+  heldItems,
+  type ReceiptMembers,
+  receiptMembers,
+} from './receipts';
 import type { Artifact, FeedbackDelivery, Receipt, Submission } from './types';
+
+function itemState(entry: ItemEntry, held: ReceiptMembers) {
+  const { lifecycle } = entry;
+  if (lifecycle.decision) return lifecycle.decision.state;
+  return currentMembership(held, entry) ? 'processing' : 'queued';
+}
+
+function itemView(entry: ItemEntry, held: ReceiptMembers): ItemProjection {
+  const { conversation, decision } = entry.lifecycle;
+  const block = decision?.state === 'blocked' ? decision : undefined;
+  const requestedAction = block && {
+    block: block.block,
+    humanRequired: block.humanRequired,
+  };
+  return {
+    state: itemState(entry, held),
+    conversation,
+    decidedAt: decision?.at,
+    expiresAt: decision?.state === 'completed' ? decision.expiresAt : undefined,
+    withdrawable: isWithdrawable(entry.lifecycle),
+    requestedAction,
+  };
+}
+
+function progressOf(entries: readonly ItemEntry[], held: ReceiptMembers) {
+  const counts = Object.fromEntries(
+    ITEM_STATES.map((state) => [state, 0]),
+  ) as Record<(typeof ITEM_STATES)[number], number>;
+  let needsAttention = 0;
+  let waiting = 0;
+  for (const entry of entries) {
+    counts[itemState(entry, held)]++;
+    const decision = entry.lifecycle.decision;
+    if (decision?.state === 'blocked') {
+      if (decision.humanRequired) needsAttention++;
+      else waiting++;
+    }
+  }
+  return { ...counts, total: entries.length, needsAttention, waiting };
+}
 
 function sourceOf({ source }: Artifact) {
   return { kind: source.kind, value: source.value };
 }
 
 function detailsOf(artifact: Artifact) {
-  const { id, title, createdAt, ended, instruction } = artifact;
+  const { id, title, createdAt, instruction } = artifact;
   return {
     id,
     title,
     createdAt,
-    ended,
     instruction,
     source: sourceOf(artifact),
   };
@@ -107,7 +152,6 @@ export function ownerView(artifact: Artifact, at: number): OwnerView {
       if (!entry.review) return [];
       const {
         local: _local,
-        confirmationId: _confirmationId,
         key: _key,
         lifecycle: _lifecycle,
         ...review
@@ -165,11 +209,12 @@ export function agentView(
 export function deliveryView(
   artifact: Artifact,
   receipt: Receipt,
+  attempt: string,
 ): FeedbackDelivery {
-  const included = new Map(receipt.items.map((item) => [itemKey(item), item]));
+  const included = receiptMembers(receipt);
   const feedback = artifact.submissions.flatMap((submission) => {
     const group = submissionItems(submission)
-      .filter(({ item }) => included.has(itemKey(item)))
+      .filter((entry) => currentMembership(included, entry))
       .toArray();
     if (!group.length) return [];
     const { submission: id, ...context } = captured(submission);
@@ -190,7 +235,7 @@ export function deliveryView(
   return {
     status: 'feedback',
     source: sourceOf(artifact),
-    attempt: artifact.attempt!.id,
+    attempt,
     receipt: receipt.id,
     feedback,
   };

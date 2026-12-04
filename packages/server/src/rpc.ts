@@ -28,7 +28,6 @@ import {
 } from '@humagent/core/drafts';
 import {
   clean,
-  end,
   query,
   release,
   status,
@@ -79,7 +78,6 @@ const rpc = implement(contract).$context<Context>();
 const router = rpc.router({
   wait: rpc.wait.handler(bind(waitEvents)),
   status: rpc.status.handler(bind(status)),
-  end: rpc.end.handler(bind(end)),
   clean: rpc.clean.handler(bind(clean)),
   rebind: rpc.rebind.handler(bind(rebind)),
   report: rpc.report.handler(bind(report)),

@@ -47,7 +47,11 @@ The open composer lists your pending drafts and the agent status. Errors appear 
 
 Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Sent items show their state. The detail view shows response text. A text preview stays while its review is Queued or Processing on the same revision.
 
-Open a sent review to make a correction. If the page can find the target, choose **Reply with review** to add a linked Comment. Choose **Clear completed** to remove Completed items early. See [retention and cleanup](reference.md#server-and-storage).
+Open a review that needs your response. Choose **Reply** and type your clarification in the Comment editor. Confirm to return the same review to the agent's queue.
+
+For other sent reviews, choose **Reply with review** to add a linked Comment when the page can find its targets.
+
+Choose **Withdraw** in a queued review's detail or on its instruction row when available. The agent cannot acquire a Withdrawn item. Choose **Clear completed** to remove Completed items early. See [retention and cleanup](reference.md#server-and-storage).
 
 ## Refresh and recovery
 
@@ -59,6 +63,7 @@ The runtime saves drafts, the instruction, and accepted work in the artifact fil
 - **Unfinished input:** confirm or cancel it before reloading. The server does not store open editors.
 - **Save error:** keep the tab open until the server saves your input.
 - **Unknown Send result:** Select **Retry Send** to check the result of the same operation.
+- **Expired request:** The editor keeps unsaved input. Check the current feedback before you try again. See the [operation deadline](architecture.md#feedback-lifecycle).
 - **Runtime restart:** Run `humagent wait SOURCE --no-wait` again. Use the URL from the command.
 
 See the [reference](reference.md#status) for status meanings and the [security limits](../SECURITY.md).

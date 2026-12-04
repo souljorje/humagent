@@ -1,4 +1,8 @@
-import type { OwnerView, SavedReview } from '@humagent/contracts/schemas';
+import type {
+  ItemSelector,
+  OwnerView,
+  SavedReview,
+} from '@humagent/contracts/schemas';
 import { FEEDBACK_MODES, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
@@ -28,6 +32,7 @@ interface ComposerActions extends Pick<
 > {
   readonly feedback: SendFlowView;
   readonly retry: () => void;
+  readonly withdraw: (item: ItemSelector) => void;
   readonly delete: (id: string) => void;
   readonly open: (id: string, source: HTMLElement) => void;
   readonly editable: (review: SavedReview) => boolean;
@@ -66,6 +71,7 @@ interface Composer {
   readonly history: HTMLOListElement;
   readonly clear: HTMLButtonElement;
   shown?: OwnerView;
+  resultsWritable?: boolean;
   readonly notices: HTMLElement;
   readonly message: HTMLElement;
   readonly retry: HTMLButtonElement;
@@ -87,7 +93,6 @@ const AGENT_LABELS = {
   sent: 'Feedback queued',
   working: 'Agent working',
   offline: 'Connection unavailable',
-  ended: 'Artifact ended',
   connecting: 'Connecting…',
 };
 const SEND_ICONS = {
@@ -206,13 +211,22 @@ function showRows(
   }
 }
 
-function showResults(view: Composer, snapshot: OwnerView | undefined) {
+function showResults(
+  view: Composer,
+  snapshot: OwnerView | undefined,
+  writable: boolean,
+) {
   const progress = snapshot?.progress;
   view.results.hidden = !progress?.total;
   view.clear.hidden = !progress?.completed;
-  view.clear.disabled = !!writeBlock(view.session, true);
-  if (!snapshot || view.shown === snapshot) return;
+  view.clear.disabled = !writable;
+  if (
+    !snapshot ||
+    (view.shown === snapshot && view.resultsWritable === writable)
+  )
+    return;
   view.shown = snapshot;
+  view.resultsWritable = writable;
   const { total, queued, processing } = snapshot.progress;
   setText(view.progress, `Outcomes (${total - queued - processing}/${total})`);
   const items = snapshot.sent.map(({ id, summary, state }, index) => {
@@ -226,18 +240,25 @@ function showResults(view: Composer, snapshot: OwnerView | undefined) {
   for (const entry of snapshot.instructions) {
     const { instruction, state } = entry;
     const label = ITEM_LABELS[state];
-    items.push(
-      createElement('li', {
-        className: 'result',
-        textContent: [
-          `Instruction · ${label}`,
-          instruction,
-          displayedResponse(entry),
-        ]
-          .filter(Boolean)
-          .join(' — '),
-      }),
-    );
+    const row = createElement('li', {
+      className: 'result',
+      textContent: [
+        `Instruction · ${label}`,
+        instruction,
+        displayedResponse(entry),
+      ]
+        .filter(Boolean)
+        .join(' — '),
+    });
+    if (entry.withdrawable) {
+      const withdraw = button('Withdraw');
+      withdraw.disabled = !writable;
+      view.on('click', withdraw, () =>
+        view.actions.withdraw({ kind: 'instruction', id: entry.submission }),
+      );
+      row.append(withdraw);
+    }
+    items.push(row);
   }
   view.history.replaceChildren(...items);
 }
@@ -412,9 +433,8 @@ export function updateComposer(
   const snapshot = session.snapshot()?.artifact;
   const transport = session.connection();
   const writable = !writeBlock(session);
-  const agent: keyof typeof AGENT_LABELS = snapshot?.ended
-    ? 'ended'
-    : transport === 'connecting'
+  const agent: keyof typeof AGENT_LABELS =
+    transport === 'connecting'
       ? 'connecting'
       : transport !== 'connected'
         ? 'offline'
@@ -445,12 +465,12 @@ export function updateComposer(
   view.count.hidden = view.pending.hidden = view.list.hidden = !drafts.length;
   setText(view.count, String(drafts.length));
   setText(view.pending, `Pending (${drafts.length})`);
-  showResults(view, snapshot);
+  showResults(view, snapshot, writable);
   showRows(view, drafts, availability, writable);
   highlightRow(view);
   const value = feedback.instruction();
   if (instruction.value !== value && !view.composing) instruction.value = value;
-  instruction.disabled = transport === 'stopped' || !!snapshot?.ended;
+  instruction.disabled = transport === 'stopped';
   if (open) autosize(instruction);
   setText(view.saved, feedback.status());
   const state = feedback.state();

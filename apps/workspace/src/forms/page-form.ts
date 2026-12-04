@@ -397,11 +397,10 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
     },
     discard: (key: string, page: string) => discardForm(binding, key, page),
     unfinished: () =>
-      !saves.session.snapshot()?.artifact.ended &&
       // A refused answer counts even after its form left the page.
-      (!!saves.draftSaves.pending() ||
-        saves.draftSaves.failed() ||
-        [...binding.records.values()].some(({ edited }) => edited.size > 0)),
+      !!saves.draftSaves.pending() ||
+      saves.draftSaves.failed() ||
+      [...binding.records.values()].some(({ edited }) => edited.size > 0),
     keys: () => new Set([...forms()].map((form) => formKey(form)!)),
   };
 }

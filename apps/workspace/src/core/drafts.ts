@@ -6,17 +6,22 @@ import {
   continueChanges,
   errorMessage,
   isSamePageReply,
+  OPERATION_EXPIRED,
   OperationError,
+  operationExpired,
   ownerContext,
 } from '@humagent/shared';
+import { createOperationId } from '@humagent/shared/operation-id';
 
 import type { Page, SelectionContext } from '#workspace/page/page';
 import type { DraftInput, Plugin } from '#workspace/plugin-api';
 import type { ReviewIngress } from '#workspace/reviews';
 import type { Signal } from '#workspace/signal';
 
+import { reply, type ReplyTarget } from './item-actions';
 import { type KeyedSaves, removeKeyed } from './keyed';
 import {
+  EXPIRED_INTENT,
   type OwnerSession,
   type OwnerState,
   showWriteError,
@@ -44,6 +49,8 @@ export interface DraftEditor {
   submitting?: boolean;
   deleting?: boolean;
   confirmation?: Input<'confirm'>;
+  readonly replyTarget?: ReplyTarget;
+  replyIntent?: Input<'reply'>;
 }
 
 interface EditorInput {
@@ -156,13 +163,14 @@ async function saveConfirmation(
       }
     },
   );
+  if (reply.status === OPERATION_EXPIRED) throw new Error(EXPIRED_INTENT);
   if (reply.status === ALREADY_PROCESSED) {
     editor.draft = undefined;
     return;
   }
   const { pending, sent } = (session.snapshot() ?? reply).artifact;
   const accepted = sent.find(({ id }) => id === reply.reviewId);
-  if (request.mode === 'live') {
+  if (reply.mode === 'live') {
     editor.sent =
       accepted ?? reply.artifact.sent.find(({ id }) => id === reply.reviewId);
     editor.draft = undefined;
@@ -186,7 +194,11 @@ async function reconcileLive(
   const accepted =
     session.snapshot()?.artifact.sent.find(matches) ??
     reply.artifact.sent.find(matches);
-  if (!accepted) return;
+  if (!accepted) {
+    if (operationExpired(earlier.operation, Date.now()))
+      throw new Error(EXPIRED_INTENT);
+    return;
+  }
   editor.sent = accepted;
   editor.draft = undefined;
   throw new Error(
@@ -217,7 +229,7 @@ async function saveInteraction(
   await saveConfirmation(
     controller,
     editor,
-    { ...payload, operation: crypto.randomUUID() },
+    { ...payload, operation: createOperationId() },
     view,
   );
 }
@@ -245,14 +257,24 @@ export async function confirmInteraction(
   editor.submitting = true;
   const restore = view.freeze();
   try {
-    const data = input.data === undefined ? view.data() : input.data;
-    await saveInteraction(
-      controller,
-      editor,
-      mode,
-      { ...input, data, comment },
-      view,
-    );
+    if (editor.replyTarget) {
+      await reply(
+        session,
+        editor,
+        editor.replyTarget,
+        comment ?? '',
+        () => view.active() === editor,
+      );
+    } else {
+      const data = input.data === undefined ? view.data() : input.data;
+      await saveInteraction(
+        controller,
+        editor,
+        mode,
+        { ...input, data, comment },
+        view,
+      );
+    }
   } catch (cause) {
     editor.error.set(
       errorMessage(cause) || 'The review could not be confirmed.',

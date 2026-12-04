@@ -29,7 +29,8 @@ const RETRY_DELAYS = [1000, 2000, 5000, 10000];
 const WRITE_TIMEOUT_MS = 10000;
 const UPDATED = 'Humagent was updated. Reload the page.';
 const GONE = 'This session no longer exists.';
-const ENDED = 'Artifact ended.';
+export const EXPIRED_INTENT =
+  'The previous request expired. Check the feedback before trying again.';
 const RECONNECT = 'Reconnect before trying again.';
 
 interface Runtime {
@@ -70,7 +71,7 @@ function liveMessage(value: unknown): LiveMessage | undefined {
     if (
       message?.event === 'snapshot' &&
       Number.isSafeInteger(message.version) &&
-      typeof message.artifact?.ended === 'boolean' &&
+      typeof message.artifact?.id === 'string' &&
       FEEDBACK_MODES.includes(message.artifact.mode) &&
       typeof message.artifact.instruction === 'string' &&
       Array.isArray(message.artifact.pending) &&
@@ -85,7 +86,7 @@ function liveMessage(value: unknown): LiveMessage | undefined {
 function terminal(error: unknown): error is OperationError {
   return (
     error instanceof OperationError &&
-    ([401, 403, 410].includes(error.status ?? 0) ||
+    ([401, 403].includes(error.status ?? 0) ||
       (error.status === 404 && error.code === 'NOT_FOUND'))
   );
 }
@@ -119,11 +120,7 @@ function receive(runtime: Runtime, next: OwnerSnapshot) {
 async function checkAccess(runtime: Runtime) {
   // A browser reports a refused WebSocket upgrade as an ordinary socket failure.
   try {
-    const view = await runtime.client.view(
-      {},
-      { signal: AbortSignal.timeout(4000) },
-    );
-    if (view.artifact.ended) receive(runtime, view);
+    await runtime.client.view({}, { signal: AbortSignal.timeout(4000) });
   } catch (cause) {
     if (terminal(cause))
       stop(runtime, cause.status === 404 ? GONE : errorMessage(cause));
@@ -246,9 +243,8 @@ function requestError(cause: unknown, timedOut: boolean) {
 async function performRequest<T extends OwnerSnapshot>(
   runtime: Runtime,
   request: Request<T>,
-  allowEnded = false,
 ) {
-  const reason = accessError(runtime, allowEnded);
+  const reason = accessError(runtime);
   if (reason) throw reason;
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
@@ -256,8 +252,7 @@ async function performRequest<T extends OwnerSnapshot>(
     return await request({ signal: controller.signal });
   } catch (cause) {
     const error = requestError(cause, controller.signal.aborted);
-    if (error.code === 'ENDED') checkAccess(runtime);
-    else if (terminal(error)) stop(runtime, error.message);
+    if (terminal(error)) stop(runtime, error.message);
     throw error;
   } finally {
     clearTimeout(deadline);
@@ -283,14 +278,26 @@ async function acceptReply<T extends OwnerSnapshot>(
   return reply;
 }
 
-function write<T extends OwnerSnapshot>(
-  runtime: Runtime,
-  request: Request<T>,
-  allowEnded = false,
-) {
+function write<T extends OwnerSnapshot>(runtime: Runtime, request: Request<T>) {
   return enqueue(runtime, () =>
-    acceptReply(runtime, performRequest(runtime, request, allowEnded)),
+    acceptReply(runtime, performRequest(runtime, request)),
   );
+}
+
+function writeIntent<I, T extends OwnerSnapshot>(
+  runtime: Runtime,
+  input: I,
+  keep: KeepIntent<I>,
+  request: Request<T>,
+  check?: () => void,
+) {
+  return enqueue(runtime, () => {
+    check?.();
+    return acceptReply(
+      runtime,
+      uncertainWrite(input, keep, () => performRequest(runtime, request)),
+    );
+  });
 }
 
 export function ownerSession(
@@ -327,7 +334,7 @@ export function ownerSession(
     revision: runtime.revision,
     error: runtime.error,
     retry: () => retryNow(runtime),
-    view: () => write(runtime, (options) => client.view({}, options), true),
+    view: () => write(runtime, (options) => client.view({}, options)),
     saveDraft: (input: Input<'saveDraft'>, current: () => boolean) =>
       enqueue(runtime, async () => {
         if (!current()) return;
@@ -338,23 +345,32 @@ export function ownerSession(
           ),
         );
       }),
-    confirm(
+    confirm: (
       input: Input<'confirm'>,
       keep: KeepIntent<Input<'confirm'>>,
       check: () => void,
-    ) {
-      return enqueue(runtime, () => {
-        check();
-        return acceptReply(
-          runtime,
-          uncertainWrite(input, keep, () =>
-            performRequest(runtime, (options) =>
-              client.confirm(input, options),
-            ),
-          ),
-        );
-      });
-    },
+    ) =>
+      writeIntent(
+        runtime,
+        input,
+        keep,
+        (options) => client.confirm(input, options),
+        check,
+      ),
+    reply: (
+      input: Input<'reply'>,
+      keep: KeepIntent<Input<'reply'>>,
+      check: () => void,
+    ) =>
+      writeIntent(
+        runtime,
+        input,
+        keep,
+        (options) => client.reply(input, options),
+        check,
+      ),
+    withdraw: (input: Input<'withdraw'>) =>
+      write(runtime, (options) => client.withdraw(input, options)),
     setMode: (mode: Input<'setMode'>['mode']) =>
       write(runtime, (options) => client.setMode({ mode }, options)),
     removeDraft: (id: string) =>
@@ -374,20 +390,11 @@ export function ownerSession(
         );
       }),
     send: (input: Input<'send'>, keep: KeepIntent<Input<'send'>>) =>
-      enqueue(runtime, () =>
-        acceptReply(
-          runtime,
-          uncertainWrite(input, keep, () =>
-            performRequest(
-              runtime,
-              (options) => client.send(input, options),
-              true,
-            ),
-          ),
-        ),
+      writeIntent(runtime, input, keep, (options) =>
+        client.send(input, options),
       ),
     clearCompleted: () =>
-      write(runtime, (options) => client.clearCompleted({}, options), true),
+      write(runtime, (options) => client.clearCompleted({}, options)),
   };
 }
 
@@ -398,21 +405,19 @@ export type OwnerState = Pick<
   'connection' | 'snapshot' | 'activity' | 'error'
 >;
 
-function accessError(session: OwnerState, allowEnded: boolean) {
+function accessError(session: OwnerState) {
   const connection = session.connection();
   if (connection === 'stopped')
     return new OperationError(
       'DISCONNECTED',
       session.error() || 'Disconnected.',
     );
-  if (!allowEnded && session.snapshot()?.artifact.ended)
-    return new OperationError('ENDED', ENDED);
   if (connection !== 'connected')
     return new OperationError('DISCONNECTED', RECONNECT);
 }
 
-export function writeBlock(session: OwnerState, allowEnded = false) {
-  return accessError(session, allowEnded)?.message;
+export function writeBlock(session: OwnerState) {
+  return accessError(session)?.message;
 }
 
 export function showWriteError(session: OwnerState, cause: unknown) {

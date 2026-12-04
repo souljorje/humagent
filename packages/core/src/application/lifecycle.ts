@@ -27,25 +27,6 @@ export function status(
   };
 }
 
-export function end(
-  ports: ApplicationPorts,
-  actor: Actor,
-  { artifact, discard }: Input<'end'>,
-) {
-  authorize(ports, 'end', actor);
-  const { artifact: next } = persistChange(
-    ports,
-    getArtifact(ports, artifact),
-    {
-      type: 'end',
-      discard,
-    },
-  );
-  ports.waiters.current(artifact)?.resolve({ status: 'ended', artifact });
-  publish(ports, next!);
-  return { ...agentStatus(ports, next!), ended: true as const };
-}
-
 export function clean(
   ports: ApplicationPorts,
   actor: Actor,
@@ -57,11 +38,7 @@ export function clean(
     : ports.storage.scan().artifacts;
   let removed = 0;
   for (const artifact of artifacts) {
-    const result = change(ports, artifact, {
-      type: 'clean',
-      waiting: !!ports.waiters.current(artifact.id),
-    });
-    if (!result.artifact) removed++;
+    removed += change(ports, artifact, { type: 'clean' }).removed;
   }
   return { removed };
 }
@@ -85,8 +62,8 @@ function releaseAttempt(
     },
   );
   ports.waiters.current(artifact)?.resolve({ status: 'interrupted', artifact });
-  publish(ports, next!);
-  return agentStatus(ports, next!);
+  publish(ports, next);
+  return agentStatus(ports, next);
 }
 
 export function release(

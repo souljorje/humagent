@@ -52,23 +52,23 @@ An artifact keeps its ID across source bindings. Accepted items keep their origi
 
 | Operation | Actor | Precondition | Result | Errors |
 | --- | --- | --- | --- | --- |
-| Send, Live Confirm | Owner | Current draft versions or captured interaction | Accept Queued items durably. | `STALE_DRAFT`, `STALE_MODE`, `OPERATION_CONFLICT` |
+| Send, Confirm | Owner | Current draft versions or captured interaction | Send and Live Confirm queue items. Collect Confirm saves a draft. | `STALE_DRAFT`, `STALE_MODE` |
 | Wait | Agent | Free artifact or current attempt | Acquire the next tranche of Queued items. An explicit same-attempt wait can resume a held receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT` |
 | Withdraw | Owner | Queued item with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `ITEM_NOT_FOUND` |
 | Respond | Agent | Current attempt holds or held the item, or the item has an external block | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
 | Report | Agent | Current attempt and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
 | Wait with `--done` | Agent | Receipt retained by the current attempt | Complete only Processing items from that acquisition. Acknowledge the receipt if its retained items have moved to later rounds. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
-| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `OPERATION_CONFLICT`, `ITEM_NOT_FOUND` |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `ITEM_NOT_FOUND` |
 | Release, transfer | Agent | Current attempt | Release requeues Processing items. Transfer puts them in fresh receipts under the replacement attempt. Both fence old receipts. | `STALE_ATTEMPT` |
 | View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | `FORBIDDEN`, `NOT_FOUND` |
 | Expire, Clear completed, clean | Runtime, owner, agent respectively | Deadline reached, Completed, or terminal respectively | Remove eligible detail and obsolete receipt memberships. Preserve applicable instructions. | Storage errors |
-| Replay Send, Confirm, Reply | Owner | Retained operation or ID in the removed-detail FIFO | Equal retained intent returns an acknowledgment. A FIFO hit returns `already-processed`. After eviction, Live relies on the browser to avoid replay. | `OPERATION_CONFLICT` for changed retained intent |
+| Replay Send, Confirm, Reply | Owner | Operation record within the deadline | Equal retained detail returns `replayed` with its acknowledgment. Missing, superseded, or expired detail returns `already-processed`. | `OPERATION_CONFLICT` for changed retained detail |
 
-The runtime stores the 1,000 most recently removed operation IDs per artifact. After eviction, Send still checks the captured versions. Reply still requires its original outstanding block.
+**Operation deadline.** A new or replayed UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The runtime accepts the ID through its timestamp plus seven days, inclusive. After that deadline, the runtime returns `expired` before any write. Each accepted write stores an operation record with the acceptance time and a reference to its detail. Committed writes and startup and periodic sweeps prune records after the same deadline. Completed-item retention does not change this deadline.
 
 Completed, Failed, and Withdrawn are terminal. See [retention and cleanup](reference.md#server-and-storage).
 
-The browser checks the owner view for an uncertain Live confirmation. It never resends the earlier confirmation. The runtime has no record of a Live ID after eviction. If accepted detail expires while the editor stays open, the view cannot confirm acceptance. A later explicit Confirm can send the earlier edits under a new ID. The Solid stage revisits this limit.
+For an uncertain Live confirmation, the browser reads a fresh owner view. It never resends the earlier confirmation. If that view no longer contains the accepted detail, a later human Confirm can send the earlier edits under a new ID. The Solid editor store revisits this limit.
 
 ## Plugin interactions
 
@@ -87,7 +87,7 @@ The browser checks the owner view for an uncertain Live confirmation. It never r
 - The application uses the same role table and scopes owner operations to the actor's artifact.
 - The CLI reads parameter metadata from the contract. The server validates inputs and streams wait events through the contract.
 - Application operations use ports for storage, notifications, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
-- `apply(artifact, write)` calculates a state transition. Operations load authoritative records through the storage port.
+- `apply(artifact, write, at)` calculates a state transition. Operations load authoritative records through the storage port.
 - The artifact store shares a read cache between scans and direct reads. Each read checks the file on disk.
 - Writes check that the file still matches the loaded record. The store syncs the file and its directory before a save returns.
 - Each workspace package declares its dependencies and exports. The root publishes the built product.
@@ -100,7 +100,7 @@ The browser checks the owner view for an uncertain Live confirmation. It never r
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
 - The client controller saves one draft per page form key. See [draft-save queue](GLOSSARY.md) for save ordering.
 - The owner session runs one write at a time.
-- A later Confirm checks an uncertain Live confirmation against a fresh owner view. Send and Collect can repeat the same operation ID.
+- A later Confirm checks an uncertain Live confirmation against a fresh owner view. Send, Collect Confirm, and Reply can repeat the same operation ID.
 - Keep captured targets tied to their page and revision. Leave ambiguous matches unresolved.
 - Previews change the browser DOM and can be undone. Never save a running app's DOM as source.
 - The owner WebSocket sends a fresh snapshot on each connection. A refused write requires a new action.

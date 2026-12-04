@@ -3,7 +3,6 @@ export const LIMITS = {
   pending: 100,
   feedback: 2000,
   feedbackPerReceipt: 100,
-  removedOperations: 1000,
   comment: 4000,
   instruction: 4000,
   text: 50000,

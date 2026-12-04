@@ -61,7 +61,6 @@ Both commands include the selected `--home`.
 
 Wait silently until feedback arrives or the user asks you to stop.
 Use background waiting only if the harness resumes you on completion.
-On `ended`, stop waiting.
 On `interrupted`, check the attempt before you resume.
 
 ## Apply input
@@ -100,7 +99,7 @@ Use `wait ARTIFACT --attempt ATTEMPT` after a reply. It delivers the same item w
 
 Run `humagent release ARTIFACT --attempt ATTEMPT` when you stop processing. Use the same data directory.
 Use `humagent rebind ARTIFACT --source NEW_SOURCE` when the user authorizes a source move.
-Use `humagent clean ARTIFACT` when the user authorizes removal of terminal items. Completed items also expire under the runtime's retention setting.
+Use `humagent clean ARTIFACT` when the user authorizes removal of terminal items. The result counts the removed items. Completed items also expire under the runtime's retention setting.
 
 ## Limits
 

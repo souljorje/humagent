@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { createOperationId } from '@humagent/shared/operation-id';
+
 import {
   cli,
   cliRunner,
@@ -34,7 +36,7 @@ for (const runtime of ['node', 'bun'])
         instruction: 'Check this.',
       });
       await owner.send({
-        operation: 'send-1',
+        operation: createOperationId(),
         revision: 'revision',
         page: '/',
         checked: [{ id: draft.reviewId, version: 1 }],
@@ -82,7 +84,7 @@ for (const runtime of ['node', 'bun'])
       const blocked = (await owner.view({})).artifact.sent[0]!;
       assert.equal(blocked.state, 'blocked');
       await owner.reply({
-        operation: 'reply-1',
+        operation: createOperationId(),
         item: { kind: 'review', id: draft.reviewId },
         block: blocked.requestedAction!.block,
         text: 'Use the title.',
@@ -125,10 +127,8 @@ for (const runtime of ['node', 'bun'])
           .source?.value,
         source,
       );
-      await run('end', artifact);
-      assert.equal((await run('clean', artifact)).value.removed, 0);
+      assert.equal((await run('clean', artifact)).value.removed, 2);
       await run('release', artifact, '--attempt', first.attempt);
-      assert.equal((await run('clean', artifact)).value.removed, 1);
     } finally {
       await stop();
       fs.rmSync(root, { recursive: true, force: true });

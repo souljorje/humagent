@@ -1,5 +1,4 @@
 import type { Input, Output } from '@humagent/contracts/operations';
-import { ALREADY_PROCESSED } from '@humagent/shared';
 
 import { agentView, type Artifact } from '#artifact';
 import { ensure } from '#errors';
@@ -30,12 +29,9 @@ export function deliver(
       receipt: ports.ids.next(),
       resume,
     });
-    if (result.delivery) {
+    if (result.status === 'delivery') {
       waiter.resolve({ ...result.delivery, artifact: id });
-      publish(ports, result.artifact!);
-    } else if (artifact.ended) {
-      waiter.resolve({ status: 'ended', artifact: id });
-      publish(ports, artifact);
+      publish(ports, result.artifact);
     }
   } catch (error) {
     if (waiter.reject(error)) publish(ports, artifact);
@@ -48,18 +44,12 @@ export function send(
   input: Input<'send'>,
 ): Output<'send'> {
   authorize(ports, 'send', actor);
-  const artifact = ownerArtifact(ports, actor);
-  const result = change(ports, artifact, { ...input, type: 'send' });
-  const accepted = result.artifact!;
-  if (accepted !== artifact) deliver(ports, accepted, false);
-  const snapshot = ownerSnapshot(ports, accepted);
-  return result.alreadyProcessed
-    ? { ...snapshot, status: ALREADY_PROCESSED }
-    : {
-        ...snapshot,
-        status: 'accepted' as const,
-        submission: result.submission!,
-      };
+  const { artifact, ...outcome } = change(ports, ownerArtifact(ports, actor), {
+    ...input,
+    type: 'send',
+  });
+  if (outcome.status === 'accepted') deliver(ports, artifact, false);
+  return { ...ownerSnapshot(ports, artifact), ...outcome };
 }
 
 export function confirm(
@@ -68,21 +58,13 @@ export function confirm(
   input: Input<'confirm'>,
 ): Output<'confirm'> {
   authorize(ports, 'confirm', actor);
-  const artifact = ownerArtifact(ports, actor);
-  const {
-    artifact: accepted,
-    reviewId,
-    submission,
-    alreadyProcessed,
-  } = change(ports, artifact, {
+  const { artifact, ...outcome } = change(ports, ownerArtifact(ports, actor), {
     ...input,
     type: 'confirm',
   });
-  const snapshot = ownerSnapshot(ports, accepted!);
-  if (alreadyProcessed) return { ...snapshot, status: ALREADY_PROCESSED };
-  ensure(reviewId, 'The confirmed review has no ID', 'INTERNAL_ERROR');
-  if (submission && accepted !== artifact) deliver(ports, accepted!, false);
-  return { ...snapshot, status: 'accepted' as const, reviewId };
+  if (outcome.status === 'accepted' && outcome.mode === 'live')
+    deliver(ports, artifact, false);
+  return { ...ownerSnapshot(ports, artifact), ...outcome };
 }
 
 export function completeReceipt(
@@ -94,14 +76,13 @@ export function completeReceipt(
     ...input,
     type: 'complete',
     retentionMs: ports.completedRetentionMs,
-  }).artifact!;
+  }).artifact;
 }
 
 function selectItem(review?: string, instruction?: string) {
-  ensure(!!review !== !!instruction, 'Specify one review or instruction');
-  return review
-    ? { kind: 'review' as const, id: review }
-    : { kind: 'instruction' as const, id: instruction! };
+  if (review && !instruction) return { kind: 'review' as const, id: review };
+  ensure(instruction && !review, 'Specify one review or instruction');
+  return { kind: 'instruction' as const, id: instruction };
 }
 
 export function report(
@@ -118,7 +99,7 @@ export function report(
     responseId: ports.ids.next(),
     retentionMs: ports.completedRetentionMs,
   });
-  return agentStatus(ports, result.artifact!);
+  return agentStatus(ports, result.artifact);
 }
 
 export function respond(
@@ -134,7 +115,7 @@ export function respond(
     item,
     responseId: ports.ids.next(),
   });
-  return agentStatus(ports, result.artifact!);
+  return agentStatus(ports, result.artifact);
 }
 
 export function agentStatus(

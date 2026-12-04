@@ -21,7 +21,7 @@ export interface ArtifactStorage {
 
 interface Notifications {
   publish(id: string, snapshot: LiveSnapshot): void;
-  viewing(id: string): boolean;
+  pageBound(id: string): boolean;
   retire(id: string): void;
 }
 

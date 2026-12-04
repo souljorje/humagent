@@ -10,7 +10,6 @@ import { isArtifactId } from '@humagent/shared';
 import {
   type Artifact,
   createArtifact,
-  hasPendingItems,
   hasUnfinishedReceipts,
   nextAttemptId,
 } from '#artifact';
@@ -28,7 +27,7 @@ import type {
 } from './ports';
 
 export interface Wait {
-  readonly opened?: OpenedArtifact & { readonly ended?: true };
+  readonly opened?: OpenedArtifact;
   readonly result: Promise<WaitResult>;
 }
 
@@ -106,7 +105,7 @@ export async function rebind(
     sessionKey: ports.ids.credential(),
   });
   ports.notifications.retire(artifact.id);
-  return agentStatus(ports, result.artifact!);
+  return agentStatus(ports, result.artifact);
 }
 
 function checkExplicitAttempt(current: string | undefined, attempt?: string) {
@@ -159,7 +158,6 @@ function afterOpen(
     'The source changed. Repeat the wait.',
     'INTERRUPTED',
   );
-  if (latest.ended && latest.version !== before.version) return;
   return latest;
 }
 
@@ -177,7 +175,6 @@ async function openOnly(
     return resultOf({ status: 'interrupted', artifact: artifact.id });
   checkExplicitAttempt(current.attempt?.id, attempt);
   const opened = page.opened(target?.kind === 'url' ? target.entry : undefined);
-  change(ports, current, { type: 'open' });
   return { opened, result: Promise.resolve({ ...opened, status: 'opened' }) };
 }
 
@@ -195,8 +192,6 @@ function startListening(
   opened?: OpenedArtifact,
 ): Wait {
   const { id } = artifact;
-  if (artifact.ended && !hasPendingItems(artifact))
-    return resultOf({ status: 'ended', artifact: id });
   const activeAttempt = attempt ?? nextAttemptId(artifact, ports.ids.next());
   const { artifact: current } = change(ports, artifact, {
     type: 'claim',
@@ -205,8 +200,8 @@ function startListening(
   const waiter = ports.waiters.reserve(id, signal, (waiting) =>
     interrupt(ports, id, waiting),
   );
-  publish(ports, current!);
-  deliver(ports, current!, true);
+  publish(ports, current);
+  deliver(ports, current, true);
   return {
     opened: opened && { ...opened, attempt: activeAttempt },
     result: waiter.result,
@@ -222,9 +217,7 @@ async function listen(
 ): Promise<Wait> {
   const attempt =
     input.attempt ?? (input.done ? artifact.attempt?.id : undefined);
-  const shouldOpen = !artifact.ended || (!input.done && !!target);
-  if (!input.done || !shouldOpen) checkWait(ports, artifact, attempt);
-  if (!shouldOpen) return startListening(ports, artifact, attempt, signal);
+  if (!input.done) checkWait(ports, artifact, attempt);
 
   const page = await ports.sources.open(artifact);
   const latest = afterOpen(ports, artifact, signal);
@@ -232,10 +225,7 @@ async function listen(
     return resultOf({ status: 'interrupted', artifact: artifact.id });
   checkWait(ports, latest, attempt);
   const opened = page.opened(target?.kind === 'url' ? target.entry : undefined);
-  const current = latest.ended
-    ? change(ports, latest, { type: 'open' }).artifact!
-    : latest;
-  return startListening(ports, current, attempt, signal, opened);
+  return startListening(ports, latest, attempt, signal, opened);
 }
 
 function waitForArtifact(

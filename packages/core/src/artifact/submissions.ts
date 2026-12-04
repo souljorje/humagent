@@ -1,32 +1,16 @@
 import { LIMITS } from '@humagent/shared';
 
-import { ARTIFACT_ENDED, ensure } from '#errors';
+import { ensure } from '#errors';
 
 import { NEW_ITEM } from './items';
-import type { RetainedOperation } from './operations';
-import { equalJson } from './reviews';
+import { sendIntent } from './operations';
 import type { Artifact, Submission, WriteOf } from './types';
 import { text } from './validate';
 
-export function accept(
-  artifact: Artifact,
-  write: WriteOf<'send'>,
-  prior: RetainedOperation,
-) {
-  const { type: _, at: _at, operation, revision, page, ...intent } = write;
+export function accept(artifact: Artifact, write: WriteOf<'send'>) {
+  const { operation, revision, page } = write;
+  const intent = sendIntent(write);
   const { checked, instructionVersion } = intent;
-  if (prior) {
-    ensure(
-      prior.kind === 'submission' &&
-        prior.submission.revision === revision &&
-        prior.submission.page === page &&
-        equalJson(prior.submission.intent, intent),
-      'Send ID already names different content',
-      'OPERATION_CONFLICT',
-    );
-    return artifact;
-  }
-  text(operation, 'Send ID', LIMITS.key);
   text(revision, 'Revision', LIMITS.key);
   text(page, 'Page', LIMITS.text);
   const versions = new Map(checked.map(({ id, version }) => [id, version]));
@@ -44,7 +28,6 @@ export function accept(
     'Drafts or instruction changed before Send',
     'STALE_DRAFT',
   );
-  ensure(!artifact.ended, ARTIFACT_ENDED, 'ENDED');
   const instruction = artifact.instruction.trim()
     ? { text: artifact.instruction, lifecycle: NEW_ITEM }
     : undefined;

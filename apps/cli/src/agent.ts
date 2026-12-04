@@ -69,7 +69,7 @@ function announce(
   waiting: boolean,
 ) {
   process.stderr.write(
-    `${openedText(opened)}\n${waiting ? 'Waiting until the user sends feedback or ends the artifact.\n' : ''}`,
+    `${openedText(opened)}\n${waiting ? 'Waiting for feedback.\n' : ''}`,
   );
   if (shouldOpen && !opened.viewing) openBrowser(opened.url);
 }
@@ -82,10 +82,10 @@ export async function wait(
   let result: WaitResult | undefined;
   for await (const frame of await client.wait(input)) {
     if (frame.event === 'opened')
-      announce(frame, !frame.ended && !flags.has(noOpen.name), !input.openOnly);
+      announce(frame, !flags.has(noOpen.name), !input.openOnly);
     else result = frame.result;
   }
-  ensure(result, 'The wait ended without a result', 'ERROR');
+  ensure(result, 'The wait returned no result', 'ERROR');
   await output(
     result,
     result.status === 'opened' ? openedText(result) : undefined,
@@ -157,7 +157,6 @@ async function stop(_: Input<'stop'>, { directory }: Options) {
 export const agentRunners: { [K in AgentName]: Runner<K> } = {
   wait: runWait,
   status,
-  end: command('end'),
   clean: command('clean'),
   query: command('query'),
   report: command('report'),

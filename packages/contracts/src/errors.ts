@@ -13,7 +13,6 @@ const errorDefinitions = {
   CORRUPT_ARTIFACT: rpcError(500),
   DRAFT_NOT_FOUND: rpcError(404),
   EMPTY_SEND: rpcError(400),
-  ENDED: rpcError(410),
   ERROR: rpcError(500, 'Request failed'),
   FORBIDDEN: rpcError(403),
   INTERNAL_ERROR: rpcError(500),

@@ -16,6 +16,7 @@ import {
   RPC_PATH,
 } from '@humagent/contracts/wire';
 import { OperationError } from '@humagent/shared';
+import { createOperationId } from '@humagent/shared/operation-id';
 
 import {
   agentClient,
@@ -283,7 +284,7 @@ test('receipts fence processing and complete only their named work', async () =>
   const sendInput = async (instruction: string) => {
     const { artifact } = await client.setInstruction({ instruction });
     return {
-      operation: crypto.randomUUID(),
+      operation: createOperationId(),
       revision: 'revision',
       page: '/',
       checked: [],
@@ -303,7 +304,7 @@ test('receipts fence processing and complete only their named work', async () =>
   assert.equal(accepted.status, 'accepted');
   assert.equal(second.status, 'accepted');
   const replay = await client.send(input);
-  assert.equal(replay.status, 'accepted');
+  assert.equal(replay.status, 'replayed');
   assert.equal(replay.submission, accepted.submission);
   await assert.rejects(
     client.send({ ...input, revision: 'other' }),

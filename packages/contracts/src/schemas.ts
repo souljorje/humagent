@@ -7,6 +7,7 @@ import {
   ITEM_STATES,
   type Json,
   LIMITS,
+  OPERATION_EXPIRED,
   REPORT_STATES,
 } from '@humagent/shared';
 import * as z from 'zod/mini';
@@ -32,9 +33,7 @@ export const identifier = z
 
 export const itemState = z.enum(ITEM_STATES);
 export const reportState = z.enum(REPORT_STATES);
-export const operationId = z
-  .string()
-  .check(z.minLength(1), z.maxLength(LIMITS.key));
+export const operationId = z.uuidv7().check(z.toLowerCase());
 const count = z.int().check(z.nonnegative());
 export const itemSelector = z.strictObject({
   kind: z.enum(['review', 'instruction']),
@@ -50,7 +49,6 @@ const response = z.strictObject({
 export const blockToken = identifier;
 const clarification = z.strictObject({
   kind: z.literal('clarification'),
-  operation: operationId,
   block: blockToken,
   at: z.int(),
   text: z.string(),
@@ -193,7 +191,6 @@ export const review = boundReview(reviewFields(jsonValue)).check(
 );
 const draftContent = z.extend(reviewContent, {
   draftVersion: z.int().check(z.positive()),
-  confirmationId: z.optional(z.string()),
   key: z.optional(z.string()),
   marker: z.optional(marker),
   local: z.optional(checkedJson),
@@ -255,6 +252,26 @@ const processingAttempt = z.readonly(
   }),
 );
 
+const operationHeader = { id: operationId, at };
+const operationRecord = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...operationHeader,
+    kind: z.literal('send'),
+    submission: operationId,
+  }),
+  z.strictObject({
+    ...operationHeader,
+    kind: z.literal('confirm'),
+    review: draftVersion,
+  }),
+  z.strictObject({
+    ...operationHeader,
+    kind: z.literal('reply'),
+    item: itemSelector,
+    block: blockToken,
+  }),
+]);
+
 const storedArtifact = z.readonly(
   z.strictObject({
     id: identifier,
@@ -262,7 +279,6 @@ const storedArtifact = z.readonly(
     source: sourceBinding,
     sessionKey: z.string().check(z.regex(/^[\w-]+$/)),
     createdAt: z.int(),
-    ended: z.boolean(),
     mode: feedbackMode,
     version: count,
     lastWriteAt: z.int(),
@@ -270,21 +286,20 @@ const storedArtifact = z.readonly(
     instruction: z.string(),
     instructionVersion: count,
     submissions: z.readonly(z.array(submission)),
-    removedOperations: z
-      .array(operationId)
-      .check(z.maxLength(LIMITS.removedOperations)),
+    operations: z.readonly(z.array(operationRecord)),
     attempt: z.optional(processingAttempt),
     attemptGeneration: count,
     changeOrder: count,
   }),
 );
 
-export const ARTIFACT_FORMAT = 12;
+export const ARTIFACT_FORMAT = 13;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,
 });
 
+export type OperationRecord = Infer<typeof operationRecord>;
 export type ArtifactFile = Infer<typeof artifactFile>;
 export type Artifact = Infer<typeof storedArtifact>;
 export type Submission = Infer<typeof submission>;
@@ -354,7 +369,7 @@ export const waitResult = z.discriminatedUnion('status', [
   delivery,
   z.object({
     ...waitArtifact,
-    status: z.enum(['ended', 'interrupted', 'completed']),
+    status: z.enum(['interrupted', 'completed']),
   }),
 ]);
 
@@ -362,8 +377,6 @@ export const waitEvent = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('opened'),
     ...opened.shape,
-    // A wait can recover unfinished feedback from an ended artifact.
-    ended: z.optional(z.literal(true)),
   }),
   z.object({ event: z.literal('result'), result: waitResult }),
 ]);
@@ -381,7 +394,6 @@ const artifactView = z.object({
   id: identifier,
   title: z.string(),
   createdAt: z.number(),
-  ended: z.boolean(),
   instruction: z.string(),
   source,
 });
@@ -409,7 +421,7 @@ interface InstructionResult extends Infer<typeof instructionResultObject> {}
 const instructionResult: z.ZodMiniType<InstructionResult> =
   instructionResultObject;
 const sentReviewObject = z.extend(
-  z.omit(draftContent, { local: true, confirmationId: true, key: true }),
+  z.omit(draftContent, { local: true, key: true }),
   {
     ...itemProjectionObject.shape,
     submission: z.string(),
@@ -447,30 +459,55 @@ export const reviewReply: z.ZodMiniType<ReviewReply> = reviewReplyObject;
 const processed = z.extend(ownerSnapshotObject, {
   status: z.literal(ALREADY_PROCESSED),
 });
-const accepted = { status: z.literal('accepted') };
-const confirmAccepted = z.extend(reviewReplyObject, accepted);
-interface ConfirmAccepted extends Infer<typeof confirmAccepted> {}
-interface AlreadyProcessed extends Infer<typeof processed> {}
-export type ConfirmReply = ConfirmAccepted | AlreadyProcessed;
-export const confirmReply: z.ZodMiniType<ConfirmReply> = z.discriminatedUnion(
-  'status',
-  [confirmAccepted, processed],
-);
-const sendAccepted = z.extend(ownerSnapshotObject, {
-  ...accepted,
-  submission: z.string(),
+const expired = z.extend(ownerSnapshotObject, {
+  status: z.literal(OPERATION_EXPIRED),
 });
-interface SendAccepted extends Infer<typeof sendAccepted> {}
-export type SendReply = SendAccepted | AlreadyProcessed;
-export const sendReply: z.ZodMiniType<SendReply> = z.discriminatedUnion(
-  'status',
-  [sendAccepted, processed],
-);
-const clarificationAccepted = z.extend(ownerSnapshotObject, accepted);
-interface ClarificationAccepted extends Infer<typeof clarificationAccepted> {}
-export type ClarificationReply = ClarificationAccepted | AlreadyProcessed;
-export const clarificationReply: z.ZodMiniType<ClarificationReply> =
-  z.discriminatedUnion('status', [clarificationAccepted, processed]);
+const acknowledged = { status: z.enum(['accepted', 'replayed']) };
+const confirmedDraft = z.extend(reviewReplyObject, {
+  ...acknowledged,
+  mode: z.literal('collect'),
+  draftVersion: draftVersion.shape.version,
+});
+const confirmedSubmission = z.extend(reviewReplyObject, {
+  ...acknowledged,
+  mode: z.literal('live'),
+  submission: operationId,
+});
+interface ConfirmedDraft extends Infer<typeof confirmedDraft> {}
+interface ConfirmedSubmission extends Infer<typeof confirmedSubmission> {}
+interface Processed extends Infer<typeof processed> {}
+interface Expired extends Infer<typeof expired> {}
+type Settled = Processed | Expired;
+export type ConfirmReply = ConfirmedDraft | ConfirmedSubmission | Settled;
+export const confirmReply: z.ZodMiniType<ConfirmReply> = z.union([
+  confirmedDraft,
+  confirmedSubmission,
+  processed,
+  expired,
+]);
+const sendAcknowledged = z.extend(ownerSnapshotObject, {
+  ...acknowledged,
+  submission: operationId,
+});
+interface SendAcknowledged extends Infer<typeof sendAcknowledged> {}
+export type SendReply = SendAcknowledged | Settled;
+export const sendReply: z.ZodMiniType<SendReply> = z.union([
+  sendAcknowledged,
+  processed,
+  expired,
+]);
+const replyAcknowledged = z.extend(ownerSnapshotObject, {
+  ...acknowledged,
+  item: itemSelector,
+  block: blockToken,
+});
+interface ReplyAcknowledged extends Infer<typeof replyAcknowledged> {}
+export type ClarificationReply = ReplyAcknowledged | Settled;
+export const clarificationReply: z.ZodMiniType<ClarificationReply> = z.union([
+  replyAcknowledged,
+  processed,
+  expired,
+]);
 
 const agentState = z.enum(AGENT_STATES);
 const agentViewObject = z.extend(artifactView, {
@@ -489,9 +526,6 @@ const agentViewObject = z.extend(artifactView, {
 });
 export interface AgentView extends Infer<typeof agentViewObject> {}
 export const agentView: z.ZodMiniType<AgentView> = agentViewObject;
-const endedViewObject = z.extend(agentViewObject, { ended: z.literal(true) });
-export interface EndedView extends Infer<typeof endedViewObject> {}
-export const endedView: z.ZodMiniType<EndedView> = endedViewObject;
 const ownerActivity = z.object({ agent: agentState });
 const liveSnapshot = z.extend(ownerSnapshotObject, ownerActivity.shape);
 const artifactReadError = z.object({

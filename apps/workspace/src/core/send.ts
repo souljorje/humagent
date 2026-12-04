@@ -1,10 +1,17 @@
 import type { Input } from '@humagent/contracts/operations';
+import { OPERATION_EXPIRED } from '@humagent/shared';
+import { createOperationId } from '@humagent/shared/operation-id';
 
 import type { Page } from '#workspace/page/page';
 import { effect, signal } from '#workspace/signal';
 
 import type { DraftSaveQueue } from './draft-save-queue';
-import { type OwnerSession, showWriteError, writeBlock } from './session';
+import {
+  EXPIRED_INTENT,
+  type OwnerSession,
+  showWriteError,
+  writeBlock,
+} from './session';
 
 const INSTRUCTION = Symbol('instruction');
 const INSTRUCTION_DELAY_MS = 300;
@@ -101,7 +108,7 @@ function scheduleSave(flow: SendFlow) {
 function blocked(flow: SendFlow) {
   const { session } = flow;
   if (flow.state() === 'Sending…') return 'Send is in progress.';
-  const reason = writeBlock(session, !!flow.uncertain());
+  const reason = writeBlock(session);
   if (reason) return reason;
   if (flow.uncertain()) return;
   if (
@@ -138,7 +145,7 @@ async function sendReady(flow: SendFlow): Promise<SendIntent | undefined> {
   );
   if (!checked.length && !view.instruction.trim()) return;
   return {
-    operation: crypto.randomUUID(),
+    operation: createOperationId(),
     revision: page.route.revision,
     page: page.route.address(),
     checked,
@@ -179,7 +186,10 @@ async function deliver(flow: SendFlow) {
     const intent = flow.uncertain() ?? (await sendReady(flow));
     const artifact = flow.session.snapshot()?.artifact.id;
     if (!intent || !artifact) return;
-    await flow.session.send(intent, (next) => keepIntent(flow, artifact, next));
+    const reply = await flow.session.send(intent, (next) =>
+      keepIntent(flow, artifact, next),
+    );
+    if (reply.status === OPERATION_EXPIRED) throw new Error(EXPIRED_INTENT);
     state.set('Sent');
     flow.sentTimer = setTimeout(() => state.set('Send'), 900);
   } catch (cause) {
