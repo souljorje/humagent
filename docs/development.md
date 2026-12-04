@@ -57,9 +57,9 @@ Import a stylesheet where its rules apply. See the [source map](architecture.md#
 
 | Place | Sheet |
 | --- | --- |
-| Main overlay | `apps/workspace/src/ui/styles.css` |
-| Plugin panel | `apps/workspace/src/ui/plugin-view.css` |
-| Reviewed page | `apps/workspace/src/page/page.css` |
+| Main overlay | `apps/browser/src/ui/styles.css` |
+| Plugin panel | `apps/browser/src/ui/plugin-view.css` |
+| Reviewed page | `apps/browser/src/page/page.css` |
 | Example | `examples/index.css` |
 
 The overlay uses a shadow root to isolate its styles. Keep important `:host` rules where the page can style the host. Plugin panels and styled wrappers use their own shadow roots and adopt the plugin's `styles`.
@@ -77,9 +77,9 @@ Import across packages through a declared export. Use `./` inside a directory. U
 
 ## Add a plugin
 
-A built-in plugin lives in `apps/workspace/src/plugins/<id>/index.ts`. Its object satisfies the `Plugin` type from `#workspace/plugin-api`. The browser passes the runtime API to `fields`, `view`, `validate`, and `summary`.
+A built-in plugin lives in `apps/browser/src/plugins/<id>/index.ts`. Its object satisfies the `Plugin` type from `#browser/plugin-api`. The browser passes the runtime API to `fields`, `view`, `validate`, and `summary`.
 
-- `apps/workspace/src/main.ts` registers the built-in plugins.
+- `apps/browser/src/main.ts` registers the built-in plugins.
 - Text Edit provides a trigger and an inline editor. Its `humagent.json` holds the ID, label, and guidance for the plugin and CLI.
 - The guidance says all that an agent needs to read and apply the reviews of the tool.
 - The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.

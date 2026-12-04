@@ -13,6 +13,7 @@ Change the glossary first when a name changes.
 | runtime | The process that owns artifact state and serves the main and session origins. |
 | artifact store | The runtime component that reads and persists artifact records. |
 | page | The source as the browser shows it. |
+| browser app | The private `@humagent/browser` package in `apps/browser/`. |
 | owner | The human who opens the session, saves drafts, and sends feedback. |
 | actor | The authenticated agent or the authenticated owner. An owner actor identifies the artifact that its session can access. |
 | operation record | A durable entry that identifies an accepted Send, Confirm, or Reply and refers to its accepted detail. |
@@ -24,6 +25,7 @@ Change the glossary first when a name changes.
 | toolbar | The tool controls inside the compact selection editor. |
 | composer | The glass panel that shows agent activity, pending drafts, the instruction, the feedback mode, and Send. |
 | session | The owner's authenticated access to an artifact. |
+| owner connection (`OwnerConnection`) | The browser client's state for the session socket, owner requests, and latest snapshot. |
 | session port | The TCP port of a session origin. The runtime saves the last port for each artifact. |
 | feedback | The reviews and instruction the owner sends to the agent. |
 | submission | The immutable reviews and applicable instruction accepted by Send or by Confirm in Live. |

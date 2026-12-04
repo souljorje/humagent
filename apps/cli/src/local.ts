@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import textEdit from '@humagent/browser/text-edit.json';
 import { MAX_PORT } from '@humagent/contracts/local';
 import { cliFlagName } from '@humagent/contracts/operations';
 import { demoSource, EXAMPLES } from '@humagent/runtime/assets';
@@ -11,7 +12,6 @@ import {
   version,
 } from '@humagent/runtime/version';
 import { commentTool, formTool } from '@humagent/shared';
-import textEdit from '@humagent/workspace/text-edit.json';
 
 import { wait } from './agent';
 import {

@@ -6,7 +6,7 @@
     "noUncheckedSideEffectImports": true
   },
   "include": [
-    "apps/workspace/src",
+    "apps/browser/src",
     "examples/index.ts",
     "packages/client/src",
     "packages/server/src"

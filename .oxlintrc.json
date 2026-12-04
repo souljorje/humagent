@@ -442,7 +442,7 @@
     },
     {
       "files": [
-        "apps/workspace/src/**"
+        "apps/browser/src/**"
       ],
       "rules": {
         "typescript/consistent-type-imports": [
@@ -464,7 +464,7 @@
                   "!@humagent/contracts/review",
                   "!@humagent/shared",
                   "!@humagent/shared/operation-id",
-                  "!#workspace/**",
+                  "!#browser/**",
                   "!@humagent/client/owner",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
@@ -533,7 +533,7 @@
                   "!@humagent/runtime/server",
                   "!@humagent/runtime/sources",
                   "!@humagent/runtime/version",
-                  "!@humagent/workspace/text-edit.json",
+                  "!@humagent/browser/text-edit.json",
                   "!@humagent/contracts/errors",
                   "!@humagent/contracts/local",
                   "!@humagent/contracts/wire",

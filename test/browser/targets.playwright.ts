@@ -4,7 +4,7 @@ import type { Target } from '@humagent/contracts/review';
 import { expect, test } from '@playwright/test';
 import { build } from 'vite';
 
-type Targets = typeof import('../../apps/workspace/src/page/targets');
+type Targets = typeof import('../../apps/browser/src/page/targets');
 
 const PAGE = `
   <p id="a" data-k="a">A</p>
@@ -36,8 +36,8 @@ test.beforeAll(async () => {
     logLevel: 'warn',
     resolve: {
       alias: {
-        '#workspace': fileURLToPath(
-          new URL('../../apps/workspace/src', import.meta.url),
+        '#browser': fileURLToPath(
+          new URL('../../apps/browser/src', import.meta.url),
         ),
       },
     },
@@ -45,7 +45,7 @@ test.beforeAll(async () => {
       write: false,
       lib: {
         entry: fileURLToPath(
-          new URL('../../apps/workspace/src/page/targets.ts', import.meta.url),
+          new URL('../../apps/browser/src/page/targets.ts', import.meta.url),
         ),
         formats: ['iife'],
         name: 'targets',

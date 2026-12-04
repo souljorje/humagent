@@ -4,7 +4,7 @@ import { dts } from 'rolldown-plugin-dts';
 import { defineConfig, type Plugin } from 'vite';
 
 const browserSource =
-  /^(?:apps\/workspace\/src\/|packages\/shared\/src\/|packages\/contracts\/src\/wire\.ts$|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
+  /^(?:apps\/browser\/src\/|packages\/shared\/src\/|packages\/contracts\/src\/wire\.ts$|packages\/client\/src\/(?:owner|request|reply)\.ts$)/;
 const browserDependencies =
   /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:@orpc\/(?:client|shared)|@standard-server\/(?:core|fetch|shared))\//;
 
@@ -38,9 +38,9 @@ export default defineConfig({
         reportCompressedSize: true,
         rolldownOptions: {
           input: {
-            [BROWSER_ENTRY.main]: '@humagent/workspace/main',
-            [BROWSER_ENTRY.join]: '@humagent/workspace/join',
-            [BROWSER_ENTRY.capture]: '@humagent/workspace/capture',
+            [BROWSER_ENTRY.main]: '@humagent/browser/main',
+            [BROWSER_ENTRY.join]: '@humagent/browser/join',
+            [BROWSER_ENTRY.capture]: '@humagent/browser/capture',
           },
         },
       },

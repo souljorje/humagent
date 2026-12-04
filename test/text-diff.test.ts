@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { textDiff } from '../apps/workspace/src/text-diff';
+import { textDiff } from '../apps/browser/src/text-diff';
 
 test('a word diff rebuilds the exact original and the exact proposal', () => {
   for (const [before, after] of [

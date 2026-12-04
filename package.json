@@ -78,12 +78,12 @@
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
+    "@humagent/browser": "workspace:*",
     "@humagent/cli": "workspace:*",
     "@humagent/client": "workspace:*",
     "@humagent/contracts": "workspace:*",
     "@humagent/core": "workspace:*",
     "@humagent/shared": "workspace:*",
-    "@humagent/workspace": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/bun": "1.4.5",
     "@types/node": "26.6.11",

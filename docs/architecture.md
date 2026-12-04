@@ -37,11 +37,11 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `apps/runtime/src/pages/` | Serves files, proxies local apps, injects the client, and publishes owner snapshots. |
 | `apps/runtime/src/artifacts/` | Implements the artifact store. |
 | `apps/runtime/src/session-ports.ts` | Reads and writes saved session ports. |
-| `apps/workspace/` | Runs the browser client, the join page, and built-in plugins. |
-| `apps/workspace/src/core/` | Tracks the connection and snapshot. Saves drafts and instruction, and sends feedback. |
-| `apps/workspace/src/page/` | Captures and resolves targets. Applies and undoes previews. |
-| `apps/workspace/src/ui/` | Renders the composer, selection editor, and review markers. The `kit/` holds common controls and styles. |
-| `apps/workspace/src/forms/` | Defines plugin fields and reads page form controls. |
+| `apps/browser/` | Runs the browser client, the join page, and built-in plugins. |
+| `apps/browser/src/core/` | Manages the owner connection. Saves drafts and instruction, and sends feedback. |
+| `apps/browser/src/page/` | Captures and resolves targets. Applies and undoes previews. |
+| `apps/browser/src/ui/` | Renders the composer, selection editor, and review markers. The `kit/` holds common controls and styles. |
+| `apps/browser/src/forms/` | Defines plugin fields and reads page form controls. |
 | `apps/cli/` | Opens the owner's page and reports results to the agent. |
 | `packages/contracts/src/protocol.ts` | Assembles the public `humagent/protocol` entry. |
 | `examples/`, `test/` | Hold the demo and smoke suite. |
@@ -117,8 +117,8 @@ For an uncertain Live confirmation, the browser reads a fresh owner view. It nev
 - Each workspace package declares its dependencies and exports. The root publishes the built product.
 - The core imports runtime values from shared and types from contracts.
 - The shared package has no dependencies. Lint and type checks enforce this boundary.
-- The core and contracts compile with ECMAScript types. The workspace, portable server, and shared package compile with Web types. The browser build checks the modules that reach its entries.
-- The workspace uses the owner client. The CLI uses the agent client. The runtime supplies the bridge with ports and authentication.
+- The core and contracts compile with ECMAScript types. The browser app, portable server, and shared package compile with Web types. The browser build checks the modules that reach its entries.
+- The browser app uses the owner client. The CLI uses the agent client. The runtime supplies the bridge with ports and authentication.
 - The client controller guards commands before it starts asynchronous work. Views pass editor input, render results, and manage the DOM and focus.
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
