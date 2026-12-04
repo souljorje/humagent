@@ -6,8 +6,8 @@ import type {
 import {
   changeInput,
   continueChanges,
+  isSamePageReply,
   LIMITS,
-  OUTCOME_LABELS,
   ownerContext,
 } from '@humagent/shared';
 
@@ -130,14 +130,13 @@ function captureReview(artifact: Artifact, input: ReviewInput) {
     ...input,
     context: { ...input.context, source: artifact.source },
   });
-  if (review.relatedTo) {
+  if (review.relatedTo !== undefined) {
     const original = artifact.submissions
       .flatMap(({ reviews }) => reviews)
       .find(({ id }) => id === review.relatedTo);
     ensure(
-      original?.outcome?.state === 'blocked' &&
-        original.context.page === review.context.page,
-      `Related review must answer a ${OUTCOME_LABELS.blocked} review on the same page`,
+      isSamePageReply(original, review.context.page),
+      'Related review must refer to an accepted review on the same page',
     );
   }
   return review;

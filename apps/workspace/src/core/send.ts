@@ -4,7 +4,10 @@ import type { Page } from '#workspace/page/page';
 import { effect, signal } from '#workspace/signal';
 
 import type { DraftSaveQueue } from './draft-save-queue';
-import { type OwnerSession, writeBlock } from './session';
+import { type OwnerSession, showWriteError, writeBlock } from './session';
+
+const INSTRUCTION = Symbol('instruction');
+const INSTRUCTION_DELAY_MS = 300;
 
 export interface DraftAvailability {
   readonly missing: ReadonlySet<string>;
@@ -33,9 +36,10 @@ interface SendFlow {
   readonly edit: ReturnType<typeof signal<InstructionEdit | undefined>>;
   readonly status: ReturnType<typeof signal<string>>;
   readonly state: ReturnType<typeof signal<SendState>>;
+  flushing: boolean;
   timer?: ReturnType<typeof setTimeout>;
   sentTimer?: ReturnType<typeof setTimeout>;
-  saving?: { readonly edit: InstructionEdit; readonly done: Promise<boolean> };
+  queuedEdit?: InstructionEdit;
 }
 
 /** Send delivers each pending draft except those that the page did not find (the owner, 2026-12-02). */
@@ -50,38 +54,46 @@ function instruction(flow: SendFlow) {
 async function saveInstruction(
   flow: SendFlow,
   edit: InstructionEdit,
-  automatic = false,
+  current: () => boolean,
 ) {
   const { session } = flow;
-  for (let active = session.writing(); active; active = session.writing())
-    await active;
-  if (flow.edit() !== edit || (automatic && flow.state() === 'Sending…'))
-    return true;
-  const saved =
-    edit.value === (session.snapshot()?.artifact.instruction ?? '') ||
-    (!writeBlock(session) && (await session.setInstruction(edit.value)));
-  if (flow.edit() === edit) {
-    if (saved) flow.edit.set(undefined);
-    flow.status.set(saved ? 'Saved.' : 'Not saved');
+  try {
+    await session.setInstruction(
+      edit.value,
+      () => current() && flow.edit() === edit,
+    );
+  } catch (cause) {
+    if (flow.edit() === edit) {
+      flow.status.set('Not saved');
+      showWriteError(session, cause);
+    }
+    throw cause;
   }
-  return saved;
+  if (flow.edit() === edit) {
+    flow.edit.set(undefined);
+    flow.status.set('Saved.');
+  }
 }
 
-function autosave(flow: SendFlow, edit: InstructionEdit) {
-  if (flow.saving || flow.state() === 'Sending…') return;
-  const done = saveInstruction(flow, edit, true).finally(() => {
-    flow.saving = undefined;
-    if (flow.edit() !== edit && flow.state() !== 'Sending…') scheduleSave(flow);
-  });
-  flow.saving = { edit, done };
+function enqueueInstruction(flow: SendFlow, edit: InstructionEdit) {
+  if (flow.queuedEdit === edit) return;
+  flow.queuedEdit = edit;
+  flow.queue
+    .enqueue(
+      INSTRUCTION,
+      () => (current) => saveInstruction(flow, edit, current),
+    )
+    .then(() => {
+      if (flow.queuedEdit === edit) flow.queuedEdit = undefined;
+    });
 }
 
 function scheduleSave(flow: SendFlow) {
   clearTimeout(flow.timer);
   const edit = flow.edit();
-  if (!edit || flow.status()) return;
+  if (!edit || flow.status() || flow.state() === 'Sending…') return;
   flow.timer = setTimeout(
-    () => autosave(flow, edit),
+    () => enqueueInstruction(flow, edit),
     Math.max(0, edit.saveAt - performance.now()),
   );
 }
@@ -89,11 +101,7 @@ function scheduleSave(flow: SendFlow) {
 function blocked(flow: SendFlow) {
   const { session } = flow;
   if (flow.state() === 'Sending…') return 'Send is in progress.';
-  const reason = writeBlock(
-    session,
-    !!flow.queue.pending() || !!flow.saving,
-    !!flow.uncertain(),
-  );
+  const reason = writeBlock(session, !!flow.uncertain());
   if (reason) return reason;
   if (flow.uncertain()) return;
   if (
@@ -106,37 +114,35 @@ function blocked(flow: SendFlow) {
     return 'Add a review or an instruction to send.';
 }
 
-function formError(flow: SendFlow) {
-  flow.session.error.set('Resolve the form error before sending.');
-  return false;
-}
-
-function sendReady(flow: SendFlow, saving?: SendFlow['saving']) {
+async function sendReady(flow: SendFlow): Promise<SendIntent | undefined> {
   const { session, queue, formKeys, page } = flow;
-  return queue.flush(formKeys, async (ok): Promise<boolean> => {
-    if (!ok) return formError(flow);
-    if (saving && !(await saving.done) && flow.edit() === saving.edit)
-      return false;
-    const edit = flow.edit();
-    if (edit) return (await saveInstruction(flow, edit)) && sendReady(flow);
-    if (flow.editorDirty()) {
-      session.error.set('Save or cancel your review before sending.');
-      return false;
-    }
-    const view = session.snapshot()?.artifact;
-    if (!view) return false;
-    const { missing } = page.lookup(view.pending, view.sent);
-    const checked = view.pending.flatMap(({ id, draftVersion: version }) =>
-      sendable(id, missing) ? [{ id, version }] : [],
-    );
-    if (!checked.length && !view.instruction.trim()) return false;
-    return accept(flow, view.id, {
-      operation: crypto.randomUUID(),
-      revision: page.route.revision,
-      checked,
-      instructionVersion: view.instructionVersion,
-    });
-  });
+  flow.flushing = true;
+  const edit = flow.edit();
+  if (edit) enqueueInstruction(flow, edit);
+  try {
+    await queue.flush();
+  } finally {
+    flow.flushing = false;
+  }
+  if ([...formKeys()].some((key) => queue.failure(key)))
+    throw new Error('Resolve the form error before sending.');
+  const instructionError = queue.failure(INSTRUCTION);
+  if (instructionError) throw new Error(instructionError);
+  if (flow.editorDirty())
+    throw new Error('Save or cancel your review before sending.');
+  const view = session.snapshot()?.artifact;
+  if (!view) return;
+  const { missing } = page.lookup(view.pending, view.sent);
+  const checked = view.pending.flatMap(({ id, draftVersion: version }) =>
+    sendable(id, missing) ? [{ id, version }] : [],
+  );
+  if (!checked.length && !view.instruction.trim()) return;
+  return {
+    operation: crypto.randomUUID(),
+    revision: page.route.revision,
+    checked,
+    instructionVersion: view.instructionVersion,
+  };
 }
 
 function intentKey(id: string) {
@@ -152,19 +158,14 @@ function readIntent(id: string) {
   }
 }
 
-function accept(flow: SendFlow, id: string, input: SendIntent) {
+function keepIntent(flow: SendFlow, id: string, input: SendIntent | undefined) {
   flow.uncertain.set(input);
   try {
-    sessionStorage.setItem(intentKey(id), JSON.stringify(input));
+    if (input) sessionStorage.setItem(intentKey(id), JSON.stringify(input));
+    else sessionStorage.removeItem(intentKey(id));
   } catch {
     // The current page can still repeat this operation.
   }
-  return flow.session.send(input, () => {
-    flow.uncertain.set(undefined);
-    try {
-      sessionStorage.removeItem(intentKey(id));
-    } catch {}
-  });
 }
 
 async function deliver(flow: SendFlow) {
@@ -173,17 +174,17 @@ async function deliver(flow: SendFlow) {
   clearTimeout(flow.timer);
   clearTimeout(flow.sentTimer);
   state.set('Sending…');
-  let saved = false;
   try {
-    const intent = flow.uncertain();
+    const intent = flow.uncertain() ?? (await sendReady(flow));
     const artifact = flow.session.snapshot()?.artifact.id;
-    saved =
-      intent && artifact
-        ? await accept(flow, artifact, intent)
-        : await sendReady(flow, flow.saving);
+    if (!intent || !artifact) return;
+    await flow.session.send(intent, (next) => keepIntent(flow, artifact, next));
+    state.set('Sent');
+    flow.sentTimer = setTimeout(() => state.set('Send'), 900);
+  } catch (cause) {
+    showWriteError(flow.session, cause);
   } finally {
-    state.set(saved ? 'Sent' : 'Send');
-    if (saved) flow.sentTimer = setTimeout(() => state.set('Send'), 900);
+    if (state() === 'Sending…') state.set('Send');
     scheduleSave(flow);
   }
 }
@@ -207,6 +208,7 @@ export function sendFlow(
     edit: signal(undefined),
     status: signal(''),
     state: signal('Send'),
+    flushing: false,
   };
   let artifact: string | undefined;
   effect(() => {
@@ -222,9 +224,14 @@ export function sendFlow(
     state: flow.state,
     uncertain: () => !!flow.uncertain(),
     edit(value: string) {
-      flow.edit.set({ value, saveAt: performance.now() + 300 });
+      const edit = {
+        value,
+        saveAt: performance.now() + INSTRUCTION_DELAY_MS,
+      };
+      flow.edit.set(edit);
       flow.status.set('');
-      scheduleSave(flow);
+      if (flow.flushing) enqueueInstruction(flow, edit);
+      else scheduleSave(flow);
     },
     blocked: () => blocked(flow),
     send: () => deliver(flow),

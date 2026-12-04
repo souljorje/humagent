@@ -32,7 +32,7 @@ interface KeyedAnswers {
 }
 
 /** The answers that one page event captured. */
-export interface KeyedCapture {
+interface KeyedCapture {
   readonly type: string;
   readonly target: EventTarget | null;
   readonly answers: KeyedAnswers;
@@ -57,36 +57,6 @@ export function keyedSaves(
   draftSaves: DraftSaveQueue,
 ): KeyedSaves {
   return { session, draftSaves, inputs: new Map() };
-}
-
-/** Save the answers of a key. Resolve to the review ID, or to nothing when a later save replaced this one. */
-async function saveDraft(
-  session: OwnerSession,
-  key: string,
-  answers: KeyedAnswers,
-  summary: Summary,
-  context: Context,
-  current: () => boolean,
-) {
-  if (!key.trim()) throw new Error('The form needs a key.');
-  if (answers.error) throw new Error(answers.error);
-  for (let active = session.writing(); active; active = session.writing())
-    await active;
-  if (!current()) return;
-  return session.saveDraft({
-    key,
-    ...(answers.partitions
-      ? { local: cloneJson({ formPartitions: answers.partitions }) }
-      : {}),
-    review: {
-      data: cloneJson(answers.values),
-      summary,
-      changes: [],
-      targets: [],
-      tool: FORM_TOOL,
-      context,
-    },
-  });
 }
 
 function keyedSave(
@@ -115,9 +85,27 @@ function keyedSave(
     return;
   if (type === 'input' || type === 'compositionend')
     inputs.set(key, { target, fingerprint });
-  return async (current) =>
-    (await saveDraft(session, key, answers, summary, context, current)) !==
-    undefined;
+  return async (current) => {
+    if (!key.trim()) throw new Error('The form needs a key.');
+    if (answers.error) throw new Error(answers.error);
+    await session.saveDraft(
+      {
+        key,
+        ...(answers.partitions
+          ? { local: cloneJson({ formPartitions: answers.partitions }) }
+          : {}),
+        review: {
+          data: cloneJson(answers.values),
+          summary,
+          changes: [],
+          targets: [],
+          tool: FORM_TOOL,
+          context,
+        },
+      },
+      current,
+    );
+  };
 }
 
 /** Queue a keyed save. `capture` reads the answers after earlier saves start. */
@@ -132,7 +120,7 @@ export function submitKeyed(
   });
 }
 
-export function removeKeyed(
+export async function removeKeyed(
   saves: KeyedSaves,
   id: string,
   page: string,
@@ -145,12 +133,14 @@ export function removeKeyed(
     draft?.tool === FORM_TOOL && draft.context.page === page
       ? draft.key
       : undefined;
-  if (key === undefined) return saves.session.removeDraft(id);
-  return saves.draftSaves.exclusive(key, async (discard) => {
-    if (!(await saves.session.removeDraft(id))) return false;
+  if (key === undefined) {
+    await saves.session.removeDraft(id);
+    return;
+  }
+  await saves.draftSaves.exclusive(key, async (discard) => {
+    await saves.session.removeDraft(id);
     discard();
     saves.inputs.delete(key);
     reset(key, page);
-    return true;
   });
 }

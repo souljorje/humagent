@@ -57,7 +57,7 @@ function selector(element: Element) {
   return parts.join(' > ');
 }
 
-export const normalizeText = (text: string) =>
+const normalizeText = (text: string) =>
   text.trim().replace(/\s+/g, ' ').slice(0, 4000);
 
 function matches(selector: string) {

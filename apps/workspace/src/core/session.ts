@@ -1,16 +1,23 @@
 import { createOwnerClient, type OwnerClient } from '@humagent/client/owner';
 import type { Input } from '@humagent/contracts/operations';
+import type {
+  LiveMessage,
+  OwnerActivity,
+  OwnerBootstrap,
+  OwnerSnapshot,
+} from '@humagent/contracts/wire';
 import {
   LIVE_HEARTBEAT_MS,
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
-  type LiveMessage,
-  type OwnerActivity,
-  type OwnerBootstrap,
-  type OwnerSnapshot,
 } from '@humagent/contracts/wire';
-import { AGENT_STATES, errorMessage, OperationError } from '@humagent/shared';
+import {
+  AGENT_STATES,
+  errorMessage,
+  FEEDBACK_MODES,
+  OperationError,
+} from '@humagent/shared';
 
 import { type Signal, signal } from '#workspace/signal';
 
@@ -22,6 +29,7 @@ const WRITE_TIMEOUT_MS = 10000;
 const UPDATED = 'Humagent was updated. Reload the page.';
 const GONE = 'This session no longer exists.';
 const ENDED = 'Artifact ended.';
+const RECONNECT = 'Reconnect before trying again.';
 
 interface Runtime {
   readonly client: OwnerClient;
@@ -35,10 +43,9 @@ interface Runtime {
   /** The latest source revision of this page that the server reported. */
   readonly revision: Signal<string>;
   readonly error: Signal<string>;
-  readonly writing: Signal<Promise<OwnerSnapshot | string> | undefined>;
   readonly finishOpening: () => void;
-  readonly busy: () => boolean;
   readonly accept: (snapshot: OwnerSnapshot) => void;
+  tail: Promise<void>;
   socket?: WebSocket;
   retry?: ReturnType<typeof setTimeout>;
   deadline?: ReturnType<typeof setTimeout>;
@@ -63,8 +70,7 @@ function liveMessage(value: unknown): LiveMessage | undefined {
       message?.event === 'snapshot' &&
       Number.isSafeInteger(message.version) &&
       typeof message.artifact?.ended === 'boolean' &&
-      (message.artifact.mode === 'collect' ||
-        message.artifact.mode === 'live') &&
+      FEEDBACK_MODES.includes(message.artifact.mode) &&
       typeof message.artifact.instruction === 'string' &&
       Array.isArray(message.artifact.pending) &&
       Array.isArray(message.artifact.sent)
@@ -197,63 +203,93 @@ function open(runtime: Runtime) {
   }
 }
 
-/** Resolve to the reply or the failure message. */
-async function performWrite<T extends OwnerSnapshot>(
-  runtime: Runtime,
-  request: (options: { signal: AbortSignal }) => Promise<T>,
+type Request<T> = (options: { signal: AbortSignal }) => Promise<T>;
+type KeepIntent<T> = (intent: T | undefined) => void;
+
+async function uncertainWrite<I, T>(
+  input: I,
+  keep: KeepIntent<I>,
+  request: () => Promise<T>,
 ) {
-  runtime.error.set('');
+  keep(input);
+  try {
+    const reply = await request();
+    keep(undefined);
+    return reply;
+  } catch (error) {
+    if (
+      error instanceof OperationError &&
+      error.status !== undefined &&
+      error.status < 500
+    )
+      keep(undefined);
+    throw error;
+  }
+}
+
+function requestError(cause: unknown, timedOut: boolean) {
+  if (cause instanceof OperationError) {
+    if (cause.status === 404 && cause.code === 'NOT_FOUND')
+      return Object.assign(new OperationError(cause.code, GONE, cause.data), {
+        status: cause.status,
+      });
+    if (cause.status !== undefined || !timedOut) return cause;
+  }
+  if (timedOut) return new OperationError('TIMEOUT', 'The request timed out.');
+  return new OperationError(
+    'REQUEST_FAILED',
+    errorMessage(cause) || 'The request failed.',
+  );
+}
+
+async function performRequest<T extends OwnerSnapshot>(
+  runtime: Runtime,
+  request: Request<T>,
+  allowEnded = false,
+) {
+  const reason = accessError(runtime, allowEnded);
+  if (reason) throw reason;
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
   try {
-    const reply = await request({ signal: controller.signal });
-    receive(runtime, reply);
-    return reply;
+    return await request({ signal: controller.signal });
   } catch (cause) {
-    const detail = errorMessage(cause);
-    const message = controller.signal.aborted
-      ? 'The request timed out.'
-      : cause instanceof OperationError &&
-          cause.status === 404 &&
-          cause.code === 'NOT_FOUND'
-        ? GONE
-        : detail || 'The request failed.';
-    if (cause instanceof OperationError && cause.code === 'ENDED') {
-      runtime.error.set(message);
-      checkAccess(runtime);
-    } else if (terminal(cause) && runtime.connection() !== 'stopped')
-      stop(runtime, message);
-    return message;
+    const error = requestError(cause, controller.signal.aborted);
+    if (error.code === 'ENDED') checkAccess(runtime);
+    else if (terminal(error)) stop(runtime, error.message);
+    throw error;
   } finally {
     clearTimeout(deadline);
   }
 }
 
-/** Resolve to the reply or the failure message. */
-function write<T extends OwnerSnapshot>(
-  runtime: Runtime,
-  request: Parameters<typeof performWrite<T>>[1],
-  allowEnded = false,
-): Promise<T | string> {
-  const reason = writeBlock(runtime, false, allowEnded);
-  if (reason) return Promise.resolve(reason);
-  const writing = Promise.resolve()
-    .then(() => performWrite(runtime, request))
-    .finally(() => runtime.writing.set(undefined));
-  runtime.writing.set(writing);
-  return writing;
+function enqueue<T>(runtime: Runtime, run: () => Promise<T>) {
+  if (runtime.connection() === 'connected') runtime.error.set('');
+  const result = runtime.tail.then(run);
+  runtime.tail = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
 }
 
-/** Write, show a failure as the session error, and resolve to whether the write succeeded. */
-async function writeOrReport(
+async function acceptReply<T extends OwnerSnapshot>(
   runtime: Runtime,
-  request: Parameters<typeof performWrite>[1],
+  request: Promise<T>,
+) {
+  const reply = await request;
+  receive(runtime, reply);
+  return reply;
+}
+
+function write<T extends OwnerSnapshot>(
+  runtime: Runtime,
+  request: Request<T>,
   allowEnded = false,
 ) {
-  const result = await write(runtime, request, allowEnded);
-  if (typeof result !== 'string') return true;
-  if (runtime.connection() !== 'stopped') runtime.error.set(result);
-  return false;
+  return enqueue(runtime, () =>
+    acceptReply(runtime, performRequest(runtime, request, allowEnded)),
+  );
 }
 
 export function ownerSession(
@@ -263,9 +299,6 @@ export function ownerSession(
 ) {
   const { origin, serverVersion } = bootstrap;
   const client = createOwnerClient(origin, key ?? '');
-  const writing = signal<Promise<OwnerSnapshot | string> | undefined>(
-    undefined,
-  );
   const opening = Promise.withResolvers<void>();
   const runtime: Runtime = {
     client,
@@ -277,10 +310,9 @@ export function ownerSession(
     activity: signal(undefined),
     revision: signal(bootstrap.revision),
     error: signal(''),
-    writing,
     finishOpening: opening.resolve,
-    busy: () => !!writing(),
     accept,
+    tail: Promise.resolve(),
     attempt: 0,
   };
   if (key) open(runtime);
@@ -292,74 +324,69 @@ export function ownerSession(
     snapshot: runtime.snapshot,
     activity: runtime.activity,
     revision: runtime.revision,
-    busy: runtime.busy,
-    writing: runtime.writing,
     error: runtime.error,
     retry: () => retryNow(runtime),
-    async view() {
-      const reply = await write(runtime, (options) => client.view({}, options));
-      if (typeof reply === 'string') throw new Error(reply);
-      return reply;
-    },
-    /** Resolve to the ID of the new review, or reject with the failure message. */
-    async saveDraft(input: Input<'saveDraft'>) {
-      const reply = await write(runtime, (options) =>
-        client.saveDraft(input, options),
-      );
-      if (typeof reply === 'string') throw new Error(reply);
-      return reply.reviewId;
-    },
-    async confirm(input: Input<'confirm'>, refused: () => void) {
-      const result = await write(runtime, async (options) => {
-        try {
-          return await client.confirm(input, options);
-        } catch (error) {
-          if (
-            error instanceof OperationError &&
-            error.status &&
-            error.status < 500
-          )
-            refused();
-          throw error;
-        }
+    view: () => write(runtime, (options) => client.view({}, options), true),
+    saveDraft: (input: Input<'saveDraft'>, current: () => boolean) =>
+      enqueue(runtime, async () => {
+        if (!current()) return;
+        return acceptReply(
+          runtime,
+          performRequest(runtime, (options) =>
+            client.saveDraft(input, options),
+          ),
+        );
+      }),
+    confirm(
+      input: Input<'confirm'>,
+      keep: KeepIntent<Input<'confirm'>>,
+      check: () => void,
+    ) {
+      return enqueue(runtime, () => {
+        check();
+        return acceptReply(
+          runtime,
+          uncertainWrite(input, keep, () =>
+            performRequest(runtime, (options) =>
+              client.confirm(input, options),
+            ),
+          ),
+        );
       });
-      if (typeof result === 'string') throw new Error(result);
-      return result;
     },
     setMode: (mode: Input<'setMode'>['mode']) =>
-      writeOrReport(runtime, (options) => client.setMode({ mode }, options)),
+      write(runtime, (options) => client.setMode({ mode }, options)),
     removeDraft: (id: string) =>
-      writeOrReport(runtime, (options) => client.removeDraft({ id }, options)),
-    setInstruction: (instruction: string) =>
-      writeOrReport(runtime, (options) =>
-        client.setInstruction({ instruction }, options),
-      ),
-    send: (input: Input<'send'>, settle: () => void) =>
-      writeOrReport(
-        runtime,
-        async (options) => {
-          try {
-            const reply = await client.send(input, options);
-            settle();
-            return reply;
-          } catch (error) {
-            if (
-              error instanceof OperationError &&
-              error.status &&
-              error.status < 500
-            )
-              settle();
-            throw error;
-          }
-        },
-        true,
+      write(runtime, (options) => client.removeDraft({ id }, options)),
+    setInstruction: (instruction: string, current: () => boolean) =>
+      enqueue(runtime, async () => {
+        if (
+          !current() ||
+          instruction === (runtime.snapshot()?.artifact.instruction ?? '')
+        )
+          return;
+        return acceptReply(
+          runtime,
+          performRequest(runtime, (options) =>
+            client.setInstruction({ instruction }, options),
+          ),
+        );
+      }),
+    send: (input: Input<'send'>, keep: KeepIntent<Input<'send'>>) =>
+      enqueue(runtime, () =>
+        acceptReply(
+          runtime,
+          uncertainWrite(input, keep, () =>
+            performRequest(
+              runtime,
+              (options) => client.send(input, options),
+              true,
+            ),
+          ),
+        ),
       ),
     clearCompleted: () =>
-      writeOrReport(
-        runtime,
-        (options) => client.clearCompleted({}, options),
-        true,
-      ),
+      write(runtime, (options) => client.clearCompleted({}, options), true),
   };
 }
 
@@ -367,17 +394,27 @@ export type OwnerSession = ReturnType<typeof ownerSession>;
 
 export type OwnerState = Pick<
   OwnerSession,
-  'connection' | 'snapshot' | 'activity' | 'busy' | 'error'
+  'connection' | 'snapshot' | 'activity' | 'error'
 >;
 
-export function writeBlock(
-  session: OwnerState,
-  allowBusy = false,
-  allowEnded = false,
-) {
+function accessError(session: OwnerState, allowEnded: boolean) {
   const connection = session.connection();
-  if (connection === 'stopped') return session.error() || 'Disconnected.';
-  if (!allowEnded && session.snapshot()?.artifact.ended) return ENDED;
-  if (session.busy() && !allowBusy) return 'Another write is in progress.';
-  if (connection !== 'connected') return 'Reconnect before trying again.';
+  if (connection === 'stopped')
+    return new OperationError(
+      'DISCONNECTED',
+      session.error() || 'Disconnected.',
+    );
+  if (!allowEnded && session.snapshot()?.artifact.ended)
+    return new OperationError('ENDED', ENDED);
+  if (connection !== 'connected')
+    return new OperationError('DISCONNECTED', RECONNECT);
+}
+
+export function writeBlock(session: OwnerState, allowEnded = false) {
+  return accessError(session, allowEnded)?.message;
+}
+
+export function showWriteError(session: OwnerState, cause: unknown) {
+  if (session.connection() !== 'stopped')
+    session.error.set(errorMessage(cause));
 }

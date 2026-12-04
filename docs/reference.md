@@ -237,7 +237,7 @@ The optional `instruction` applies to all reviews in the submission. Report it o
 | `summary` | The title and items that the composer shows. `comment` is the human's text. |
 | `context` | The captured source, page, revision, title, and viewport size |
 | `data` | The tool data, such as form values. |
-| `relatedTo` | The ID of the Blocked review that this review answers. |
+| `relatedTo` | The ID of an accepted review on the same page that this review answers or corrects. |
 
 Run `humagent tools` for the meaning of each tool and how to apply its reviews.
 

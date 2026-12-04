@@ -73,6 +73,7 @@ flowchart LR
 - The runtime stores the feedback mode per artifact. Confirm checks that the owner's displayed mode matches it.
 - Collect updates the same draft for a continuing interaction. Each continuing change keeps its original before-value.
 - Live accepts one review in one durable write. An agent can acquire it later.
+- An interaction that continues after acceptance links its next review to the accepted review.
 - Page forms save drafts in both modes. Send accepts those drafts and the instruction.
 
 ## Boundaries
@@ -92,7 +93,9 @@ flowchart LR
 - The client controller guards commands before it starts asynchronous work. Views pass editor input, render results, and manage the DOM and focus.
 - One plugin supplies one tool. The browser host injects the plugin API and validates plugin-specific fields and changes.
 - The transport handles reviews uniformly. The server validates the envelope and enforces limits. It stores plugin data as JSON.
-- The client controller saves one draft per page form key. The draft-save queue orders those saves before Send.
+- The client controller saves one draft per page form key. See [draft-save queue](GLOSSARY.md) for save ordering.
+- The owner session runs one write at a time.
+- A later Confirm checks an uncertain Live confirmation against a fresh owner view. Send and Collect can repeat the same operation ID.
 - Keep captured targets tied to their page and revision. Leave ambiguous matches unresolved.
 - Previews change the browser DOM and can be undone. Never save a running app's DOM as source.
 - The owner WebSocket sends a fresh snapshot on each connection. A refused write requires a new action.

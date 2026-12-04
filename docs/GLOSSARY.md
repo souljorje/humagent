@@ -30,7 +30,7 @@ Change the glossary first when a name changes.
 | guidance | The text that tells the agent how to read and apply the reviews of one tool. `humagent tools` prints it. |
 | target | The page element that a review refers to. |
 | draft | A saved review that the owner has not sent. |
-| draft-save queue | The client queue that orders draft saves and lets Send wait for them. |
+| draft-save queue | The client queue that orders saves for page forms and the instruction before Send. |
 | instruction | The human's text for the whole feedback. |
 | processing attempt | A durable claim to process one artifact. Only the current attempt ID can resume the claim. |
 | receipt | The exact work delivered to one processing attempt. |

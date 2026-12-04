@@ -2,23 +2,43 @@ import { errorMessage } from '@humagent/shared';
 
 import { signal } from '#workspace/signal';
 
-export type Save = (current: () => boolean) => Promise<boolean>;
+export type Save = (current: () => boolean) => Promise<void>;
+
+type SaveKey = string | symbol;
+
+interface QueueState {
+  readonly pending: ReturnType<typeof signal<number>>;
+  drained?: PromiseWithResolvers<void>;
+}
+
+function begin(state: QueueState) {
+  if (!state.pending()) state.drained = Promise.withResolvers();
+  state.pending.set(state.pending() + 1);
+}
+
+function finish(state: QueueState) {
+  state.pending.set(state.pending() - 1);
+  if (state.pending()) return;
+  state.drained?.resolve();
+  state.drained = undefined;
+}
 
 export function draftSaveQueue() {
   const pending = signal(0);
-  const failures = new Map<string, string>();
-  const latest = new Map<string, number>();
-  const discarded = new Map<string, number>();
+  const state: QueueState = { pending };
+  const failures = new Map<SaveKey, string>();
+  const latest = new Map<SaveKey, number>();
+  const discarded = new Map<SaveKey, number>();
   let tail = Promise.resolve();
   let sequence = 0;
 
   return {
     pending,
-    failure: (key: string) => failures.get(key) ?? '',
+    failure: (key: SaveKey) => failures.get(key) ?? '',
     /** Whether a refused save keeps answers that are not stored. */
     failed: () => failures.size > 0,
-    exclusive(key: string, run: (discard: () => void) => Promise<boolean>) {
-      pending.set(pending() + 1);
+    exclusive(key: string, run: (discard: () => void) => Promise<void>) {
+      begin(state);
       const result = tail.then(() =>
         run(() => {
           discarded.set(key, sequence);
@@ -27,14 +47,17 @@ export function draftSaveQueue() {
         }),
       );
       tail = result.then(
-        () => pending.set(pending() - 1),
-        () => pending.set(pending() - 1),
+        () => finish(state),
+        () => finish(state),
       );
       return result;
     },
-    enqueue(key: string, capture: () => Promise<Save | undefined>) {
+    enqueue(
+      key: SaveKey,
+      capture: () => Save | undefined | Promise<Save | undefined>,
+    ) {
       const attempt = ++sequence;
-      pending.set(pending() + 1);
+      begin(state);
       // Capture answers while earlier saves are still in flight.
       const captured = Promise.resolve()
         .then(capture)
@@ -53,23 +76,20 @@ export function draftSaveQueue() {
       tail = tail.then(async () => {
         try {
           const save = await captured;
-          if (save && current() && (await save(current))) failures.delete(key);
+          if (save && current()) {
+            await save(current);
+            if (current()) failures.delete(key);
+          }
         } catch (cause) {
           failures.set(key, errorMessage(cause));
         } finally {
           if (current()) latest.delete(key);
-          pending.set(pending() - 1);
+          finish(state);
         }
       });
       return tail;
     },
-    async flush<T>(
-      present: () => ReadonlySet<string>,
-      run: (saved: boolean) => T,
-    ) {
-      while (pending()) await tail;
-      return run(![...present()].some((key) => failures.has(key)));
-    },
+    flush: () => state.drained?.promise,
   };
 }
 

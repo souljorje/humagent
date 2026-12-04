@@ -44,7 +44,7 @@ The open composer lists your pending drafts and the agent status. Errors appear 
 
 Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Each text preview lasts until an outcome arrives or the source revision changes.
 
-Open a **Blocked** result. If the page can find the target, choose **Reply with review** to add a linked Comment on it. Choose **Clear completed** to remove **Completed** results from this artifact. Other results remain until the agent runs [cleanup](reference.md#server-and-storage).
+Open a sent review to reply or correct it. If the page can find the target, choose **Reply with review** to add a linked Comment. Choose **Clear completed** to remove **Completed** results from this artifact. Other results remain until the agent runs [cleanup](reference.md#server-and-storage).
 
 ## Refresh and recovery
 

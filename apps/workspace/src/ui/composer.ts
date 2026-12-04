@@ -1,12 +1,13 @@
-import type {
-  FeedbackMode,
-  OwnerView,
-  SavedReview,
-} from '@humagent/contracts/schemas';
-import { LIMITS, OUTCOME_LABELS } from '@humagent/shared';
+import type { OwnerView, SavedReview } from '@humagent/contracts/schemas';
+import { FEEDBACK_MODES, LIMITS, OUTCOME_LABELS } from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
-import { type OwnerState, writeBlock } from '#workspace/core/session';
+import {
+  type OwnerSession,
+  type OwnerState,
+  showWriteError,
+  writeBlock,
+} from '#workspace/core/session';
 import { createElement, isComposing, setText } from '#workspace/dom';
 
 import {
@@ -19,7 +20,12 @@ import {
 import { icon } from './kit/icons';
 import { renderSummary } from './summary';
 
-export interface ComposerActions {
+const [COLLECT, LIVE] = FEEDBACK_MODES;
+
+interface ComposerActions extends Pick<
+  OwnerSession,
+  'clearCompleted' | 'setMode'
+> {
   readonly feedback: SendFlowView;
   readonly retry: () => void;
   readonly delete: (id: string) => void;
@@ -28,8 +34,6 @@ export interface ComposerActions {
   readonly highlight: (id?: string) => void;
   readonly toolLabel: (id: string) => string;
   readonly toggle: () => void;
-  readonly clearCompleted: () => void;
-  readonly setMode: (mode: FeedbackMode) => void;
 }
 
 interface Row {
@@ -209,7 +213,7 @@ function showResults(view: Composer, snapshot: OwnerView | undefined) {
     !snapshot?.instructions.some(
       ({ outcome }) => outcome?.state === 'completed',
     );
-  view.clear.disabled = !!writeBlock(view.session, false, true);
+  view.clear.disabled = !!writeBlock(view.session, true);
   if (!snapshot || view.shown === snapshot) return;
   view.shown = snapshot;
   setText(
@@ -359,9 +363,13 @@ export function createComposer(
   };
   on('click', retry, actions.retry);
   on('click', toggle, actions.toggle);
-  on('click', clear, actions.clearCompleted);
+  on('click', clear, () =>
+    actions.clearCompleted().catch((cause) => showWriteError(session, cause)),
+  );
   on('click', mode, () =>
-    actions.setMode(mode.ariaChecked === 'true' ? 'collect' : 'live'),
+    actions
+      .setMode(mode.ariaChecked === 'true' ? COLLECT : LIVE)
+      .catch((cause) => showWriteError(session, cause)),
   );
   on('click', send, () => actions.feedback.send());
   on('input', instruction, (event) => {
@@ -419,7 +427,7 @@ export function updateComposer(
   toggle.dataset.tooltip = open ? 'Stop selecting' : 'Give feedback';
   view.dot.dataset.state = view.toggleDot.dataset.state = agent;
   setText(view.heading, AGENT_LABELS[agent]);
-  const live = snapshot?.mode === 'live';
+  const live = snapshot?.mode === LIVE;
   view.mode.disabled =
     !writable || !snapshot || feedback.state() === 'Sending…';
   view.mode.ariaChecked = String(live);

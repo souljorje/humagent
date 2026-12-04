@@ -7,6 +7,7 @@ import type {
 import {
   errorMessage,
   formTool,
+  isSamePageReply,
   LIMITS,
   OUTCOME_LABELS,
 } from '@humagent/shared';
@@ -800,13 +801,11 @@ function editSelection(view: Overlay, review: SavedReview) {
 function replyToReview(view: Overlay) {
   const current = view.open();
   if (!current || !('review' in current) || writeBlock(view.session)) return;
-  const { review } = current;
   const context = view.page.route.context();
-  if (
-    review.outcome?.state !== 'blocked' ||
-    context.page !== review.context.page
-  )
-    return;
+  const review = view.session
+    .snapshot()
+    ?.artifact.sent.find(({ id }) => id === current.review.id);
+  if (!review || !isSamePageReply(review, context.page)) return;
   const selections = review.targets.length
     ? view.page.relatedSelections(review)
     : [];
@@ -903,10 +902,14 @@ function updatePanel(view: Overlay) {
   remove.hidden = !editing || !current.draft;
   remove.disabled = !!blocked;
   detail.hidden = editing;
-  view.reply.hidden = editing || current.review.outcome?.state !== 'blocked';
+  const accepted = editing
+    ? undefined
+    : session
+        .snapshot()
+        ?.artifact.sent.find(({ id }) => id === current.review.id);
+  view.reply.hidden = !accepted;
   view.reply.disabled =
-    !!blocked ||
-    (!editing && current.review.context.page !== view.page.route.address());
+    !!blocked || !isSamePageReply(accepted, view.page.route.address());
   if (!editing) {
     panel.ariaLabel = toolLabel(view, current.review.tool);
     field.hidden = true;
@@ -1356,9 +1359,11 @@ export function createOverlay(
   on('keydown', field, (event) => saveEditor(view, event));
   for (const type of ['keydown', 'keyup', 'blur'])
     window.addEventListener(type, (event) => passThrough(view, event), true);
-  page.route.watch((destination, hashChangeAt) =>
-    clearSelectionOnRouteChange(view, destination, hashChangeAt),
-  );
+  page.route.watch((destination, hashChangeAt) => {
+    clearSelectionOnRouteChange(view, destination, hashChangeAt);
+    const current = view.open();
+    if (current && 'review' in current) updatePanel(view);
+  });
   effect(() => updatePage(view, false));
   effect(() => updateBoxes(view));
   effect(() => {
