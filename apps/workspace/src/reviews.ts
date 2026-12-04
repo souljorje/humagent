@@ -1,4 +1,5 @@
-import type { OwnerDraft, Target } from '@humagent/contracts/schemas';
+import type { OwnerDraft } from '@humagent/contracts/owner';
+import type { Target } from '@humagent/contracts/review';
 import type { OwnerSnapshot } from '@humagent/contracts/wire';
 import {
   changeInput,

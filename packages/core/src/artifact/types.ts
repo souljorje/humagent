@@ -1,15 +1,16 @@
-import type { Input, Output } from '@humagent/contracts/operations';
+import type { Delivery } from '@humagent/contracts/agent';
 import type {
-  Artifact,
-  Delivery,
-  ItemSelector,
-  OwnerSnapshot,
-  Source,
-} from '@humagent/contracts/schemas';
+  AgentInput,
+  OwnerInput,
+  OwnerOutput,
+} from '@humagent/contracts/operations';
+import type { OwnerSnapshot } from '@humagent/contracts/owner';
+import type { ItemSelector, Source } from '@humagent/contracts/primitives';
+import type { Artifact } from '@humagent/contracts/stored';
 
 export type FeedbackDelivery = Omit<Delivery, 'artifact'>;
 
-export type { Artifact, Submission } from '@humagent/contracts/schemas';
+export type { Artifact, Submission } from '@humagent/contracts/stored';
 
 export type ArtifactDetails = Pick<
   Artifact,
@@ -17,16 +18,19 @@ export type ArtifactDetails = Pick<
 >;
 
 type AgentItemInput<K extends 'report' | 'respond'> = Omit<
-  Input<K>,
+  AgentInput<K>,
   'artifact' | 'review' | 'instruction'
 > & { readonly item: ItemSelector; readonly responseId: string };
 
 export type WriteRequest =
-  | ({ readonly type: 'saveDraft'; readonly id: string } & Input<'saveDraft'>)
-  | ({ readonly type: 'confirm' } & Input<'confirm'>)
-  | ({ readonly type: 'removeDraft' } & Input<'removeDraft'>)
-  | ({ readonly type: 'setInstruction' } & Input<'setInstruction'>)
-  | ({ readonly type: 'send' } & Input<'send'>)
+  | ({
+      readonly type: 'saveDraft';
+      readonly id: string;
+    } & OwnerInput<'saveDraft'>)
+  | ({ readonly type: 'confirm' } & OwnerInput<'confirm'>)
+  | ({ readonly type: 'removeDraft' } & OwnerInput<'removeDraft'>)
+  | ({ readonly type: 'setInstruction' } & OwnerInput<'setInstruction'>)
+  | ({ readonly type: 'send' } & OwnerInput<'send'>)
   | { readonly type: 'claim'; readonly attempt: string }
   | {
       readonly type: 'take';
@@ -43,10 +47,10 @@ export type WriteRequest =
       readonly retentionMs: number;
     } & AgentItemInput<'report'>)
   | ({ readonly type: 'respond' } & AgentItemInput<'respond'>)
-  | ({ readonly type: 'reply' } & Input<'reply'>)
-  | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
+  | ({ readonly type: 'reply' } & OwnerInput<'reply'>)
+  | ({ readonly type: 'withdraw' } & OwnerInput<'withdraw'>)
   | { readonly type: 'sweep'; readonly protected: boolean }
-  | ({ readonly type: 'release' } & Pick<Input<'release'>, 'attempt'> & {
+  | ({ readonly type: 'release' } & Pick<AgentInput<'release'>, 'attempt'> & {
         readonly replacement?: string;
       })
   | {
@@ -72,12 +76,12 @@ type WithArtifact<T> = T extends OwnerSnapshot
   : never;
 
 type SpecificOutcomes = {
-  saveDraft: WithArtifact<Output<'saveDraft'>> & {
+  saveDraft: WithArtifact<OwnerOutput<'saveDraft'>> & {
     readonly status: 'accepted';
   };
-  confirm: WithArtifact<Output<'confirm'>>;
-  send: WithArtifact<Output<'send'>>;
-  reply: WithArtifact<Output<'reply'>>;
+  confirm: WithArtifact<OwnerOutput<'confirm'>>;
+  send: WithArtifact<OwnerOutput<'send'>>;
+  reply: WithArtifact<OwnerOutput<'reply'>>;
   take:
     | {
         readonly status: 'delivery';

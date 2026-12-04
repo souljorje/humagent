@@ -1,5 +1,8 @@
-import { cliCapability, cliFlagName } from '@humagent/contracts/operations';
-import type { AgentName } from '@humagent/contracts/roles';
+import {
+  type AgentName,
+  cliCapability,
+  cliFlagName,
+} from '@humagent/contracts/operations';
 import { ensure } from '@humagent/shared';
 import { toJSONSchema } from 'zod/mini';
 

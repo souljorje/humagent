@@ -1,27 +1,24 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
-import path from 'node:path';
 
-import { roles } from '@humagent/contracts/roles';
-import type {
-  LiveSnapshot,
-  OpenedArtifact,
-  WaitResult,
-} from '@humagent/contracts/schemas';
-import { OPEN_PATH } from '@humagent/contracts/wire';
+import {
+  type LiveSnapshot,
+  OPEN_PATH,
+  type OpenedArtifact,
+  type WaitResult,
+} from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
-import { liveView, sweepArtifacts } from '@humagent/core/artifacts';
+import { sweepArtifacts } from '@humagent/core/maintenance';
+import { liveView } from '@humagent/core/owner';
 import type {
   ApplicationPorts,
   ArtifactStorage,
   OpenPage,
-  SourceTarget,
   Waiter,
   WaitSignal,
 } from '@humagent/core/ports';
 import { registerRpc } from '@humagent/server/rpc';
 
-import { appTarget } from './app-url';
 import { openStore } from './artifacts/store';
 import { type Assets, loadAssets } from './assets';
 import { authenticate } from './auth';
@@ -29,7 +26,7 @@ import { closeListener } from './listener';
 import { bindFileSource } from './pages/files';
 import { type PageServer, startPageServer } from './pages/page-server';
 import { bindAppSource } from './pages/proxy';
-import { fileSourceOf, isUrl, type PageSource } from './pages/sources';
+import { type PageSource, resolveSource } from './pages/sources';
 import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
 import { completedRetentionMs } from './retention';
@@ -207,15 +204,8 @@ function reserve(
   return waiter;
 }
 
-function identifySource(input: string): SourceTarget {
-  if (!isUrl(input)) return { kind: 'file', value: path.resolve(input) };
-  const { source, entry, host } = appTarget(input);
-  return { kind: 'url', value: source, entry, host };
-}
-
 function applicationPorts(runtime: Runtime): ApplicationPorts {
   const ports: ApplicationPorts = {
-    roles,
     completedRetentionMs: completedRetentionMs(),
     storage: runtime.store,
     now: Date.now,
@@ -224,10 +214,8 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
       credential: () => randomBytes(32).toString('hex'),
     },
     sources: {
-      title: (source) => path.basename(source.value) || source.value,
-      identify: identifySource,
-      resolveFile: (value, network) =>
-        fileSourceOf(value, runtime.directory, network),
+      resolve: (value, network) =>
+        resolveSource(runtime.directory, value, network),
       open: (artifact) => pageServer(runtime, ports, artifact),
     },
     notifications: {

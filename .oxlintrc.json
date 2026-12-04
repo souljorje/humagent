@@ -138,7 +138,11 @@
                   "!#errors",
                   "!@humagent/contracts/operations",
                   "!@humagent/shared",
-                  "!@humagent/contracts/schemas",
+                  "!@humagent/contracts/agent",
+                  "!@humagent/contracts/owner",
+                  "!@humagent/contracts/primitives",
+                  "!@humagent/contracts/review",
+                  "!@humagent/contracts/stored",
                   "./..",
                   "./../**",
                   "./**/..",
@@ -149,7 +153,27 @@
             ],
             "paths": [
               {
-                "name": "@humagent/contracts/schemas",
+                "name": "@humagent/contracts/agent",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/owner",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/primitives",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/review",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/stored",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               },
@@ -235,11 +259,12 @@
                   "!./**",
                   "!#errors",
                   "!@humagent/contracts/operations",
-                  "!@humagent/contracts/roles",
                   "!@humagent/shared",
                   "!#artifact",
                   "!#artifact/views",
-                  "!@humagent/contracts/schemas",
+                  "!@humagent/contracts/agent",
+                  "!@humagent/contracts/owner",
+                  "!@humagent/contracts/primitives",
                   "./..",
                   "./../**",
                   "./**/..",
@@ -250,12 +275,17 @@
             ],
             "paths": [
               {
-                "name": "@humagent/contracts/schemas",
+                "name": "@humagent/contracts/agent",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               },
               {
-                "name": "@humagent/contracts/roles",
+                "name": "@humagent/contracts/owner",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/primitives",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               },
@@ -288,7 +318,6 @@
                 "group": [
                   "*",
                   "!./**",
-                  "!@humagent/contracts/roles",
                   "!@humagent/shared",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
@@ -305,11 +334,6 @@
             "paths": [
               {
                 "name": "@humagent/contracts/operations",
-                "allowTypeImports": true,
-                "message": "Import only the types from this entry point."
-              },
-              {
-                "name": "@humagent/contracts/roles",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -340,12 +364,9 @@
                   "!@humagent/shared",
                   "!hono",
                   "!@humagent/core/access",
-                  "!@humagent/core/delivery",
-                  "!@humagent/core/drafts",
-                  "!@humagent/core/lifecycle",
+                  "!@humagent/core/agent",
+                  "!@humagent/core/owner",
                   "!@humagent/core/ports",
-                  "!@humagent/core/artifacts",
-                  "!@humagent/core/sources",
                   "!@humagent/contracts/wire",
                   "!@humagent/contracts/operations",
                   "!@humagent/contracts/errors",
@@ -384,7 +405,6 @@
                   "!./**",
                   "!@humagent/contracts/local",
                   "!@humagent/contracts/errors",
-                  "!@humagent/contracts/roles",
                   "!@humagent/contracts/operations",
                   "!@humagent/shared",
                   "!node:*",
@@ -397,14 +417,15 @@
                   "!@humagent/core/artifact",
                   "!@humagent/core/errors",
                   "!@humagent/core/access",
-                  "!@humagent/core/delivery",
-                  "!@humagent/core/drafts",
-                  "!@humagent/core/lifecycle",
+                  "!@humagent/core/agent",
+                  "!@humagent/core/maintenance",
+                  "!@humagent/core/owner",
                   "!@humagent/core/ports",
-                  "!@humagent/core/artifacts",
-                  "!@humagent/core/sources",
                   "!@humagent/contracts/wire",
-                  "!@humagent/contracts/schemas",
+                  "!@humagent/contracts/agent",
+                  "!@humagent/contracts/primitives",
+                  "!@humagent/contracts/review",
+                  "!@humagent/contracts/stored",
                   "!node:*/**",
                   "!hono/ws",
                   "./..",
@@ -438,7 +459,9 @@
                 "group": [
                   "*",
                   "!./**",
-                  "!@humagent/contracts/schemas",
+                  "!@humagent/contracts/owner",
+                  "!@humagent/contracts/primitives",
+                  "!@humagent/contracts/review",
                   "!@humagent/shared",
                   "!@humagent/shared/operation-id",
                   "!#workspace/**",
@@ -460,7 +483,17 @@
                 "message": "Import only the types from this entry point."
               },
               {
-                "name": "@humagent/contracts/schemas",
+                "name": "@humagent/contracts/owner",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/primitives",
+                "allowTypeImports": true,
+                "message": "Import only the types from this entry point."
+              },
+              {
+                "name": "@humagent/contracts/review",
                 "allowTypeImports": true,
                 "message": "Import only the types from this entry point."
               }
@@ -488,7 +521,6 @@
                 "group": [
                   "*",
                   "!./**",
-                  "!@humagent/contracts/roles",
                   "!@humagent/shared",
                   "!node:*",
                   "!zod/mini",

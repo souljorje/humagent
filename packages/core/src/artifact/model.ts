@@ -1,8 +1,5 @@
-import type {
-  DraftReview,
-  ReviewContent,
-  ReviewInput,
-} from '@humagent/contracts/schemas';
+import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
+import type { DraftReview } from '@humagent/contracts/stored';
 import {
   continueChanges,
   isSamePageReply,

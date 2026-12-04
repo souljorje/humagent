@@ -29,8 +29,8 @@ The agent uses the main server origin and a control token. The owner uses the se
 | Path | Responsibility |
 | --- | --- |
 | `packages/shared/` | Defines portable constants and pure helpers. |
-| `packages/contracts/` | Defines schemas, inferred types, the oRPC contract, roles, errors, and CLI metadata. |
-| `packages/core/` | Defines pure artifact transitions in `src/artifact/`. Owns actor policy, ports, and application operations in `src/application/`. |
+| `packages/contracts/` | Defines stored, review, owner, and agent schemas. Defines the oRPC namespaces, errors, and CLI metadata. |
+| `packages/core/` | Defines pure artifact transitions in `src/artifact/`. Owns actor entry points, ports, and use cases in `src/application/`. |
 | `packages/client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
 | `packages/server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
 | `apps/local/` | Binds loopback listeners, authenticates credentials, and discovers the main server. |
@@ -48,7 +48,7 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 ## Artifact
 
-The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, item lifecycles, processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time.
+The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, item lifecycles, processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time. The store checks the expected version before it saves or removes a record. A new artifact requires an unused ID.
 
 The artifact owns these invariants:
 
@@ -105,15 +105,16 @@ For an uncertain Live confirmation, the browser reads a fresh owner view. It nev
 
 ## Boundaries
 
-- The bridge authenticates the actor and checks the contract role table before it reads the RPC body.
-- The application uses the same role table and scopes owner operations to the actor's artifact.
+- The bridge authenticates the actor and checks the matched contract namespace before it reads the RPC body.
+- The owner entry point checks the session key against the actor's artifact.
 - The CLI reads parameter metadata from the contract. The server validates inputs and streams wait events through the contract.
 - Application operations use ports for storage, notifications, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
 - `apply(artifact, write, at)` calculates a state transition. Operations load authoritative records through the storage port.
 - The artifact store shares a read cache between scans and direct reads. Each read checks the file on disk.
-- Writes check that the file still matches the loaded record. The store syncs the file and its directory before a save returns.
+- The store finds artifacts by source identity. The source port resolves file aliases and normalizes app routes. Wait checks for saved work before it validates a new binding.
+- The store syncs the file and its directory before a save returns.
 - Each workspace package declares its dependencies and exports. The root publishes the built product.
-- The core imports runtime values from shared and types from contracts. The local runtime supplies the role table to the core.
+- The core imports runtime values from shared and types from contracts.
 - The shared package has no dependencies. Lint and type checks enforce this boundary.
 - The core and contracts compile with ECMAScript types. The workspace, portable server, and shared package compile with Web types. The browser build checks the modules that reach its entries.
 - The workspace uses the owner client. The CLI uses the agent client. The local runtime supplies the bridge with ports and authentication.

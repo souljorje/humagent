@@ -4,7 +4,7 @@ import type {
   Json,
   Summary,
   Target,
-} from '@humagent/contracts/schemas';
+} from '@humagent/contracts/review';
 
 export type { ChangeInput, Json, Summary, Target };
 

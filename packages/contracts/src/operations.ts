@@ -12,38 +12,41 @@ import {
 } from '@orpc/contract';
 import * as z from 'zod/mini';
 
-import { rpcErrors } from './errors';
-import type { ReadonlyData } from './infer';
 import {
-  acceptance,
   agentView,
-  blockToken,
-  checkedJson,
-  type ClarificationReply,
-  clarificationReply,
   cleanResult,
-  confirmIntent,
-  type ConfirmReply,
-  confirmReply,
-  draftVersion,
-  identifier,
-  itemSelector,
-  itemState,
-  marker,
-  operationId,
-  ownerSnapshot,
   queryResult,
   reportState,
-  reviewInput,
-  type ReviewReply,
-  reviewReply,
-  type SendReply,
-  sendReply,
   statusResult,
   stopResult,
   type WaitEvent,
   waitEvent,
-} from './schemas';
+} from './agent';
+import { rpcErrors } from './errors';
+import type { ReadonlyData } from './infer';
+import {
+  type ClarificationReply,
+  clarificationReply,
+  type ConfirmReply,
+  confirmReply,
+  ownerSnapshot,
+  type ReviewReply,
+  reviewReply,
+  type SendReply,
+  sendReply,
+} from './owner';
+import {
+  acceptance,
+  blockToken,
+  checkedJson,
+  confirmIntent,
+  draftVersion,
+  identifier,
+  itemSelector,
+  itemState,
+  operationId,
+} from './primitives';
+import { marker, reviewInput } from './review';
 
 function reply<T>(_schema: z.ZodMiniType<T>) {
   // Application projections already have the contract's output shape.
@@ -122,7 +125,7 @@ const responseText = nonempty().check(
   z.meta({ description: 'Response text for the owner' }),
 );
 
-export const contract = oc.router({
+const agent = {
   wait: capability(
     z.strictObject({
       source: nonempty().check(
@@ -259,6 +262,9 @@ export const contract = oc.router({
     'Stop the server and retain saved artifacts.',
     {},
   ),
+};
+
+const owner = {
   saveDraft: capability(
     z.strictObject({
       review: reviewInput,
@@ -319,28 +325,37 @@ export const contract = oc.router({
     reply(ownerSnapshot),
     'Read the current owner view.',
   ),
-});
+};
 
-export type Name = keyof typeof contract;
-export type Input<K extends Name> = InferContractRouterInputs<
-  typeof contract
+export const contract = oc.router({ owner, agent });
+
+export type AgentName = keyof typeof agent;
+export type OwnerName = keyof typeof owner;
+export type AgentInput<K extends AgentName> = InferContractRouterInputs<
+  typeof agent
 >[K];
-export type Output<K extends Name> = InferContractRouterOutputs<
-  typeof contract
+export type AgentResult<K extends AgentName> = InferContractRouterOutputs<
+  typeof agent
+>[K];
+export type OwnerInput<K extends OwnerName> = InferContractRouterInputs<
+  typeof owner
+>[K];
+export type OwnerOutput<K extends OwnerName> = InferContractRouterOutputs<
+  typeof owner
 >[K];
 export type RpcClient = RouterContractClient<typeof contract>;
 
-export function cliCapability<K extends Name>(name: K) {
-  const procedure = contract[name];
+export function cliCapability<K extends AgentName>(name: K) {
+  const procedure = agent[name];
   return {
     ...getDescription(procedure)!,
-    input: procedure['~orpc'].inputSchemas![0] as z.ZodMiniType<Input<K>>,
+    input: procedure['~orpc'].inputSchemas![0] as z.ZodMiniType<AgentInput<K>>,
   };
 }
 
-export function cliFlagName<K extends Name>(
+export function cliFlagName<K extends AgentName>(
   operation: K,
-  field: Extract<keyof Input<K>, string>,
+  field: Extract<keyof AgentInput<K>, string>,
 ) {
   const flag = cliCapability(operation).cli?.flags.find(
     (item) => item.field === field,

@@ -1,5 +1,5 @@
 import { createOwnerClient, type OwnerClient } from '@humagent/client/owner';
-import type { Input } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/operations';
 import type {
   LiveMessage,
   OwnerActivity,
@@ -366,7 +366,7 @@ export function ownerSession(
     error: runtime.error,
     retry: () => retryNow(runtime),
     view: () => write(runtime, (options) => client.view({}, options)),
-    saveDraft: (input: Input<'saveDraft'>, current: () => boolean) =>
+    saveDraft: (input: OwnerInput<'saveDraft'>, current: () => boolean) =>
       enqueue(runtime, async () => {
         if (!current()) return;
         return acceptReply(
@@ -377,8 +377,8 @@ export function ownerSession(
         );
       }),
     confirm: (
-      input: Input<'confirm'>,
-      keep: KeepIntent<Input<'confirm'>>,
+      input: OwnerInput<'confirm'>,
+      keep: KeepIntent<OwnerInput<'confirm'>>,
       check: () => void,
     ) =>
       writeIntent(
@@ -389,8 +389,8 @@ export function ownerSession(
         check,
       ),
     reply: (
-      input: Input<'reply'>,
-      keep: KeepIntent<Input<'reply'>>,
+      input: OwnerInput<'reply'>,
+      keep: KeepIntent<OwnerInput<'reply'>>,
       check: () => void,
     ) =>
       writeIntent(
@@ -400,7 +400,7 @@ export function ownerSession(
         (options) => client.reply(input, options),
         check,
       ),
-    withdraw: (input: Input<'withdraw'>) =>
+    withdraw: (input: OwnerInput<'withdraw'>) =>
       write(runtime, (options) => client.withdraw(input, options)),
     setFeedbackMode: (mode: FeedbackMode) => setFeedbackMode(runtime, mode),
     removeDraft: (id: string) =>
@@ -419,7 +419,7 @@ export function ownerSession(
           ),
         );
       }),
-    send: (input: Input<'send'>, keep: KeepIntent<Input<'send'>>) =>
+    send: (input: OwnerInput<'send'>, keep: KeepIntent<OwnerInput<'send'>>) =>
       writeIntent(runtime, input, keep, (options) =>
         client.send(input, options),
       ),

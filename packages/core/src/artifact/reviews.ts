@@ -3,7 +3,7 @@ import type {
   ChangeInput,
   ReviewInput,
   Target,
-} from '@humagent/contracts/schemas';
+} from '@humagent/contracts/review';
 import { hasValidChangeTargets, LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';

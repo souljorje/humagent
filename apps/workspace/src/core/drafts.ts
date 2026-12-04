@@ -1,5 +1,5 @@
-import type { Input } from '@humagent/contracts/operations';
-import type { OwnerDraft, SentReview } from '@humagent/contracts/schemas';
+import type { OwnerInput } from '@humagent/contracts/operations';
+import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
 import {
   ALREADY_PROCESSED,
   changeInput,
@@ -48,9 +48,9 @@ export interface DraftEditor {
   readonly error: Signal<string>;
   submitting?: boolean;
   deleting?: boolean;
-  confirmation?: Input<'confirm'>;
+  confirmation?: OwnerInput<'confirm'>;
   readonly replyTarget?: ReplyTarget;
-  replyIntent?: Input<'reply'>;
+  replyIntent?: OwnerInput<'reply'>;
 }
 
 interface EditorInput {
@@ -85,7 +85,7 @@ export function confirmBlock(
 function confirmation(
   { page, ingress }: DraftController,
   { plugin, draft, sent, relatedTo }: DraftEditor,
-  intent: Input<'confirm'>['intent'],
+  intent: OwnerInput<'confirm'>['intent'],
   input: DraftInput,
   selection: SelectionContext | undefined,
 ) {
@@ -130,7 +130,7 @@ function confirmation(
 async function saveConfirmation(
   controller: DraftController,
   editor: DraftEditor,
-  request: Input<'confirm'>,
+  request: OwnerInput<'confirm'>,
   view: EditorInput,
   repeat = false,
 ) {
@@ -183,7 +183,7 @@ async function saveConfirmation(
 async function reconcileLive(
   session: OwnerSession,
   editor: DraftEditor,
-  earlier: Input<'confirm'>,
+  earlier: OwnerInput<'confirm'>,
   view: EditorInput,
 ) {
   const reply = await session.view();
@@ -209,7 +209,7 @@ async function reconcileLive(
 async function saveInteraction(
   controller: DraftController,
   editor: DraftEditor,
-  intent: Input<'confirm'>['intent'],
+  intent: OwnerInput<'confirm'>['intent'],
   input: DraftInput,
   view: EditorInput,
 ) {

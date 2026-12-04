@@ -1,11 +1,10 @@
-import type { Roles } from '@humagent/contracts/roles';
 import type {
   ArtifactReadError,
-  LiveSnapshot,
   OpenedArtifact,
-  Source,
   WaitResult,
-} from '@humagent/contracts/schemas';
+} from '@humagent/contracts/agent';
+import type { LiveSnapshot } from '@humagent/contracts/owner';
+import type { Source } from '@humagent/contracts/primitives';
 
 import type { Artifact } from '#artifact';
 
@@ -15,8 +14,9 @@ export interface ArtifactStorage {
     readonly artifacts: readonly Artifact[];
     readonly errors: readonly ArtifactReadError[];
   };
-  save(artifact: Artifact, previous?: Artifact): void;
-  remove(artifact: Artifact): void;
+  findBySource(identity: SourceIdentity): Artifact | undefined;
+  save(artifact: Artifact, expectedVersion: number | undefined): void;
+  remove(id: string, expectedVersion: number): void;
 }
 
 interface Notifications {
@@ -50,23 +50,25 @@ export interface Waiters {
   ): Waiter;
 }
 
-export type SourceTarget =
-  | { readonly kind: 'file'; readonly value: string }
-  | {
-      readonly kind: 'url';
-      readonly value: string;
-      readonly host: string;
-      readonly entry: string;
-    };
+export type SourceIdentity = Pick<Source, 'kind' | 'value'>;
+
+export interface SourceBinding {
+  readonly source: Source;
+  readonly title: string;
+}
+
+export interface SourceTarget {
+  readonly identity: SourceIdentity;
+  readonly entry?: string;
+  bind(): Promise<SourceBinding>;
+}
 
 export interface OpenPage {
   opened(entry?: string): OpenedArtifact;
 }
 
 export interface Sources {
-  title(source: Source): string;
-  identify(value: string): SourceTarget;
-  resolveFile(value: string, network?: boolean): Promise<Source>;
+  resolve(value: string, network?: boolean): SourceTarget;
   open(artifact: Artifact): Promise<OpenPage>;
 }
 
@@ -82,7 +84,6 @@ interface RuntimeControl {
 
 export interface ApplicationPorts {
   readonly completedRetentionMs: number;
-  readonly roles: Roles;
   readonly storage: ArtifactStorage;
   readonly notifications: Notifications;
   readonly sources: Sources;

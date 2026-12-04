@@ -1,4 +1,4 @@
-import type { Json, ObjectValue } from '@humagent/contracts/schemas';
+import type { Json, ObjectValue } from '@humagent/contracts/review';
 
 import { clipText, SUMMARY_LIMITS } from '#workspace/core/keyed';
 

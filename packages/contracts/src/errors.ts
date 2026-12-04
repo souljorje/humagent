@@ -1,6 +1,6 @@
 import { DEFAULT_ERROR_CODE, LIMITS } from '@humagent/shared';
 
-import { attemptConflict } from './schemas';
+import { attemptConflict } from './agent';
 import { JSON_MIME } from './wire';
 
 function rpcError(status: number, message?: string) {

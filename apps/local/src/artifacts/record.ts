@@ -3,7 +3,7 @@ import {
   ARTIFACT_FORMAT,
   artifactFile,
   type ItemLifecycle,
-} from '@humagent/contracts/schemas';
+} from '@humagent/contracts/stored';
 import { items, validReceiptReferences } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';

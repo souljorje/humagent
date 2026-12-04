@@ -1,4 +1,4 @@
-import type { ItemProjection } from '@humagent/contracts/schemas';
+import type { ItemProjection } from '@humagent/contracts/primitives';
 
 import { createElement } from '#workspace/dom';
 import type { Json, Summary } from '#workspace/plugin-api';

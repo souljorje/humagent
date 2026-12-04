@@ -1,4 +1,4 @@
-import type { Acquisition, ItemLifecycle } from '@humagent/contracts/schemas';
+import type { Acquisition, ItemLifecycle } from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure, INACTIVE_ATTEMPT } from '#errors';

@@ -104,19 +104,19 @@ test('owner operations need the key on the session origin, and agent operations 
   const owner = { [OWNER_KEY_HEADER]: first.key };
   const bearer = { authorization: 'Bearer ' + main.token };
   for (const [origin, name, headers, status] of [
-    [first.origin, 'view', owner, 200],
-    [first.origin, 'view', {}, 401],
-    [first.origin, 'view', { [OWNER_KEY_HEADER]: second.key }, 401],
-    [first.origin, 'view', bearer, 401],
-    [first.origin, 'view', { cookie: 'session=' + first.key }, 401],
-    [first.origin, 'view?key=' + first.key, {}, 401],
-    [first.origin, 'view/' + first.key, {}, 404],
-    [first.origin, 'view', { ...owner, origin: second.origin }, 403],
-    [first.origin, 'status', owner, 403],
-    [main.origin, 'view', owner, 401],
-    [main.origin, 'view', bearer, 403],
-    [main.origin, 'status', bearer, 200],
-    [main.origin, 'status', { ...bearer, origin: first.origin }, 403],
+    [first.origin, 'owner/view', owner, 200],
+    [first.origin, 'owner/view', {}, 401],
+    [first.origin, 'owner/view', { [OWNER_KEY_HEADER]: second.key }, 401],
+    [first.origin, 'owner/view', bearer, 401],
+    [first.origin, 'owner/view', { cookie: 'session=' + first.key }, 401],
+    [first.origin, 'owner/view?key=' + first.key, {}, 401],
+    [first.origin, 'owner/view/' + first.key, {}, 404],
+    [first.origin, 'owner/view', { ...owner, origin: second.origin }, 403],
+    [first.origin, 'agent/status', owner, 403],
+    [main.origin, 'owner/view', owner, 401],
+    [main.origin, 'owner/view', bearer, 403],
+    [main.origin, 'agent/status', bearer, 200],
+    [main.origin, 'agent/status', { ...bearer, origin: first.origin }, 403],
   ] as const)
     assert.equal(
       (await post(origin, name, '{"json":{}}', headers)).status,
@@ -172,12 +172,12 @@ test('requests with a wrong content type, malformed JSON, or an oversized body a
   const { origin, key } = await openOwner('limits.html');
   const owner = { [OWNER_KEY_HEADER]: key };
   for (const [name, body, headers, status] of [
-    ['view', '{}', { 'content-type': 'text/plain' }, 415],
-    ['view', '{}', { 'content-type': 'application/jsonx' }, 415],
-    ['view', '{"', {}, 400],
-    ['saveDraft', '{"json":{"review":{"__proto__":{}}}}', {}, 400],
-    ['confirm', '{"json":{"intent":"unknown"}}', {}, 400],
-    ['setInstruction', '{}'.padEnd(256 * 1024 + 1), {}, 413],
+    ['owner/view', '{}', { 'content-type': 'text/plain' }, 415],
+    ['owner/view', '{}', { 'content-type': 'application/jsonx' }, 415],
+    ['owner/view', '{"', {}, 400],
+    ['owner/saveDraft', '{"json":{"review":{"__proto__":{}}}}', {}, 400],
+    ['owner/confirm', '{"json":{"intent":"unknown"}}', {}, 400],
+    ['owner/setInstruction', '{}'.padEnd(256 * 1024 + 1), {}, 413],
   ] as const)
     assert.equal(
       (await post(origin, name, body, { ...owner, ...headers })).status,

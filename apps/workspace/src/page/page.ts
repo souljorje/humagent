@@ -1,12 +1,11 @@
+import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
 import type {
   Change,
   ChangeInput,
   Context,
   MarkerPosition,
-  OwnerDraft,
-  SentReview,
   Target,
-} from '@humagent/contracts/schemas';
+} from '@humagent/contracts/review';
 
 import { createElement } from '#workspace/dom';
 import type { Plugin } from '#workspace/plugin-api';

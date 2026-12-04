@@ -1,22 +1,16 @@
-import type { Input, Output } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/operations';
 
-import { type Actor, authorize } from './access';
-import {
-  change,
-  ownerArtifact,
-  ownerSnapshot,
-  type WriteInput,
-} from './artifacts';
-import { deliver } from './delivery';
+import type { Artifact } from '#artifact';
+
+import { change, ownerSnapshot, updateOwner } from './artifacts';
 import type { ApplicationPorts } from './ports';
 
 export function saveDraft(
   ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'saveDraft'>,
+  original: Artifact,
+  input: OwnerInput<'saveDraft'>,
 ) {
-  authorize(ports, 'saveDraft', actor);
-  const { artifact, reviewId } = change(ports, ownerArtifact(ports, actor), {
+  const { artifact, reviewId } = change(ports, original, {
     ...input,
     type: 'saveDraft',
     id: ports.ids.next(),
@@ -24,61 +18,18 @@ export function saveDraft(
   return { ...ownerSnapshot(ports, artifact), reviewId };
 }
 
-type OwnerWrite =
-  | ({ readonly type: 'removeDraft' } & WriteInput<'removeDraft'>)
-  | ({ readonly type: 'setInstruction' } & WriteInput<'setInstruction'>)
-  | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
-  | { readonly type: 'clean'; readonly completedOnly: true };
-
-function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
-  authorize(
-    ports,
-    write.type === 'clean' ? 'clearCompleted' : write.type,
-    actor,
-  );
-  const { artifact } = change(ports, ownerArtifact(ports, actor), write);
-  return ownerSnapshot(ports, artifact);
-}
-
 export function removeDraft(
   ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'removeDraft'>,
+  artifact: Artifact,
+  input: OwnerInput<'removeDraft'>,
 ) {
-  return ownerWrite(ports, actor, { ...input, type: 'removeDraft' });
+  return updateOwner(ports, artifact, { ...input, type: 'removeDraft' });
 }
 
 export function setInstruction(
   ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'setInstruction'>,
+  artifact: Artifact,
+  input: OwnerInput<'setInstruction'>,
 ) {
-  return ownerWrite(ports, actor, { ...input, type: 'setInstruction' });
-}
-
-export function clearCompleted(ports: ApplicationPorts, actor: Actor) {
-  return ownerWrite(ports, actor, { type: 'clean', completedOnly: true });
-}
-
-export function withdraw(
-  ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'withdraw'>,
-) {
-  return ownerWrite(ports, actor, { ...input, type: 'withdraw' });
-}
-
-export function reply(
-  ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'reply'>,
-): Output<'reply'> {
-  authorize(ports, 'reply', actor);
-  const original = ownerArtifact(ports, actor);
-  const { artifact, ...outcome } = change(ports, original, {
-    ...input,
-    type: 'reply',
-  });
-  if (outcome.status === 'accepted') deliver(ports, artifact, false);
-  return { ...ownerSnapshot(ports, artifact), ...outcome };
+  return updateOwner(ports, artifact, { ...input, type: 'setInstruction' });
 }

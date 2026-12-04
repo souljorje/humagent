@@ -1,8 +1,5 @@
-import type {
-  Json,
-  ObjectValue,
-  OwnerDraft,
-} from '@humagent/contracts/schemas';
+import type { OwnerDraft } from '@humagent/contracts/owner';
+import type { Json, ObjectValue } from '@humagent/contracts/review';
 import { isObjectValue } from '@humagent/shared';
 
 import { FORM_TOOL, type KeyedSaves, submitKeyed } from '#workspace/core/keyed';

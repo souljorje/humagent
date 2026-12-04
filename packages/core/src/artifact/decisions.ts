@@ -1,9 +1,10 @@
-import type { Clarification, ItemLifecycle } from '@humagent/contracts/schemas';
+import type { Clarification } from '@humagent/contracts/primitives';
+import type { ItemLifecycle } from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
-import { isWithdrawable, liveItems, requireItem, updateItems } from './items';
+import { isWithdrawable, requireItem, updateItems } from './items';
 import {
   acquisitionOf,
   attemptOf,

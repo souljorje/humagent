@@ -4,18 +4,20 @@ export type {
   DeliveredFeedback,
   Delivery,
   ErrorBody,
-  JoinBootstrap,
-  LiveMessage,
-  LiveSnapshot,
   OpenedArtifact,
   OpenOnlyResult,
-  OwnerActivity,
-  OwnerBootstrap,
-  OwnerSnapshot,
   StatusResult,
   WaitEvent,
   WaitResult,
-} from './schemas';
+} from './agent';
+export type {
+  JoinBootstrap,
+  LiveMessage,
+  LiveSnapshot,
+  OwnerActivity,
+  OwnerBootstrap,
+  OwnerSnapshot,
+} from './owner';
 
 export const PROTOCOL_VERSION = '10';
 export const PROTOCOL_HEADER = 'x-humagent-protocol';

@@ -1,22 +1,19 @@
-import type { Input, Output } from '@humagent/contracts/operations';
+import type { AgentInput, AgentResult } from '@humagent/contracts/operations';
 import type { WaitEvent } from '@humagent/contracts/wire';
-import type { Actor } from '@humagent/core/access';
+import { wait } from '@humagent/core/agent';
 import type { ApplicationPorts } from '@humagent/core/ports';
-import { wait } from '@humagent/core/sources';
 import { AsyncIteratorClass, ORPCError } from '@orpc/server';
 
 import { rpcFailure } from './rpc-errors';
 
 export async function waitEvents(
   ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'wait'>,
+  input: AgentInput<'wait'>,
   signal?: AbortSignal,
-): Promise<Output<'wait'>> {
+): Promise<AgentResult<'wait'>> {
   const cancel = new AbortController();
   const prepared = await wait(
     ports,
-    actor,
     input,
     signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal,
   );

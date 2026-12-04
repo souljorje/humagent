@@ -1,9 +1,5 @@
 /** Save the answers of a keyed form as one draft for each key. */
-import type {
-  Context,
-  ObjectValue,
-  Summary,
-} from '@humagent/contracts/schemas';
+import type { Context, ObjectValue, Summary } from '@humagent/contracts/review';
 import { cloneJson, formTool } from '@humagent/shared';
 
 import type { DraftSaveQueue, Save } from './draft-save-queue';

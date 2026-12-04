@@ -1,41 +1,34 @@
 /** The public `humagent/protocol` entry: what an agent or an integrator needs to run the agent loop and read a delivery. */
 export type {
-  Change,
-  Context,
+  AgentState,
   ItemProjection,
   ItemSelector,
   ItemState,
-  QueryItem,
-  QueryResult,
-  Review,
-  Summary,
-  Target,
-} from './schemas';
-export type { AgentState } from './schemas';
-export type { Json } from './schemas';
+} from './primitives';
+export type { Change, Context, Json, Review, Summary, Target } from './review';
 export type {
   AgentView,
+  AttemptConflict,
   DeliveredFeedback as Feedback,
   Delivery,
   ErrorBody,
   OpenedArtifact,
   OpenOnlyResult,
+  QueryItem,
+  QueryResult,
   StatusResult,
   WaitEvent,
   WaitResult,
-} from './wire';
+} from './agent';
 export { PROTOCOL_VERSION } from './wire';
-export type { AttemptConflict } from './schemas';
-import type { Input, Output } from './operations';
-import type { AgentName } from './roles';
+import type { AgentName, AgentResult } from './operations';
 
-export type { AgentName };
-export type AgentInput<K extends AgentName> = Input<K>;
+export type { AgentInput, AgentName } from './operations';
 type Result<T> = T extends AsyncIterable<infer Event> ? Event : T;
-export type AgentOutput<K extends AgentName> = Result<Output<K>>;
+export type AgentOutput<K extends AgentName> = Result<AgentResult<K>>;
 export {
   delivery as deliverySchema,
   errorBody as errorBodySchema,
-  review as reviewSchema,
   waitResult as waitResultSchema,
-} from './schemas';
+} from './agent';
+export { review as reviewSchema } from './review';

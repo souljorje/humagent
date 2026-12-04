@@ -1,14 +1,12 @@
-import type { Input } from '@humagent/contracts/operations';
+import type { AgentView, QueryResult } from '@humagent/contracts/agent';
+import type { AgentInput } from '@humagent/contracts/operations';
+import type { OwnerView } from '@humagent/contracts/owner';
 import type {
-  AcceptedReview,
   AgentState,
-  AgentView,
-  DraftReview,
   ItemProjection,
-  OwnerView,
-  QueryResult,
-  Review,
-} from '@humagent/contracts/schemas';
+} from '@humagent/contracts/primitives';
+import type { Review } from '@humagent/contracts/review';
+import type { AcceptedReview, DraftReview } from '@humagent/contracts/stored';
 import { ITEM_STATES } from '@humagent/shared';
 
 import { isWithdrawable, type ItemEntry, liveItems } from './items';
@@ -217,7 +215,7 @@ export function queryView(
     state,
     limit: requested,
     cursor: start,
-  }: Omit<Input<'query'>, 'artifact'>,
+  }: Omit<AgentInput<'query'>, 'artifact'>,
   at: number,
 ): QueryResult {
   const limit = Math.max(1, Math.min(100, Number(requested ?? 25)));

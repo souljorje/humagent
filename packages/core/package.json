@@ -12,12 +12,10 @@
     "./artifact": "./src/artifact/index.ts",
     "./errors": "./src/errors.ts",
     "./access": "./src/application/access.ts",
-    "./delivery": "./src/application/delivery.ts",
-    "./drafts": "./src/application/drafts.ts",
-    "./lifecycle": "./src/application/lifecycle.ts",
     "./ports": "./src/application/ports.ts",
-    "./artifacts": "./src/application/artifacts.ts",
-    "./sources": "./src/application/sources.ts"
+    "./owner": "./src/application/owner.ts",
+    "./agent": "./src/application/agent.ts",
+    "./maintenance": "./src/application/maintenance.ts"
   },
   "dependencies": {
     "@humagent/shared": "workspace:*"

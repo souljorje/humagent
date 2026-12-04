@@ -17,7 +17,7 @@ Change the glossary first when a name changes.
 | operation record | A durable entry that identifies an accepted Send, Confirm, or Reply and refers to its accepted detail. |
 | operation ID | The UUIDv7 that identifies one Send, Confirm, or Reply intent. |
 | operation deadline | The last time the runtime can accept an operation ID. See the [feedback lifecycle](architecture.md#feedback-lifecycle). |
-| application operation | A function that checks actor access and coordinates a use case through ports. |
+| application operation | A function that coordinates a use case through ports. |
 | port | An interface that gives an application operation access to an effect. |
 | client controller | The client code that executes owner actions and prevents conflicting commands. |
 | toolbar | The tool controls inside the compact selection editor. |

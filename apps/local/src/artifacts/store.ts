@@ -1,14 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {
-  ARTIFACT_FORMAT,
-  type ArtifactFile,
-  type ArtifactReadError,
-} from '@humagent/contracts/schemas';
+import type { ArtifactReadError } from '@humagent/contracts/agent';
+import { ARTIFACT_FORMAT, type ArtifactFile } from '@humagent/contracts/stored';
 import type { Artifact } from '@humagent/core/artifact';
 import { ensure, OperationError } from '@humagent/core/errors';
-import type { ArtifactStorage } from '@humagent/core/ports';
+import type { ArtifactStorage, SourceIdentity } from '@humagent/core/ports';
 import { errorMessage, isArtifactId } from '@humagent/shared';
 
 import { writeJson } from '#local/storage';
@@ -152,16 +149,20 @@ function changed(id: string, file: string) {
   );
 }
 
-function checkCurrent(reader: Reader, id: string, previous?: Artifact) {
-  const file = artifactFile(reader.directory, id);
-  const stat = hasDirectory(reader) ? fileStat(file) : undefined;
-  const cached = reader.cache.get(id);
-  if (stat && cached && sameStat(stat, cached.stat)) {
-    if (cached.result.error) throw unreadable(cached.result.error);
-    if (cached.result.artifact === previous) return true;
-  } else reader.cache.delete(id);
-  if (stat) throw changed(id, file);
-  return false;
+function findBySource(reader: Reader, { kind, value }: SourceIdentity) {
+  return scan(reader).artifacts.find(
+    ({ source }) => source.kind === kind && source.value === value,
+  );
+}
+
+function checkCurrent(
+  reader: Reader,
+  id: string,
+  expectedVersion: number | undefined,
+) {
+  const current = load(reader, id);
+  if (current?.version !== expectedVersion)
+    throw changed(id, artifactFile(reader.directory, id));
 }
 
 export function artifactReader(
@@ -177,7 +178,11 @@ export function artifactReader(
   };
 }
 
-function save(reader: Reader, artifact: Artifact, previous?: Artifact) {
+function save(
+  reader: Reader,
+  artifact: Artifact,
+  expectedVersion: number | undefined,
+) {
   const { id } = artifact;
   ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
   ensure(hasDirectory(reader), EXPECTED_DIRECTORY);
@@ -185,19 +190,14 @@ function save(reader: Reader, artifact: Artifact, previous?: Artifact) {
   const stat = writeJson(
     file,
     { format: ARTIFACT_FORMAT, artifact } satisfies ArtifactFile,
-    () => {
-      if (!checkCurrent(reader, id, previous) && previous)
-        throw changed(id, file);
-    },
+    () => checkCurrent(reader, id, expectedVersion),
   );
   reader.cache.set(id, { stat, result: { artifact } });
 }
 
-function remove(reader: Reader, artifact: Artifact) {
-  const { id } = artifact;
-  ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
-  if (checkCurrent(reader, id, artifact))
-    fs.rmSync(artifactFile(reader.directory, id));
+function remove(reader: Reader, id: string, expectedVersion: number) {
+  checkCurrent(reader, id, expectedVersion);
+  fs.rmSync(artifactFile(reader.directory, id));
   reader.cache.delete(id);
 }
 
@@ -209,7 +209,9 @@ export function openStore(home: string): ArtifactStorage {
   return {
     load: (id) => load(reader, id),
     scan: () => scan(reader),
-    save: (artifact, previous) => save(reader, artifact, previous),
-    remove: (artifact) => remove(reader, artifact),
+    findBySource: (identity) => findBySource(reader, identity),
+    save: (artifact, expectedVersion) =>
+      save(reader, artifact, expectedVersion),
+    remove: (id, expectedVersion) => remove(reader, id, expectedVersion),
   };
 }

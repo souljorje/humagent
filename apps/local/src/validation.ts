@@ -1,4 +1,4 @@
-import type { ObjectValue } from '@humagent/contracts/schemas';
+import type { ObjectValue } from '@humagent/contracts/review';
 import { ensure } from '@humagent/core/errors';
 import { isObjectValue } from '@humagent/shared';
 

@@ -1,4 +1,4 @@
-import type { Input } from '@humagent/contracts/operations';
+import type { OwnerInput } from '@humagent/contracts/operations';
 import { OPERATION_EXPIRED } from '@humagent/shared';
 import { createOperationId } from '@humagent/shared/operation-id';
 
@@ -24,7 +24,7 @@ export interface DraftAvailability {
 }
 
 type SendState = 'Send' | 'Sending…' | 'Sent';
-type SendIntent = Input<'send'>;
+type SendIntent = OwnerInput<'send'>;
 
 interface InstructionEdit {
   readonly value: string;

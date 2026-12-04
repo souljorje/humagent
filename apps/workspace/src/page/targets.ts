@@ -1,4 +1,4 @@
-import type { MarkerPosition, Target } from '@humagent/contracts/schemas';
+import type { MarkerPosition, Target } from '@humagent/contracts/review';
 import { LIMITS } from '@humagent/shared';
 
 /** Capture and find a locator on the source page. */

@@ -3,11 +3,11 @@ import path from 'node:path';
 
 import type { Client } from '@humagent/client';
 import {
+  type AgentInput,
+  type AgentName,
+  type AgentResult,
   cliFlagName,
-  type Input,
-  type Output,
 } from '@humagent/contracts/operations';
-import type { AgentName } from '@humagent/contracts/roles';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import { MANIFEST } from '@humagent/local/assets';
 import { connect, offlineStatus } from '@humagent/local/client';
@@ -28,7 +28,7 @@ import { output } from './output';
 import { service } from './service';
 
 type Runner<K extends AgentName> = (
-  input: Input<K>,
+  input: AgentInput<K>,
   options: Options,
 ) => Promise<void>;
 
@@ -76,7 +76,7 @@ function announce(
 
 export async function wait(
   client: Client,
-  input: Input<'wait'>,
+  input: AgentInput<'wait'>,
   { flags }: Options,
 ) {
   let result: WaitResult | undefined;
@@ -93,7 +93,7 @@ export async function wait(
   );
 }
 
-async function runWait(input: Input<'wait'>, options: Options) {
+async function runWait(input: AgentInput<'wait'>, options: Options) {
   const source = sourceArgument(input.source, '<source>', true);
   return wait(
     (await service(options.directory)).client,
@@ -109,16 +109,16 @@ function command<K extends Exclude<AgentName, 'wait' | 'status' | 'stop'>>(
     const { client } = await service(directory);
     // The selected client method and its input share the same operation name.
     const run = client[name] as unknown as (
-      value: Input<K>,
+      value: AgentInput<K>,
       options: { signal: AbortSignal },
-    ) => Promise<Output<K>>;
+    ) => Promise<AgentResult<K>>;
     await output(
       await run(input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
     );
   };
 }
 
-async function status(input: Input<'status'>, { directory }: Options) {
+async function status(input: AgentInput<'status'>, { directory }: Options) {
   const connection = await connect(directory);
   const result = connection
     ? await connection.client.status(input, {
@@ -143,7 +143,7 @@ async function status(input: Input<'status'>, { directory }: Options) {
   });
 }
 
-async function stop(_: Input<'stop'>, { directory }: Options) {
+async function stop(_: AgentInput<'stop'>, { directory }: Options) {
   const connection = await connect(directory);
   if (!connection) return output({ stopped: true, alreadyStopped: true });
   const result = await connection.client.stop(

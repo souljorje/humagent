@@ -1,8 +1,5 @@
-import type {
-  AcceptedReview,
-  ItemLifecycle,
-  ItemSelector,
-} from '@humagent/contracts/schemas';
+import type { ItemSelector } from '@humagent/contracts/primitives';
+import type { AcceptedReview, ItemLifecycle } from '@humagent/contracts/stored';
 
 import { ensure } from '#errors';
 

@@ -176,7 +176,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 10 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 10`.
+Protocol 10 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 10`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.

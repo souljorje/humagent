@@ -3,7 +3,7 @@ import {
   rpcErrors,
   rpcErrorStatuses,
 } from '@humagent/contracts/errors';
-import { contract, type Name } from '@humagent/contracts/operations';
+import { contract } from '@humagent/contracts/operations';
 import {
   CONTENT_TYPE_HEADER,
   JSON_MIME,
@@ -14,27 +14,10 @@ import {
   RPC_PATH,
   rpcResponseHeaders,
 } from '@humagent/contracts/wire';
-import { type Actor, authorize } from '@humagent/core/access';
-import { view } from '@humagent/core/artifacts';
-import { confirm, report, respond, send } from '@humagent/core/delivery';
-import {
-  clearCompleted,
-  removeDraft,
-  reply,
-  saveDraft,
-  setInstruction,
-  withdraw,
-} from '@humagent/core/drafts';
-import {
-  clean,
-  query,
-  release,
-  status,
-  stop,
-  transfer,
-} from '@humagent/core/lifecycle';
+import type { Actor, Owner } from '@humagent/core/access';
+import * as agent from '@humagent/core/agent';
+import { owner } from '@humagent/core/owner';
 import type { ApplicationPorts } from '@humagent/core/ports';
-import { rebind } from '@humagent/core/sources';
 import {
   cloneJson,
   errorMessage,
@@ -60,40 +43,50 @@ interface Call<I> {
   readonly signal?: AbortSignal;
 }
 
-function bind<I, O>(
-  run: (
-    ports: ApplicationPorts,
-    actor: Actor,
-    input: I,
-    signal?: AbortSignal,
-  ) => O,
+function bindOwner<I, O>(
+  run: (ports: ApplicationPorts, actor: Owner, input: I) => O,
 ) {
-  // The request interceptor establishes the actor before decoding the input.
+  // The interceptor matches the actor to the namespace before decoding.
+  return ({ context, input }: Call<I>) =>
+    run(context.ports, context.actor as Owner, input);
+}
+
+function bindAgent<I, O>(
+  run: (ports: ApplicationPorts, input: I, signal?: AbortSignal) => O,
+) {
   return ({ context, input, signal }: Call<I>) =>
-    run(context.ports, context.actor!, input, signal);
+    run(context.ports, input, signal);
 }
 
 const rpc = implement(contract).$context<Context>();
 const router = rpc.router({
-  wait: rpc.wait.handler(bind(waitEvents)),
-  status: rpc.status.handler(bind(status)),
-  clean: rpc.clean.handler(bind(clean)),
-  rebind: rpc.rebind.handler(bind(rebind)),
-  report: rpc.report.handler(bind(report)),
-  respond: rpc.respond.handler(bind(respond)),
-  transfer: rpc.transfer.handler(bind(transfer)),
-  release: rpc.release.handler(bind(release)),
-  query: rpc.query.handler(bind(query)),
-  stop: rpc.stop.handler(bind(stop)),
-  saveDraft: rpc.saveDraft.handler(bind(saveDraft)),
-  confirm: rpc.confirm.handler(bind(confirm)),
-  removeDraft: rpc.removeDraft.handler(bind(removeDraft)),
-  setInstruction: rpc.setInstruction.handler(bind(setInstruction)),
-  send: rpc.send.handler(bind(send)),
-  reply: rpc.reply.handler(bind(reply)),
-  withdraw: rpc.withdraw.handler(bind(withdraw)),
-  clearCompleted: rpc.clearCompleted.handler(bind(clearCompleted)),
-  view: rpc.view.handler(bind(view)),
+  agent: {
+    wait: rpc.agent.wait.handler(bindAgent(waitEvents)),
+    status: rpc.agent.status.handler(bindAgent(agent.status)),
+    clean: rpc.agent.clean.handler(bindAgent(agent.clean)),
+    rebind: rpc.agent.rebind.handler(bindAgent(agent.rebind)),
+    report: rpc.agent.report.handler(bindAgent(agent.report)),
+    respond: rpc.agent.respond.handler(bindAgent(agent.respond)),
+    transfer: rpc.agent.transfer.handler(bindAgent(agent.transfer)),
+    release: rpc.agent.release.handler(bindAgent(agent.release)),
+    query: rpc.agent.query.handler(bindAgent(agent.query)),
+    stop: rpc.agent.stop.handler(bindAgent(agent.stop)),
+  },
+  owner: {
+    saveDraft: rpc.owner.saveDraft.handler(bindOwner(owner.saveDraft)),
+    confirm: rpc.owner.confirm.handler(bindOwner(owner.confirm)),
+    removeDraft: rpc.owner.removeDraft.handler(bindOwner(owner.removeDraft)),
+    setInstruction: rpc.owner.setInstruction.handler(
+      bindOwner(owner.setInstruction),
+    ),
+    send: rpc.owner.send.handler(bindOwner(owner.send)),
+    reply: rpc.owner.reply.handler(bindOwner(owner.reply)),
+    withdraw: rpc.owner.withdraw.handler(bindOwner(owner.withdraw)),
+    clearCompleted: rpc.owner.clearCompleted.handler(
+      bindOwner(owner.clearCompleted),
+    ),
+    view: rpc.owner.view.handler(bindOwner(owner.view)),
+  },
 });
 
 // RFC 9110 allows empty parameter slots.
@@ -151,8 +144,10 @@ export function registerRpc<E extends Env>(
         try {
           const { context, path, decodeInput } = options;
           const actor = authenticate(context.request);
-          // oRPC has matched one procedure in the flat contract.
-          authorize(context.ports, path[0] as Name, actor);
+          if (path[0] !== actor.role)
+            throw new ORPCError('FORBIDDEN', {
+              message: 'Operation is forbidden on this origin',
+            });
           checkHeaders(context.request);
           return await next({
             ...options,
@@ -166,7 +161,7 @@ export function registerRpc<E extends Env>(
     ],
   });
 
-  app.post(`${RPC_PATH}/:operation`, async ({ req }) => {
+  app.post(`${RPC_PATH}/:actor/:operation`, async ({ req }) => {
     const result = await handler.handle(req.raw, {
       prefix: RPC_PATH,
       context: { ports, request: req.raw },

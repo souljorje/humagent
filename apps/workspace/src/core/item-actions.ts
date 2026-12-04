@@ -1,5 +1,6 @@
-import type { Input } from '@humagent/contracts/operations';
-import type { ItemSelector, SentReview } from '@humagent/contracts/schemas';
+import type { OwnerInput } from '@humagent/contracts/operations';
+import type { SentReview } from '@humagent/contracts/owner';
+import type { ItemSelector } from '@humagent/contracts/primitives';
 import { isSamePageReply, OPERATION_EXPIRED } from '@humagent/shared';
 import { createOperationId } from '@humagent/shared/operation-id';
 
@@ -10,7 +11,7 @@ import {
   writeBlock,
 } from './session';
 
-export type ReplyTarget = Pick<Input<'reply'>, 'item' | 'block'>;
+export type ReplyTarget = Pick<OwnerInput<'reply'>, 'item' | 'block'>;
 
 export function reviewReplyAction(
   review: SentReview | undefined,
@@ -30,7 +31,7 @@ export function reviewReplyAction(
 }
 
 interface ReplyEditor {
-  replyIntent?: Input<'reply'>;
+  replyIntent?: OwnerInput<'reply'>;
 }
 
 function findItem(session: OwnerSession, { kind, id }: ItemSelector) {

@@ -1,8 +1,5 @@
-import type {
-  OperationRecord,
-  ReviewContent,
-  ReviewInput,
-} from '@humagent/contracts/schemas';
+import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
+import type { OperationRecord } from '@humagent/contracts/stored';
 import {
   ALREADY_PROCESSED,
   changeInput,

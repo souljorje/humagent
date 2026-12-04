@@ -1,10 +1,9 @@
 import { createAgentClient } from '@humagent/client';
 /** Discover the control origin and bind its typed agent client. */
 import { health, HEALTH_PATH } from '@humagent/contracts/local';
-import type { Input } from '@humagent/contracts/operations';
-import { roles } from '@humagent/contracts/roles';
+import type { AgentInput } from '@humagent/contracts/operations';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
-import { status } from '@humagent/core/lifecycle';
+import { status } from '@humagent/core/agent';
 
 import { artifactReader } from './artifacts/store';
 import { readRecord } from './record';
@@ -36,15 +35,13 @@ export async function connect(directory: string) {
   }
 }
 
-export function offlineStatus(directory: string, input: Input<'status'>) {
+export function offlineStatus(directory: string, input: AgentInput<'status'>) {
   return status(
     {
-      roles,
       now: Date.now,
       storage: artifactReader(directory),
       waiters: { current: () => undefined },
     },
-    { role: 'agent' },
     input,
   );
 }

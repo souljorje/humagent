@@ -5,7 +5,9 @@ import type { Duplex } from 'node:stream';
 
 import type { Artifact } from '@humagent/core/artifact';
 import { ensure, OperationError } from '@humagent/core/errors';
+import type { SourceTarget } from '@humagent/core/ports';
 
+import { appTarget } from '#local/app-url';
 import type { Fallback } from '#local/listener';
 
 export { appUrl } from '#local/app-url';
@@ -68,17 +70,41 @@ export function sourceRoot(file: string, directory: string) {
   return root;
 }
 
-export async function fileSourceOf(
+async function fileSourceOf(
   value: string,
   directory: string,
   network = false,
 ): Promise<Artifact['source']> {
   ensure(isHtml(value), 'Specify an HTML file or a localhost app');
-  const canonical = await fs
-    .realpath(path.resolve(value))
-    .catch(sourceFileError);
+  const canonical = await fs.realpath(value).catch(sourceFileError);
   sourceRoot(canonical, directory);
   const stat = await fs.stat(canonical).catch(sourceFileError);
   ensure(stat.isFile(), 'Expected an HTML file');
   return { kind: 'file', value: canonical, network };
+}
+
+function sourceBinding(source: Artifact['source']) {
+  return { source, title: path.basename(source.value) || source.value };
+}
+
+export function resolveSource(
+  directory: string,
+  input: string,
+  network?: boolean,
+): SourceTarget {
+  if (isUrl(input)) {
+    const { source: value, entry, host } = appTarget(input);
+    const identity = { kind: 'url' as const, value };
+    return {
+      identity,
+      entry,
+      bind: async () => sourceBinding({ ...identity, host, network: true }),
+    };
+  }
+  const value = path.resolve(input);
+  return {
+    identity: { kind: 'file', value },
+    bind: async () =>
+      sourceBinding(await fileSourceOf(value, directory, network)),
+  };
 }

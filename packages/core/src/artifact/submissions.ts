@@ -1,4 +1,4 @@
-import type { AcceptedReview, DraftReview } from '@humagent/contracts/schemas';
+import type { AcceptedReview, DraftReview } from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';

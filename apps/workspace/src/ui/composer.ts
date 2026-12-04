@@ -1,8 +1,5 @@
-import type {
-  ItemSelector,
-  OwnerDraft,
-  OwnerView,
-} from '@humagent/contracts/schemas';
+import type { OwnerDraft, OwnerView } from '@humagent/contracts/owner';
+import type { ItemSelector } from '@humagent/contracts/primitives';
 import { FEEDBACK_MODES, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';

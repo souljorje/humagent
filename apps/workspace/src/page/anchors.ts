@@ -1,4 +1,4 @@
-import type { Target } from '@humagent/contracts/schemas';
+import type { Target } from '@humagent/contracts/review';
 import { LIMITS } from '@humagent/shared';
 
 type Anchor = NonNullable<Target['anchor']>;

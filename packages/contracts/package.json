@@ -7,10 +7,13 @@
     "./protocol": "./src/protocol.ts",
     "./wire": "./src/wire.ts",
     "./operations": "./src/operations.ts",
-    "./schemas": "./src/schemas.ts",
     "./errors": "./src/errors.ts",
-    "./roles": "./src/roles.ts",
-    "./local": "./src/local.ts"
+    "./local": "./src/local.ts",
+    "./stored": "./src/stored.ts",
+    "./review": "./src/review.ts",
+    "./owner": "./src/owner.ts",
+    "./agent": "./src/agent.ts",
+    "./primitives": "./src/primitives.ts"
   },
   "dependencies": {
     "@humagent/shared": "workspace:*",

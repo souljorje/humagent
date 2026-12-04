@@ -1,4 +1,4 @@
-import type { ItemLifecycle } from '@humagent/contracts/schemas';
+import type { ItemLifecycle } from '@humagent/contracts/stored';
 
 import { expired } from './items';
 import type { Artifact } from './types';

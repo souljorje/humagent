@@ -1,11 +1,16 @@
-import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/schemas';
+import type { LiveSnapshot, OwnerSnapshot } from '@humagent/contracts/owner';
 
-import { apply, type Artifact, ownerView, type WriteRequest } from '#artifact';
+import {
+  agentView,
+  apply,
+  type Artifact,
+  ownerView,
+  type WriteRequest,
+} from '#artifact';
 import { agentState } from '#artifact/views';
 import { ensure } from '#errors';
 
-import { type Actor, authorize, type Owner } from './access';
-import type { ApplicationPorts, ArtifactStorage } from './ports';
+import type { ApplicationPorts, ArtifactStorage, Waiters } from './ports';
 
 export function getArtifact(
   { storage }: { readonly storage: Pick<ArtifactStorage, 'load'> },
@@ -13,16 +18,6 @@ export function getArtifact(
 ) {
   const artifact = storage.load(id);
   ensure(artifact, 'Artifact not found', 'NOT_FOUND');
-  return artifact;
-}
-
-export function ownerArtifact(ports: ApplicationPorts, actor: Owner) {
-  const artifact = getArtifact(ports, actor.artifact);
-  ensure(
-    artifact.sessionKey === actor.key,
-    'This source binding has changed',
-    'FORBIDDEN',
-  );
   return artifact;
 }
 
@@ -36,12 +31,7 @@ export function ownerSnapshot(
   };
 }
 
-export function view(ports: ApplicationPorts, actor: Actor) {
-  authorize(ports, 'view', actor);
-  return ownerSnapshot(ports, ownerArtifact(ports, actor));
-}
-
-function liveSnapshot(
+export function liveSnapshot(
   ports: ApplicationPorts,
   artifact: Artifact,
 ): LiveSnapshot {
@@ -51,25 +41,8 @@ function liveSnapshot(
   };
 }
 
-export function liveView(ports: ApplicationPorts, actor: Actor) {
-  authorize(ports, 'liveView', actor);
-  const artifact = ports.storage.load(actor.artifact);
-  if (artifact?.sessionKey === actor.key) return liveSnapshot(ports, artifact);
-}
-
 export function publish(ports: ApplicationPorts, artifact: Artifact) {
   ports.notifications.publish(artifact.id, liveSnapshot(ports, artifact));
-}
-
-export function sweepArtifacts(ports: ApplicationPorts) {
-  for (const artifact of ports.storage.scan().artifacts) {
-    const { id } = artifact;
-    change(ports, artifact, {
-      type: 'sweep',
-      protected:
-        !!ports.waiters.current(id) || ports.notifications.pageBound(id),
-    });
-  }
 }
 
 export type WriteInput<T extends WriteRequest['type']> = Omit<
@@ -83,9 +56,10 @@ export function persistChange<const I extends WriteRequest>(
   input: I,
 ) {
   const result = apply(artifact, input, ports.now());
-  if (result.status === 'removed') ports.storage.remove(artifact);
+  if (result.status === 'removed')
+    ports.storage.remove(artifact.id, artifact.version);
   else if (result.artifact !== artifact)
-    ports.storage.save(result.artifact, artifact);
+    ports.storage.save(result.artifact, artifact.version);
   return result;
 }
 
@@ -98,4 +72,22 @@ export function change<const I extends WriteRequest>(
   if (result.status === 'removed') ports.notifications.retire(artifact.id);
   else if (result.artifact !== artifact) publish(ports, result.artifact);
   return result;
+}
+
+export function updateOwner(
+  ports: ApplicationPorts,
+  artifact: Artifact,
+  write: Extract<
+    WriteRequest,
+    { type: 'removeDraft' | 'setInstruction' | 'withdraw' | 'clean' }
+  >,
+) {
+  return ownerSnapshot(ports, change(ports, artifact, write).artifact);
+}
+
+export function agentStatus(
+  ports: { readonly waiters: Pick<Waiters, 'current'>; now(): number },
+  artifact: Artifact,
+) {
+  return agentView(artifact, !!ports.waiters.current(artifact.id), ports.now());
 }

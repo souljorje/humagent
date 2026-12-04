@@ -1,9 +1,5 @@
-import type {
-  Context,
-  MarkerPosition,
-  OwnerDraft,
-  SentReview,
-} from '@humagent/contracts/schemas';
+import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
+import type { Context, MarkerPosition } from '@humagent/contracts/review';
 import { errorMessage, formTool, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
 import { comment } from '#workspace/comment';
