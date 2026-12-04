@@ -16,12 +16,10 @@ export interface ArtifactStorage {
   };
   findBySource(identity: SourceIdentity): Artifact | undefined;
   save(artifact: Artifact, expectedVersion: number | undefined): void;
-  remove(id: string, expectedVersion: number): void;
 }
 
 interface Notifications {
   publish(id: string, snapshot: LiveSnapshot): void;
-  pageBound(id: string): boolean;
   retire(id: string): void;
 }
 

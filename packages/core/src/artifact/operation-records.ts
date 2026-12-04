@@ -1,3 +1,4 @@
+import type { OwnerOutput } from '@humagent/contracts/capabilities';
 import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
 import type { OperationRecord } from '@humagent/contracts/stored';
 import {
@@ -63,7 +64,8 @@ function sameConfirmation(
 
 export function priorOperation(
   artifact: Artifact,
-  { operation, at }: OperationWrite,
+  operation: string,
+  at: number,
 ) {
   ensure(
     operationTime(operation) <= at + OPERATION_FUTURE_MS,
@@ -71,6 +73,22 @@ export function priorOperation(
   );
   if (operationExpired(operation, at)) return OPERATION_EXPIRED;
   return artifact.operations.find(({ id }) => id === operation);
+}
+
+export function lookupConfirmation(
+  artifact: Artifact,
+  operation: string,
+  at: number,
+): OwnerOutput<'lookupConfirmation'> {
+  const record = priorOperation(artifact, operation, at);
+  if (record === OPERATION_EXPIRED) return { status: record };
+  if (record?.kind !== 'confirm' || record.intent !== 'publish')
+    return { status: 'unknown' };
+  return {
+    status: 'accepted',
+    submission: record.id,
+    reviewId: record.review.id,
+  };
 }
 
 const CONFLICT = 'Operation ID already names different content';

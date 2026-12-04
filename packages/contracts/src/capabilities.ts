@@ -27,6 +27,7 @@ import type { ReadonlyData } from './infer';
 import {
   type ClarificationReply,
   clarificationReply,
+  confirmationLookup,
   type ConfirmReply,
   confirmReply,
   ownerSnapshot,
@@ -42,6 +43,7 @@ import {
   confirmIntent,
   draftVersion,
   identifier,
+  instructionVersion,
   itemSelector,
   itemState,
   operationId,
@@ -269,6 +271,7 @@ const owner = {
     z.strictObject({
       review: reviewInput,
       key: z.optional(z.string()),
+      previous: z.optional(draftVersion),
       marker: z.optional(marker),
       local: z.optional(checkedJson),
     }),
@@ -285,13 +288,18 @@ const owner = {
     reply<ConfirmReply>(confirmReply),
     'Save a draft or publish one interaction.',
   ),
+  lookupConfirmation: capability(
+    z.strictObject({ operation: operationId }),
+    reply(confirmationLookup),
+    'Read the acceptance reference for a Live Confirm.',
+  ),
   removeDraft: capability(
-    z.strictObject({ id: nonempty() }),
+    draftVersion,
     reply(ownerSnapshot),
     'Remove a pending draft from the current session.',
   ),
   setInstruction: capability(
-    z.strictObject({ instruction: z.string() }),
+    z.strictObject({ instruction: z.string(), instructionVersion }),
     reply(ownerSnapshot),
     'Set the instruction for the next Send.',
   ),

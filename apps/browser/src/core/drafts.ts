@@ -8,7 +8,6 @@ import {
   isSamePageReply,
   OPERATION_EXPIRED,
   OperationError,
-  operationExpired,
   ownerContext,
 } from '@humagent/shared';
 import { createOperationId } from '@humagent/shared/operation-id';
@@ -25,6 +24,7 @@ import {
   type OwnerSession,
   type OwnerState,
   showWriteError,
+  staleDraft,
   writeBlock,
 } from './session';
 
@@ -43,7 +43,10 @@ export interface DraftController {
 export interface DraftEditor {
   readonly plugin: Plugin;
   draft?: OwnerDraft | SentReview;
-  sent?: SentReview;
+  sent?: OwnerInput<'confirm'>['review'] & {
+    readonly id: string;
+    readonly reconciled?: true;
+  };
   readonly relatedTo?: string;
   readonly error: Signal<string>;
   submitting?: boolean;
@@ -83,7 +86,7 @@ export function confirmBlock(
 }
 
 function confirmation(
-  { page, ingress }: DraftController,
+  { session, page, ingress }: DraftController,
   { plugin, draft, sent, relatedTo }: DraftEditor,
   intent: OwnerInput<'confirm'>['intent'],
   input: DraftInput,
@@ -109,7 +112,15 @@ function confirmation(
     { ...input, changes, data },
     targets,
   );
-  const related = draft ? draft.relatedTo : (sent?.id ?? relatedTo);
+  const original =
+    sent && session.snapshot()?.artifact.sent.find(({ id }) => id === sent.id);
+  const related = draft
+    ? draft.relatedTo
+    : sent
+      ? isSamePageReply(original, context.page)
+        ? sent.id
+        : undefined
+      : relatedTo;
   return {
     intent,
     ...(draft
@@ -171,8 +182,7 @@ async function saveConfirmation(
   const { pending, sent } = (session.snapshot() ?? reply).artifact;
   const accepted = sent.find(({ id }) => id === reply.reviewId);
   if (reply.intent === 'publish') {
-    editor.sent =
-      accepted ?? reply.artifact.sent.find(({ id }) => id === reply.reviewId);
+    editor.sent = { ...request.review, id: reply.reviewId };
     editor.draft = undefined;
     return;
   }
@@ -186,20 +196,12 @@ async function reconcileLive(
   earlier: OwnerInput<'confirm'>,
   view: EditorInput,
 ) {
-  const reply = await session.view();
+  const reply = await session.lookupConfirmation(earlier.operation);
   if (view.active() !== editor) throw new Error(TARGET_UNAVAILABLE);
   editor.confirmation = undefined;
-  const matches = ({ submission }: SentReview) =>
-    submission === earlier.operation;
-  const accepted =
-    session.snapshot()?.artifact.sent.find(matches) ??
-    reply.artifact.sent.find(matches);
-  if (!accepted) {
-    if (operationExpired(earlier.operation, Date.now()))
-      throw new Error(EXPIRED_INTENT);
-    return;
-  }
-  editor.sent = accepted;
+  if (reply.status === OPERATION_EXPIRED) throw new Error(EXPIRED_INTENT);
+  if (reply.status === 'unknown') return;
+  editor.sent = { ...earlier.review, id: reply.reviewId, reconciled: true };
   editor.draft = undefined;
   throw new Error(
     'Your earlier change was sent. Confirm again to send this one too.',
@@ -217,6 +219,8 @@ async function saveInteraction(
   const earlier = editor.confirmation;
   if (earlier?.intent === 'publish')
     await reconcileLive(session, editor, earlier, view);
+  // Cleanup can remove the related review before its snapshot reaches this tab.
+  if (editor.sent?.reconciled) await session.view();
   let payload = confirmation(
     controller,
     editor,
@@ -295,18 +299,24 @@ export async function confirmInteraction(
 
 export async function removeDraft(
   { session, saves, page, discard }: DraftController,
-  id: string,
+  draft: OwnerDraft,
   active: () => DraftEditor | undefined,
   close: () => void,
 ) {
   const current = active();
   if (current && busy(current)) return;
-  const editor = current?.draft?.id === id ? current : undefined;
+  const editor = current?.draft?.id === draft.id ? current : undefined;
   if (editor) editor.deleting = true;
   try {
-    await removeKeyed(saves, id, page.route.address(), discard);
+    await removeKeyed(saves, draft, page.route.address(), discard);
     if (editor && active() === editor) close();
   } catch (cause) {
+    if (editor && staleDraft(cause)) {
+      const latest = session
+        .snapshot()
+        ?.artifact.pending.find(({ id }) => id === draft.id);
+      if (latest) editor.draft = latest;
+    }
     showWriteError(session, cause);
   } finally {
     if (editor) editor.deleting = false;

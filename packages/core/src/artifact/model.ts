@@ -1,3 +1,4 @@
+import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
 import type { DraftReview } from '@humagent/contracts/stored';
 import {
@@ -39,8 +40,6 @@ type DraftInput = Omit<DraftReview, 'content' | 'draftVersion'> & {
     Pick<ReviewInput, 'changes'>;
 };
 
-const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
-
 export function createArtifact({
   id,
   title,
@@ -55,7 +54,6 @@ export function createArtifact({
     sessionKey,
     createdAt,
     version: 0,
-    lastWriteAt: createdAt,
     drafts: [],
     instruction: '',
     instructionVersion: 0,
@@ -66,39 +64,17 @@ export function createArtifact({
   };
 }
 
-function empty(artifact: Artifact) {
-  return (
-    !artifact.drafts.length &&
-    !artifact.instruction &&
-    !artifact.submissions.length &&
-    !artifact.attempt &&
-    !artifact.operations.length
-  );
-}
-
-function isIdleExpired(artifact: Artifact, at: number) {
-  return at - artifact.lastWriteAt >= IDLE_LIMIT && empty(artifact);
-}
-
-function commit(artifact: Artifact, write: Write): Artifact {
-  return {
-    ...(write.type === 'sweep'
-      ? artifact
-      : pruneOperations(artifact, write.at)),
-    version: artifact.version + 1,
-    lastWriteAt:
-      write.type === 'sweep'
-        ? artifact.lastWriteAt
-        : Math.max(artifact.lastWriteAt, write.at),
-  };
-}
-
 const DRAFT_LIMIT_REACHED = 'Draft limit reached';
 
-function draftById(artifact: Artifact, id: string) {
-  const review = artifact.drafts.find((draft) => draft.id === id);
-  ensure(review, 'Draft not found', 'DRAFT_NOT_FOUND');
-  return review;
+function checkDraft(
+  draft: DraftReview | undefined,
+  expected: OwnerInput<'removeDraft'> | undefined,
+) {
+  ensure(
+    draft?.id === expected?.id && draft?.draftVersion === expected?.version,
+    'Draft changed while it was open',
+    'STALE_DRAFT',
+  );
 }
 
 function prepareReview(
@@ -151,7 +127,6 @@ function saveDraft(
   artifact: Artifact,
   write: WriteOf<'saveDraft'>,
 ): OutcomeOf<'saveDraft'> {
-  const review = captureReview(artifact, write.review, write.at);
   const { key, marker, local } = write;
   const drafts = artifact.drafts;
   const previous =
@@ -159,12 +134,14 @@ function saveDraft(
       ? undefined
       : drafts.find(
           (draft) =>
-            draft.content.tool === review.tool &&
+            draft.content.tool === write.review.tool &&
             draft.key === key &&
             draft.content.context.source.value === artifact.source.value &&
             draft.content.context.source.kind === artifact.source.kind,
         );
+  checkDraft(previous, write.previous);
   if (key !== undefined) text(key, 'Review key', LIMITS.key);
+  const review = captureReview(artifact, write.review, write.at);
   if (marker !== undefined)
     ensure(review.targets.length, 'A marker requires a target');
   if (!previous) {
@@ -214,7 +191,9 @@ function confirm(
   write: WriteOf<'confirm'>,
 ): OutcomeOf<'confirm'> {
   const { operation, intent, review, previous, at } = write;
-  const draft = previous && draftById(artifact, previous.id);
+  const draft =
+    previous && artifact.drafts.find(({ id }) => id === previous.id);
+  if (previous) ensure(draft, 'Draft not found', 'DRAFT_NOT_FOUND');
   const input =
     draft && previous
       ? editReview(draft, review, previous.version)
@@ -298,7 +277,7 @@ function writeOperation(
   artifact: Artifact,
   write: OperationWrite,
 ): OutcomeOf<OperationWrite['type']> {
-  const prior = priorOperation(artifact, write);
+  const prior = priorOperation(artifact, write.operation, write.at);
   if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
   if (prior) return replayOperation(artifact, prior, write);
   const { operation: id, at } = write;
@@ -371,12 +350,8 @@ function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
       return updated(respond(artifact, write));
     case 'withdraw':
       return updated(withdraw(artifact, write));
-    case 'sweep': {
-      const next = pruneOperations(expire(artifact, write.at), write.at);
-      return !write.protected && isIdleExpired(next, write.at)
-        ? { status: 'removed' }
-        : updated(next);
-    }
+    case 'expire':
+      return updated(expire(artifact, write.at));
     case 'release':
       return updated(release(artifact, write));
     case 'clean':
@@ -387,13 +362,19 @@ function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
     case 'saveDraft':
       return saveDraft(artifact, write);
     case 'removeDraft': {
-      const draft = draftById(artifact, write.id);
+      const draft = artifact.drafts.find(({ id }) => id === write.id);
+      checkDraft(draft, write);
       return updated({
         ...artifact,
         drafts: artifact.drafts.filter((review) => review !== draft),
       });
     }
     case 'setInstruction': {
+      ensure(
+        artifact.instructionVersion === write.instructionVersion,
+        'Instruction changed while it was open',
+        'STALE_DRAFT',
+      );
       const instruction = text(
         write.instruction,
         'Instruction',
@@ -422,7 +403,8 @@ export function apply(
   ensure(Number.isSafeInteger(at), 'Invalid write time');
   const write = { ...request, at };
   const result = decide(artifact, write);
-  return result.status !== 'removed' && result.artifact !== artifact
-    ? { ...result, artifact: commit(result.artifact, write) }
-    : result;
+  if (result.artifact === artifact && write.type !== 'expire') return result;
+  const next = pruneOperations(result.artifact, at);
+  if (next === artifact) return result;
+  return { ...result, artifact: { ...next, version: artifact.version + 1 } };
 }

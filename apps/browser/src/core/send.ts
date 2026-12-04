@@ -1,15 +1,17 @@
-import type { OwnerInput } from '@humagent/contracts/capabilities';
+import type { OwnerInput, OwnerOutput } from '@humagent/contracts/capabilities';
 import { OPERATION_EXPIRED } from '@humagent/shared';
 import { createOperationId } from '@humagent/shared/operation-id';
 
 import type { Page } from '#browser/page/page';
 import { effect, signal } from '#browser/signal';
 
-import type { DraftSaveQueue } from './draft-save-queue';
+import type { DraftSaveQueue, SaveBase } from './draft-save-queue';
+import { consumeKeyed, type KeyedSaves } from './keyed';
 import {
   EXPIRED_INTENT,
   type OwnerSession,
   showWriteError,
+  staleDraft,
   writeBlock,
 } from './session';
 
@@ -28,12 +30,14 @@ type SendIntent = OwnerInput<'send'>;
 
 interface InstructionEdit {
   readonly value: string;
+  readonly base: SaveBase<number>;
   readonly saveAt: number;
 }
 
 interface SendFlow {
   readonly session: OwnerSession;
   readonly queue: DraftSaveQueue;
+  readonly saves: KeyedSaves;
   readonly formKeys: () => ReadonlySet<string>;
   readonly page: Page;
   readonly editorDirty: () => boolean;
@@ -47,6 +51,7 @@ interface SendFlow {
   timer?: ReturnType<typeof setTimeout>;
   sentTimer?: ReturnType<typeof setTimeout>;
   queuedEdit?: InstructionEdit;
+  refusedEdit?: InstructionEdit;
 }
 
 /** Send delivers each pending draft except those that the page did not find (the owner, 2026-12-02). */
@@ -65,12 +70,18 @@ async function saveInstruction(
 ) {
   const { session } = flow;
   try {
-    await session.setInstruction(
-      edit.value,
+    const reply = await session.setInstruction(
+      { instruction: edit.value, instructionVersion: edit.base.value },
       () => current() && flow.edit() === edit,
     );
+    if (reply) edit.base.value = reply.artifact.instructionVersion;
   } catch (cause) {
-    if (flow.edit() === edit) {
+    const conflict = staleDraft(cause);
+    if (conflict) {
+      flow.refusedEdit = flow.edit();
+      clearTimeout(flow.timer);
+    }
+    if (flow.edit() === edit || conflict) {
       flow.status.set('Not saved');
       showWriteError(session, cause);
     }
@@ -83,7 +94,7 @@ async function saveInstruction(
 }
 
 function enqueueInstruction(flow: SendFlow, edit: InstructionEdit) {
-  if (flow.queuedEdit === edit) return;
+  if (flow.queuedEdit === edit || flow.refusedEdit === edit) return;
   flow.queuedEdit = edit;
   flow.queue
     .enqueue(
@@ -176,6 +187,26 @@ function keepIntent(flow: SendFlow, id: string, input: SendIntent | undefined) {
   }
 }
 
+function acknowledgeSend(
+  flow: SendFlow,
+  intent: SendIntent,
+  reply: OwnerOutput<'send'>,
+) {
+  if (!('submission' in reply) || reply.submission !== intent.operation) return;
+  consumeKeyed(flow.saves, intent.checked);
+
+  const edit = flow.edit();
+  const version = reply.artifact.instructionVersion;
+  // A replay can include instruction writes that followed this Send.
+  if (
+    edit &&
+    edit !== flow.refusedEdit &&
+    edit.base.value === intent.instructionVersion &&
+    version === intent.instructionVersion + 1
+  )
+    edit.base.value = version;
+}
+
 async function deliver(flow: SendFlow) {
   const { state } = flow;
   if (blocked(flow)) return;
@@ -190,6 +221,7 @@ async function deliver(flow: SendFlow) {
       keepIntent(flow, artifact, next),
     );
     if (reply.status === OPERATION_EXPIRED) throw new Error(EXPIRED_INTENT);
+    acknowledgeSend(flow, intent, reply);
     state.set('Sent');
     flow.sentTimer = setTimeout(() => state.set('Send'), 900);
   } catch (cause) {
@@ -201,16 +233,17 @@ async function deliver(flow: SendFlow) {
 }
 
 export function sendFlow(
-  session: OwnerSession,
-  queue: DraftSaveQueue,
+  saves: KeyedSaves,
   formKeys: () => ReadonlySet<string>,
   page: Page,
   editorDirty: () => boolean,
   missing: () => ReadonlySet<string>,
 ) {
+  const { session, draftSaves: queue } = saves;
   const flow: SendFlow = {
     session,
     queue,
+    saves,
     formKeys,
     page,
     editorDirty,
@@ -235,10 +268,16 @@ export function sendFlow(
     state: flow.state,
     uncertain: () => !!flow.uncertain(),
     edit(value: string) {
+      const previous = flow.edit();
       const edit = {
         value,
+        base:
+          previous && previous !== flow.refusedEdit
+            ? previous.base
+            : { value: session.snapshot()?.artifact.instructionVersion ?? 0 },
         saveAt: performance.now() + INSTRUCTION_DELAY_MS,
       };
+      flow.refusedEdit = undefined;
       flow.edit.set(edit);
       flow.status.set('');
       if (flow.flushing) enqueueInstruction(flow, edit);

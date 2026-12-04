@@ -47,15 +47,9 @@ export function stop(ports: ApplicationPorts) {
   return { stopped: true as const };
 }
 
-export function sweepArtifacts(ports: ApplicationPorts) {
-  for (const artifact of ports.storage.scan().artifacts) {
-    const { id } = artifact;
-    change(ports, artifact, {
-      type: 'sweep',
-      protected:
-        !!ports.waiters.current(id) || ports.notifications.pageBound(id),
-    });
-  }
+export function expireArtifacts(ports: ApplicationPorts) {
+  for (const artifact of ports.storage.scan().artifacts)
+    change(ports, artifact, { type: 'expire' });
 }
 
 export function clearCompleted(ports: ApplicationPorts, artifact: Artifact) {

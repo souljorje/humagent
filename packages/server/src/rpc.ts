@@ -75,6 +75,9 @@ const router = rpc.router({
   owner: {
     saveDraft: rpc.owner.saveDraft.handler(bindOwner(owner.saveDraft)),
     confirm: rpc.owner.confirm.handler(bindOwner(owner.confirm)),
+    lookupConfirmation: rpc.owner.lookupConfirmation.handler(
+      bindOwner(owner.lookupConfirmation),
+    ),
     removeDraft: rpc.owner.removeDraft.handler(bindOwner(owner.removeDraft)),
     setInstruction: rpc.owner.setInstruction.handler(
       bindOwner(owner.setInstruction),

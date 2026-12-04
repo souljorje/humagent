@@ -75,12 +75,13 @@ export const draftVersion = z.strictObject({
   id: z.string(),
   version: z.int().check(z.positive()),
 });
+export const instructionVersion = z.int().check(z.nonnegative());
 export const acceptance = z.strictObject({
   operation: operationId,
   page: z.string().check(z.minLength(1)),
   revision: z.string().check(z.minLength(1)),
   checked: z.readonly(z.array(draftVersion)),
-  instructionVersion: z.int().check(z.nonnegative()),
+  instructionVersion,
 });
 
 export const jsonValue: z.ZodMiniType<Json, Json> = z.json();

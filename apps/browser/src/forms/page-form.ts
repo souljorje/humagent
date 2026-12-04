@@ -2,7 +2,12 @@ import type { OwnerDraft } from '@humagent/contracts/owner';
 import type { Json, ObjectValue } from '@humagent/contracts/review';
 import { isObjectValue } from '@humagent/shared';
 
-import { FORM_TOOL, type KeyedSaves, submitKeyed } from '#browser/core/keyed';
+import {
+  FORM_TOOL,
+  type KeyedSaves,
+  restoreKeyed,
+  submitKeyed,
+} from '#browser/core/keyed';
 import { containsMatch, watchPage } from '#browser/page/mutations';
 import type { PageRoute } from '#browser/page/route';
 
@@ -45,7 +50,7 @@ interface Binding {
   readonly records: Map<string, FormRecord>;
   page: string;
   resetting?: HTMLFormElement;
-  saved?: ReadonlyMap<string, Answers>;
+  saved?: ReadonlyMap<string, Answers & { readonly draft: OwnerDraft }>;
 }
 
 function forms() {
@@ -100,8 +105,9 @@ export function isPageFormAnswers(data: Json | undefined): data is ObjectValue {
 }
 
 function readSnapshot(drafts: readonly OwnerDraft[], page: string) {
-  const saved = new Map<string, Answers>();
-  for (const { key, tool, context, data, local } of drafts) {
+  const saved = new Map<string, Answers & { readonly draft: OwnerDraft }>();
+  for (const draft of drafts) {
+    const { key, tool, context, data, local } = draft;
     if (
       key === undefined ||
       tool !== FORM_TOOL ||
@@ -111,6 +117,7 @@ function readSnapshot(drafts: readonly OwnerDraft[], page: string) {
       continue;
     const metadata = isObjectValue(local) ? local.formPartitions : undefined;
     saved.set(key, {
+      draft,
       values: data,
       partitions: isObjectValue(metadata) ? metadata : undefined,
     });
@@ -155,7 +162,10 @@ function restoreInitial(binding: Binding) {
     // The last read came from another form element, so this one needs its answers.
     if (record?.recent && record.form !== form)
       restore(form, record.recent, record);
-    if (saved) fill(form, saved, record && editedNames(record));
+    if (saved) {
+      restoreKeyed(binding.saves, key, saved.draft);
+      fill(form, saved, record && editedNames(record));
+    }
     if (record?.recent) record.recent = readForm(form, key);
   }
   for (const record of binding.records.values())
@@ -195,14 +205,16 @@ function reconcileMutations(
 ) {
   const created = newForms(records);
   for (const form of forms()) {
-    const { record, saved } = lookupForm(binding, form);
+    const { key, record, saved } = lookupForm(binding, form);
     const available = record?.recent ?? saved;
     if (!available) continue;
     const reading = !!record?.read && record.form === form;
     // Refill a whole form only when it is new. Otherwise fill only the added controls.
-    if (created.has(form) || (routeChanged && !reading))
+    if (created.has(form) || (routeChanged && !reading)) {
+      if (saved && !record?.recent && !record?.read)
+        restoreKeyed(binding.saves, key, saved.draft);
       restore(form, available, record);
-    else {
+    } else {
       const names = added.get(form);
       if (names) restore(form, available, record, names);
     }

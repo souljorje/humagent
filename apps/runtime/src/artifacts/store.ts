@@ -195,12 +195,6 @@ function save(
   reader.cache.set(id, { stat, result: { artifact } });
 }
 
-function remove(reader: Reader, id: string, expectedVersion: number) {
-  checkCurrent(reader, id, expectedVersion);
-  fs.rmSync(artifactFile(reader.directory, id));
-  reader.cache.delete(id);
-}
-
 export function openStore(home: string): ArtifactStorage {
   const directory = artifactDirectory(home);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -212,6 +206,5 @@ export function openStore(home: string): ArtifactStorage {
     findBySource: (identity) => findBySource(reader, identity),
     save: (artifact, expectedVersion) =>
       save(reader, artifact, expectedVersion),
-    remove: (id, expectedVersion) => remove(reader, id, expectedVersion),
   };
 }

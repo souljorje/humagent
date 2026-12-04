@@ -34,6 +34,7 @@ const UPDATED = 'Humagent was updated. Reload the page.';
 const GONE = 'This session no longer exists.';
 export const EXPIRED_INTENT =
   'The previous request expired. Check the feedback before trying again.';
+const CHANGED_IN_ANOTHER_TAB = 'Changed in another tab';
 const RECONNECT = 'Reconnect before trying again.';
 
 interface OwnerConnection {
@@ -293,7 +294,7 @@ function requestError(cause: unknown, timedOut: boolean) {
   );
 }
 
-async function performRequest<T extends OwnerSnapshot>(
+async function performRequest<T>(
   ownerConnection: OwnerConnection,
   request: Request<T>,
 ) {
@@ -339,6 +340,36 @@ function write<T extends OwnerSnapshot>(
   return enqueue(ownerConnection, () =>
     acceptReply(ownerConnection, performRequest(ownerConnection, request)),
   );
+}
+
+export function staleDraft(cause: unknown) {
+  return cause instanceof OperationError && cause.code === 'STALE_DRAFT';
+}
+
+function writeDraft<T extends OwnerSnapshot>(
+  connection: OwnerConnection,
+  request: Request<T>,
+  current?: () => boolean,
+) {
+  return enqueue(connection, async () => {
+    if (current && !current()) return;
+    try {
+      return await acceptReply(connection, performRequest(connection, request));
+    } catch (cause) {
+      if (!staleDraft(cause)) throw cause;
+      try {
+        await acceptReply(
+          connection,
+          performRequest(connection, (options) =>
+            connection.client.view({}, options),
+          ),
+        );
+      } catch {
+        // A failed refresh leaves the next snapshot to the connection.
+      }
+      throw new OperationError('STALE_DRAFT', CHANGED_IN_ANOTHER_TAB);
+    }
+  });
 }
 
 function writeIntent<I, T extends OwnerSnapshot>(
@@ -396,16 +427,16 @@ export function ownerSession(
     error: ownerConnection.error,
     retry: () => retryNow(ownerConnection),
     view: () => write(ownerConnection, (options) => client.view({}, options)),
-    saveDraft: (input: OwnerInput<'saveDraft'>, current: () => boolean) =>
-      enqueue(ownerConnection, async () => {
-        if (!current()) return;
-        return acceptReply(
-          ownerConnection,
-          performRequest(ownerConnection, (options) =>
-            client.saveDraft(input, options),
-          ),
-        );
-      }),
+    lookupConfirmation: (operation: string) =>
+      performRequest(ownerConnection, (options) =>
+        client.lookupConfirmation({ operation }, options),
+      ),
+    saveDraft: (input: () => OwnerInput<'saveDraft'>, current: () => boolean) =>
+      writeDraft(
+        ownerConnection,
+        (options) => client.saveDraft(input(), options),
+        current,
+      ),
     confirm: (
       input: OwnerInput<'confirm'>,
       keep: KeepIntent<OwnerInput<'confirm'>>,
@@ -434,23 +465,26 @@ export function ownerSession(
       write(ownerConnection, (options) => client.withdraw(input, options)),
     setFeedbackMode: (mode: FeedbackMode) =>
       setFeedbackMode(ownerConnection, mode),
-    removeDraft: (id: string) =>
-      write(ownerConnection, (options) => client.removeDraft({ id }, options)),
-    setInstruction: (instruction: string, current: () => boolean) =>
-      enqueue(ownerConnection, async () => {
-        if (
-          !current() ||
-          instruction ===
-            (ownerConnection.snapshot()?.artifact.instruction ?? '')
-        )
-          return;
-        return acceptReply(
-          ownerConnection,
-          performRequest(ownerConnection, (options) =>
-            client.setInstruction({ instruction }, options),
-          ),
-        );
-      }),
+    removeDraft: (input: OwnerInput<'removeDraft'>) =>
+      writeDraft(ownerConnection, (options) =>
+        client.removeDraft(input, options),
+      ),
+    setInstruction: (
+      input: OwnerInput<'setInstruction'>,
+      current: () => boolean,
+    ) =>
+      writeDraft(
+        ownerConnection,
+        (options) => client.setInstruction(input, options),
+        () => {
+          const artifact = ownerConnection.snapshot()?.artifact;
+          return (
+            current() &&
+            (input.instruction !== artifact?.instruction ||
+              input.instructionVersion !== artifact.instructionVersion)
+          );
+        },
+      ),
     send: (input: OwnerInput<'send'>, keep: KeepIntent<OwnerInput<'send'>>) =>
       writeIntent(ownerConnection, input, keep, (options) =>
         client.send(input, options),

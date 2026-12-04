@@ -49,7 +49,7 @@ export type WriteRequest =
   | ({ readonly type: 'respond' } & AgentItemInput<'respond'>)
   | ({ readonly type: 'reply' } & OwnerInput<'reply'>)
   | ({ readonly type: 'withdraw' } & OwnerInput<'withdraw'>)
-  | { readonly type: 'sweep'; readonly protected: boolean }
+  | { readonly type: 'expire' }
   | ({ readonly type: 'release' } & Pick<AgentInput<'release'>, 'attempt'> & {
         readonly replacement?: string;
       })
@@ -94,7 +94,6 @@ type SpecificOutcomes = {
     readonly artifact: Artifact;
     readonly removed: number;
   };
-  sweep: Updated | { readonly status: 'removed' };
 };
 
 type Outcomes = SpecificOutcomes & {

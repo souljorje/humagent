@@ -115,7 +115,6 @@ const storedArtifact = z.readonly(
     sessionKey: z.string().check(z.regex(/^[\w-]+$/)),
     createdAt: z.int(),
     version: count,
-    lastWriteAt: z.int(),
     drafts: z.readonly(z.array(draftReview)),
     instruction: z.string(),
     instructionVersion: count,
@@ -127,7 +126,7 @@ const storedArtifact = z.readonly(
   }),
 );
 
-export const ARTIFACT_FORMAT = 14;
+export const ARTIFACT_FORMAT = 15;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,

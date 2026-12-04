@@ -929,7 +929,8 @@ function updatePanel(view: Overlay) {
     field.readOnly =
       !!blocked ||
       !!selection?.invalidated ||
-      !draftIsPending(view.session, current);
+      (!draftIsPending(view.session, current) &&
+        current.confirmation?.intent !== 'publish');
     updateEditorSave(view, current);
     const message = selection?.invalidated
       ? TARGET_UNAVAILABLE
@@ -1190,10 +1191,10 @@ function updateComment(view: Overlay) {
   placeOpenPanel(view);
 }
 
-function deleteReview(view: Overlay, id: string) {
+function deleteReview(view: Overlay, draft: OwnerDraft) {
   removeDraft(
     view.actions.drafts,
-    id,
+    draft,
     () => editorOf(view),
     () => closePanel(view),
   );
@@ -1238,8 +1239,8 @@ export function createOverlay(
     clearCompleted: actions.drafts.session.clearCompleted,
     setFeedbackMode: actions.drafts.session.setFeedbackMode,
     withdraw: withdrawItem,
-    delete: (id) => {
-      deleteReview(view, id);
+    delete: (draft) => {
+      deleteReview(view, draft);
     },
     open: (id, source) => openReview(view, id, source),
     editable: (draft) => {
@@ -1362,7 +1363,7 @@ export function createOverlay(
   });
   on('click', remove, () => {
     const draft = editorOf(view)?.draft;
-    if (draft) deleteReview(view, draft.id);
+    if (draft && !('state' in draft)) deleteReview(view, draft);
   });
   on('click', save, () => saveEditor(view));
   on('input', panel, () => updateComment(view));

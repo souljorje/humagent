@@ -30,7 +30,7 @@ interface ComposerActions extends Pick<
   readonly feedback: SendFlowView;
   readonly retry: () => void;
   readonly withdraw: (item: ItemSelector) => void;
-  readonly delete: (id: string) => void;
+  readonly delete: (draft: OwnerDraft) => void;
   readonly open: (id: string, source: HTMLElement) => void;
   readonly editable: (review: OwnerDraft) => boolean;
   readonly highlight: (id?: string) => void;
@@ -46,7 +46,7 @@ interface Row {
   readonly remove: HTMLButtonElement;
   readonly summary: HTMLElement;
   readonly status: HTMLElement;
-  draftVersion?: number;
+  draft?: OwnerDraft;
 }
 
 interface Composer {
@@ -143,9 +143,11 @@ function createRow(view: Composer, id: string): Row {
   });
   heading.append(number, title, tooltipAnchor(remove));
   element.append(tooltipAnchor(edit), heading, summary, status);
-  const row = { element, edit, remove, number, title, summary, status };
+  const row: Row = { element, edit, remove, number, title, summary, status };
   on('click', edit, () => actions.open(id, edit));
-  on('click', remove, () => actions.delete(id));
+  on('click', remove, () => {
+    if (row.draft) actions.delete(row.draft);
+  });
   element.addEventListener('pointerenter', () => {
     view.hoveredRow = id;
     highlightRow(view);
@@ -196,10 +198,10 @@ function showRows(
     row.remove.disabled = !writable;
     if (active === row.edit && row.edit.disabled)
       row.remove.focus({ preventScroll: true });
-    if (row.draftVersion !== draftVersion) {
-      row.draftVersion = draftVersion;
+    if (row.draft?.draftVersion !== draftVersion) {
       renderSummary(row.summary, draft.summary);
     }
+    row.draft = draft;
     row.edit.dataset.tooltip = status || 'Edit review';
     if (status) row.edit.setAttribute('aria-describedby', row.status.id);
     else row.edit.removeAttribute('aria-describedby');

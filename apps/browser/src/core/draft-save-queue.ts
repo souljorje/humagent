@@ -2,9 +2,16 @@ import { errorMessage } from '@humagent/shared';
 
 import { signal } from '#browser/signal';
 
+import { staleDraft } from './session';
+
 export type Save = (current: () => boolean) => Promise<void>;
 
 type SaveKey = string | symbol;
+
+/** Pending saves share a base that advances when a local save succeeds. */
+export interface SaveBase<T> {
+  value: T;
+}
 
 interface QueueState {
   readonly pending: ReturnType<typeof signal<number>>;
@@ -39,13 +46,23 @@ export function draftSaveQueue() {
     failed: () => failures.size > 0,
     exclusive(key: string, run: (discard: () => void) => Promise<void>) {
       begin(state);
-      const result = tail.then(() =>
-        run(() => {
+      const result = tail.then(async () => {
+        const discard = () => {
           discarded.set(key, sequence);
           latest.delete(key);
           failures.delete(key);
-        }),
-      );
+        };
+        try {
+          await run(discard);
+        } catch (cause) {
+          if (staleDraft(cause)) {
+            if (latest.has(key)) failures.set(key, errorMessage(cause));
+            discarded.set(key, sequence);
+            latest.delete(key);
+          }
+          throw cause;
+        }
+      });
       tail = result.then(
         () => finish(state),
         () => finish(state),
@@ -82,6 +99,10 @@ export function draftSaveQueue() {
           }
         } catch (cause) {
           failures.set(key, errorMessage(cause));
+          if (staleDraft(cause)) {
+            discarded.set(key, sequence);
+            latest.delete(key);
+          }
         } finally {
           if (current()) latest.delete(key);
           finish(state);

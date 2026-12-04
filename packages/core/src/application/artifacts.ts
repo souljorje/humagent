@@ -56,9 +56,7 @@ export function persistChange<const I extends WriteRequest>(
   input: I,
 ) {
   const result = apply(artifact, input, ports.now());
-  if (result.status === 'removed')
-    ports.storage.remove(artifact.id, artifact.version);
-  else if (result.artifact !== artifact)
+  if (result.artifact !== artifact)
     ports.storage.save(result.artifact, artifact.version);
   return result;
 }
@@ -69,8 +67,7 @@ export function change<const I extends WriteRequest>(
   input: I,
 ) {
   const result = persistChange(ports, artifact, input);
-  if (result.status === 'removed') ports.notifications.retire(artifact.id);
-  else if (result.artifact !== artifact) publish(ports, result.artifact);
+  if (result.artifact !== artifact) publish(ports, result.artifact);
   return result;
 }
 

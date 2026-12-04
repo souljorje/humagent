@@ -58,8 +58,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     (message) => session.error.set(message),
   );
   const feedback = sendFlow(
-    session,
-    queue,
+    saves,
     forms.keys,
     page,
     () => overlay.dirty(),

@@ -4,7 +4,7 @@ import { ensure } from '#errors';
 import type { Owner } from './access';
 import { getArtifact, liveSnapshot, ownerSnapshot } from './artifacts';
 import { reply } from './clarification';
-import { confirm } from './confirmation';
+import { confirm, lookupConfirmation } from './confirmation';
 import { removeDraft, saveDraft, setInstruction } from './drafts';
 import { clearCompleted } from './maintenance';
 import type { ApplicationPorts } from './ports';
@@ -30,6 +30,7 @@ function scoped<I, O>(
 export const owner = {
   saveDraft: scoped(saveDraft),
   confirm: scoped(confirm),
+  lookupConfirmation: scoped(lookupConfirmation),
   removeDraft: scoped(removeDraft),
   setInstruction: scoped(setInstruction),
   send: scoped(send),

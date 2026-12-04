@@ -116,15 +116,11 @@ The runtime listens on loopback. After a restart, use the same data directory. R
 
 The runtime reads the retention setting at startup. Autostart uses the environment of the command that starts the runtime. Changes take effect after restart and apply to later completions.
 
-Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic sweeps remove expired detail. Clear completed removes Completed items early.
+Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic maintenance remove expired detail. Clear completed removes Completed items early.
 
-Artifact files live under `artifacts/` and use format 14. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+Artifact files live under `artifacts/` and use format 15. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
 
-Only the idle sweep removes an artifact. It requires at least three days since the last change outside the sweep and all these conditions.
-
-- The artifact has no drafts, draft instruction, retained items, or active processing attempt.
-- The runtime has no waiting agent or opening or running page binding for the artifact.
-- The artifact has no operation records within the [operation deadline](architecture.md#feedback-lifecycle).
+Retention and cleanup preserve the artifact record, its session port, and current processing ownership. They keep operation records through the [operation deadline](architecture.md#feedback-lifecycle). See [artifact identity](architecture.md#artifact).
 
 ## Page contract
 

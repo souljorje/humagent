@@ -19,7 +19,7 @@ export type {
   OwnerSnapshot,
 } from './owner';
 
-export const PROTOCOL_VERSION = '10';
+export const PROTOCOL_VERSION = '11';
 export const PROTOCOL_HEADER = 'x-humagent-protocol';
 export const PROTOCOL_CHANGED =
   'Humagent protocol changed. Restart the runtime and reload the page.';

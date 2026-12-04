@@ -8,7 +8,7 @@ import {
   type WaitResult,
 } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
-import { sweepArtifacts } from '@humagent/core/maintenance';
+import { expireArtifacts } from '@humagent/core/maintenance';
 import { liveView } from '@humagent/core/owner';
 import type {
   ApplicationPorts,
@@ -31,7 +31,7 @@ import type { Claim } from './record';
 import { completedRetentionMs } from './retention';
 import { readPorts, writePorts } from './session-ports';
 
-const SWEEP_INTERVAL = 60_000;
+const EXPIRY_INTERVAL = 60_000;
 
 type BoundPage = PageServer & OpenPage;
 interface PageBinding {
@@ -56,7 +56,7 @@ export interface Runtime {
   readonly waiting: Map<string, Registration>;
   origin: string;
   listener?: Server;
-  sweep?: ReturnType<typeof setInterval>;
+  expiry?: ReturnType<typeof setInterval>;
   closing?: Promise<void>;
 }
 
@@ -221,7 +221,6 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
     },
     notifications: {
       publish: (id, snapshot) => publish(runtime, id, snapshot),
-      pageBound: (id) => runtime.pages.has(id),
       retire: (id) => retire(runtime, id),
     },
     waiters: {
@@ -253,19 +252,19 @@ export function createRuntime(directory: string, claim: Claim) {
     origin: '',
   };
   const ports = applicationPorts(runtime);
-  sweepArtifacts(ports);
-  runtime.sweep = setInterval(() => {
+  expireArtifacts(ports);
+  runtime.expiry = setInterval(() => {
     try {
-      sweepArtifacts(ports);
+      expireArtifacts(ports);
     } catch (error) {
       console.error(error);
     }
-  }, SWEEP_INTERVAL).unref();
+  }, EXPIRY_INTERVAL).unref();
   return { runtime, ports };
 }
 
 async function shutDown(runtime: Runtime) {
-  clearInterval(runtime.sweep);
+  clearInterval(runtime.expiry);
   for (const waiter of runtime.waiting.values()) waiter.onAbort();
   try {
     const pages = Array.from(runtime.pages.values(), async (page) =>

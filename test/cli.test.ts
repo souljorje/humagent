@@ -34,6 +34,7 @@ for (const runtime of ['node', 'bun'])
       const draft = await owner.saveDraft({ review: sampleReview(source) });
       const instruction = await owner.setInstruction({
         instruction: 'Check this.',
+        instructionVersion: draft.artifact.instructionVersion,
       });
       await owner.send({
         operation: createOperationId(),

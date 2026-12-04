@@ -282,7 +282,11 @@ test('receipts fence processing and complete only their named work', async () =>
     return last.result;
   };
   const sendInput = async (instruction: string) => {
-    const { artifact } = await client.setInstruction({ instruction });
+    const { artifact: current } = await client.view({});
+    const { artifact } = await client.setInstruction({
+      instruction,
+      instructionVersion: current.instructionVersion,
+    });
     return {
       operation: createOperationId(),
       revision: 'revision',

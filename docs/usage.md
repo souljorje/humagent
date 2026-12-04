@@ -64,7 +64,9 @@ The runtime saves drafts, the instruction, and accepted work in the artifact fil
 - **Missing target:** the composer shows **Not found on this page**. Send skips that draft, and it stays pending. See [targets](reference.md#targets-and-revisions).
 - **Unfinished input:** confirm or cancel it before reloading. The server does not store open editors.
 - **Save error:** keep the tab open until the server saves your input.
+- **Changed in another tab:** the tab refreshes its saved state and keeps your input. Review the current state before you edit again or delete the draft.
 - **Unknown Send result:** Select **Retry Send** to check the result of the same operation.
+- **Unknown Live Confirm result:** Confirm again to check the earlier result. If the runtime accepted it, Confirm once more to send your newer input.
 - **Expired request:** The editor keeps unsaved input. Check the current feedback before you try again. See the [operation deadline](architecture.md#feedback-lifecycle).
 - **Runtime restart:** Run `humagent wait SOURCE --no-wait` again. Use the URL from the command.
 
