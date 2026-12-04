@@ -1,4 +1,5 @@
-import type { Input } from '@humagent/contracts/operations';
+import type { Input, Output } from '@humagent/contracts/operations';
+import { ALREADY_PROCESSED } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
@@ -23,13 +24,14 @@ export function saveDraft(
     id: ports.ids.next(),
   });
   ensure(reviewId, 'The saved draft has no ID', 'INTERNAL_ERROR');
-  return { ...ownerSnapshot(artifact!), reviewId };
+  return { ...ownerSnapshot(ports, artifact!), reviewId };
 }
 
 type OwnerWrite =
   | ({ readonly type: 'setMode' } & WriteInput<'setMode'>)
   | ({ readonly type: 'removeDraft' } & WriteInput<'removeDraft'>)
   | ({ readonly type: 'setInstruction' } & WriteInput<'setInstruction'>)
+  | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
   | { readonly type: 'clean'; readonly completedOnly: true };
 
 function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
@@ -39,7 +41,7 @@ function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
     actor,
   );
   const { artifact } = change(ports, ownerArtifact(ports, actor), write);
-  return ownerSnapshot(artifact!);
+  return ownerSnapshot(ports, artifact!);
 }
 
 export function setMode(
@@ -68,4 +70,29 @@ export function setInstruction(
 
 export function clearCompleted(ports: ApplicationPorts, actor: Actor) {
   return ownerWrite(ports, actor, { type: 'clean', completedOnly: true });
+}
+
+export function withdraw(
+  ports: ApplicationPorts,
+  actor: Actor,
+  input: Input<'withdraw'>,
+) {
+  return ownerWrite(ports, actor, { ...input, type: 'withdraw' });
+}
+
+export function reply(
+  ports: ApplicationPorts,
+  actor: Actor,
+  input: Input<'reply'>,
+): Output<'reply'> {
+  authorize(ports, 'reply', actor);
+  const { artifact, alreadyProcessed } = change(
+    ports,
+    ownerArtifact(ports, actor),
+    { ...input, type: 'reply' },
+  );
+  return {
+    ...ownerSnapshot(ports, artifact!),
+    status: alreadyProcessed ? ALREADY_PROCESSED : ('accepted' as const),
+  };
 }

@@ -140,6 +140,7 @@ async function sendReady(flow: SendFlow): Promise<SendIntent | undefined> {
   return {
     operation: crypto.randomUUID(),
     revision: page.route.revision,
+    page: page.route.address(),
     checked,
     instructionVersion: view.instructionVersion,
   };

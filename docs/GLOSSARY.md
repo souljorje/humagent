@@ -34,10 +34,21 @@ Change the glossary first when a name changes.
 | instruction | The human's text for the whole feedback. |
 | processing attempt | A durable claim to process one artifact. Only the current attempt ID can resume the claim. |
 | receipt | The exact work delivered to one processing attempt. |
-| outcome | A report for one accepted review or one submission's instruction. |
+| item | One accepted review or one submission's accepted instruction. |
+| Queued | The runtime can deliver the item in the next receipt. |
+| Processing | The current attempt holds the item in a receipt. |
+| Blocked | The agent needs the human to act or an external dependency to finish. |
 | Completed | The agent applied the feedback. |
-| Blocked | The agent cannot continue without the owner's response. The owner answers with new related feedback on the same target. |
 | Failed | The agent could not apply the feedback. |
+| Withdrawn | The owner removed the item from the queue before its first acquisition. |
+| withdraw | Mark a Queued item Withdrawn before any receipt acquires it. |
+| response | Text that the agent adds to an item. |
+| requested action | A blocking response and whether the human must act. |
+| reply | Answer a human requested action and queue the same item. |
+| clarification | The text the owner adds with a reply. |
+| Needs attention | A Blocked item needs the human to act. |
+| Waiting | A Blocked item needs an external dependency. |
+| retention | The time between completion and expiry of a Completed item. |
 | Browse mode | The default mode. Page controls act normally. A tool can open through its trigger. |
 | Select mode | The mode in which a click on the page selects an element. Page clicks, presses, and releases do not reach the page. |
 | selection | The ordered list of targets the owner selected. Each target can resolve to an element after the page changes. |

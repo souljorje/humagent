@@ -1,5 +1,5 @@
 import type { OwnerView, SavedReview } from '@humagent/contracts/schemas';
-import { FEEDBACK_MODES, LIMITS, OUTCOME_LABELS } from '@humagent/shared';
+import { FEEDBACK_MODES, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#workspace/core/send';
 import {
@@ -80,7 +80,6 @@ interface Composer {
   hoveredRow?: string;
 }
 
-const AWAITING_OUTCOME = 'Awaiting outcome';
 const GIVE_FEEDBACK = 'Give feedback';
 const AGENT_LABELS = {
   idle: 'No agent connected',
@@ -210,32 +209,26 @@ function showRows(
 function showResults(view: Composer, snapshot: OwnerView | undefined) {
   const progress = snapshot?.progress;
   view.results.hidden = !progress?.total;
-  view.clear.hidden =
-    !snapshot?.sent.some(({ outcome }) => outcome?.state === 'completed') &&
-    !snapshot?.instructions.some(
-      ({ outcome }) => outcome?.state === 'completed',
-    );
+  view.clear.hidden = !progress?.completed;
   view.clear.disabled = !!writeBlock(view.session, true);
   if (!snapshot || view.shown === snapshot) return;
   view.shown = snapshot;
-  setText(
-    view.progress,
-    `Outcomes (${snapshot.progress.reported}/${snapshot.progress.total})`,
-  );
-  const items = snapshot.sent.map(({ id, summary, outcome }, index) => {
-    const label = outcome ? OUTCOME_LABELS[outcome.state] : AWAITING_OUTCOME;
+  const { total, queued, processing } = snapshot.progress;
+  setText(view.progress, `Outcomes (${total - queued - processing}/${total})`);
+  const items = snapshot.sent.map(({ id, summary, state }, index) => {
+    const label = ITEM_LABELS[state];
     const open = button(`${index + 1}. ${summary.title} · ${label}`);
     view.on('click', open, () => view.actions.open(id, open));
     const item = createElement('li', { className: 'result' });
     item.append(open);
     return item;
   });
-  for (const { instruction, outcome } of snapshot.instructions) {
-    const label = outcome ? OUTCOME_LABELS[outcome.state] : AWAITING_OUTCOME;
+  for (const { instruction, state, responseText } of snapshot.instructions) {
+    const label = ITEM_LABELS[state];
     items.push(
       createElement('li', {
         className: 'result',
-        textContent: [`Instruction · ${label}`, instruction, outcome?.note]
+        textContent: [`Instruction · ${label}`, instruction, responseText]
           .filter(Boolean)
           .join(' — '),
       }),

@@ -10,7 +10,7 @@ import type {
 } from '@humagent/contracts/schemas';
 import { OPEN_PATH } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
-import { liveView, sweepIdle } from '@humagent/core/artifacts';
+import { liveView, sweepArtifacts } from '@humagent/core/artifacts';
 import type {
   ApplicationPorts,
   ArtifactStorage,
@@ -32,6 +32,7 @@ import { bindAppSource } from './pages/proxy';
 import { fileSourceOf, isUrl, type PageSource } from './pages/sources';
 import { readPorts, writePorts } from './ports';
 import type { Claim } from './record';
+import { completedRetentionMs } from './retention';
 
 const SWEEP_INTERVAL = 60_000;
 
@@ -215,6 +216,7 @@ function identifySource(input: string): SourceTarget {
 function applicationPorts(runtime: Runtime): ApplicationPorts {
   const ports: ApplicationPorts = {
     roles,
+    completedRetentionMs: completedRetentionMs(),
     storage: runtime.store,
     now: Date.now,
     ids: {
@@ -265,10 +267,10 @@ export function createRuntime(directory: string, claim: Claim) {
     origin: '',
   };
   const ports = applicationPorts(runtime);
-  sweepIdle(ports);
+  sweepArtifacts(ports);
   runtime.sweep = setInterval(() => {
     try {
-      sweepIdle(ports);
+      sweepArtifacts(ports);
     } catch (error) {
       console.error(error);
     }

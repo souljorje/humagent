@@ -45,9 +45,9 @@ A page form keeps one draft that follows its fields. The **Give feedback** butto
 
 The open composer lists your pending drafts and the agent status. Errors appear above the composer, also while it is closed. Hover a draft to highlight its target. Text edits appear as an inline diff. Form drafts show their answers.
 
-Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Each text preview lasts until an outcome arrives or the source revision changes.
+Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Sent items show their state. The detail view shows response text. A text preview stays while its review is Queued or Processing on the same revision.
 
-Open a sent review to reply or correct it. If the page can find the target, choose **Reply with review** to add a linked Comment. Choose **Clear completed** to remove **Completed** results from this artifact. Other results remain until the agent runs [cleanup](reference.md#server-and-storage).
+Open a sent review to make a correction. If the page can find the target, choose **Reply with review** to add a linked Comment. Choose **Clear completed** to remove Completed items early. See [retention and cleanup](reference.md#server-and-storage).
 
 ## Refresh and recovery
 

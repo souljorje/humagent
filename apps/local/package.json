@@ -10,6 +10,7 @@
     "./assets": "./src/assets.ts",
     "./client": "./src/client.ts",
     "./record": "./src/record.ts",
+    "./retention": "./src/retention.ts",
     "./server": "./src/server.ts",
     "./version": "./src/version.ts",
     "./sources": "./src/pages/sources.ts"

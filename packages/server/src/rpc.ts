@@ -16,13 +16,15 @@ import {
 } from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
 import { view } from '@humagent/core/artifacts';
-import { confirm, report, send } from '@humagent/core/delivery';
+import { confirm, report, respond, send } from '@humagent/core/delivery';
 import {
   clearCompleted,
   removeDraft,
+  reply,
   saveDraft,
   setInstruction,
   setMode,
+  withdraw,
 } from '@humagent/core/drafts';
 import {
   clean,
@@ -81,6 +83,7 @@ const router = rpc.router({
   clean: rpc.clean.handler(bind(clean)),
   rebind: rpc.rebind.handler(bind(rebind)),
   report: rpc.report.handler(bind(report)),
+  respond: rpc.respond.handler(bind(respond)),
   transfer: rpc.transfer.handler(bind(transfer)),
   release: rpc.release.handler(bind(release)),
   query: rpc.query.handler(bind(query)),
@@ -91,6 +94,8 @@ const router = rpc.router({
   removeDraft: rpc.removeDraft.handler(bind(removeDraft)),
   setInstruction: rpc.setInstruction.handler(bind(setInstruction)),
   send: rpc.send.handler(bind(send)),
+  reply: rpc.reply.handler(bind(reply)),
+  withdraw: rpc.withdraw.handler(bind(withdraw)),
   clearCompleted: rpc.clearCompleted.handler(bind(clearCompleted)),
   view: rpc.view.handler(bind(view)),
 });

@@ -2,8 +2,10 @@
 export type {
   Change,
   Context,
-  Outcome,
-  OutcomeState,
+  ItemProjection,
+  ItemSelector,
+  ItemState,
+  QueryItem,
   QueryResult,
   Review,
   Summary,

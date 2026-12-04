@@ -496,6 +496,7 @@
                   "!@humagent/local/assets",
                   "!@humagent/local/client",
                   "!@humagent/local/record",
+                  "!@humagent/local/retention",
                   "!@humagent/local/server",
                   "!@humagent/local/sources",
                   "!@humagent/local/version",

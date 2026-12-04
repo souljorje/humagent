@@ -1,10 +1,10 @@
 import type {
-  AcceptedReview,
   Change,
   ChangeInput,
   Context,
   MarkerPosition,
   SavedReview,
+  SentReview,
   Target,
 } from '@humagent/contracts/schemas';
 
@@ -112,7 +112,7 @@ interface PageState {
   /** The draft version of each draft whose preview failed. It stays without preview until it changes. */
   readonly broken: Map<string, number>;
   pending: readonly SavedReview[];
-  sent: readonly AcceptedReview[];
+  sent: readonly SentReview[];
   page: string;
   elements: ReadonlySet<Element>;
   locators: readonly ReturnType<typeof watchLocator>[];
@@ -514,7 +514,7 @@ function drawSource(state: PageState) {
   const locators: ReturnType<typeof watchLocator>[] = [];
   const previews: PreviewChange[] = [];
   const owners: PreviewOwner[] = [];
-  const reviews: readonly AcceptedReview[] = [...state.pending, ...state.sent];
+  const reviews = [...state.pending, ...state.sent];
   const selected = selectionOnPage(selection, page)
     ? selection.selections.map((picked) => {
         locators.push(watchLocator(picked.target));
@@ -555,7 +555,7 @@ function drawSource(state: PageState) {
     };
     located.set(review.id, match);
     const changes =
-      review.outcome || review.id === proposed?.draft
+      !previewable(review) || review.id === proposed?.draft
         ? []
         : collectChanges(state, review, match);
     previews.push(...changes);
@@ -610,17 +610,25 @@ function withSource<T>(state: PageState, read: () => T, notify = false) {
   }
 }
 
+function previewable(review: SavedReview | SentReview) {
+  return (
+    !('state' in review) ||
+    review.state === 'queued' ||
+    review.state === 'processing'
+  );
+}
+
 function sameReviews(
-  previous: readonly AcceptedReview[],
-  next: readonly AcceptedReview[],
+  previous: readonly (SavedReview | SentReview)[],
+  next: readonly (SavedReview | SentReview)[],
 ) {
   return (
     previous.length === next.length &&
     previous.every(
-      ({ id, draftVersion, outcome }, index) =>
-        id === next[index]?.id &&
-        draftVersion === next[index]?.draftVersion &&
-        outcome?.state === next[index]?.outcome?.state,
+      (review, index) =>
+        review.id === next[index]?.id &&
+        review.draftVersion === next[index]?.draftVersion &&
+        previewable(review) === previewable(next[index]!),
     )
   );
 }
@@ -628,7 +636,7 @@ function sameReviews(
 function refresh(
   state: PageState,
   pending: readonly SavedReview[],
-  sent: readonly AcceptedReview[],
+  sent: readonly SentReview[],
 ) {
   readPageMutations();
   if (
@@ -658,7 +666,7 @@ function select(state: PageState, selection: SelectionContext | undefined) {
 function inspectPage(
   state: PageState,
   pending: readonly SavedReview[],
-  sent: readonly AcceptedReview[],
+  sent: readonly SentReview[],
   selection: SelectionContext | undefined,
   measure: boolean,
 ) {
@@ -1042,13 +1050,13 @@ export function createPage(
     route,
     inspect: (
       pending: readonly SavedReview[],
-      sent: readonly AcceptedReview[],
+      sent: readonly SentReview[],
       selection: SelectionContext | undefined,
       measure: boolean,
     ) => inspectPage(state, pending, sent, selection, measure),
     elements: (selection: SelectionContext | undefined) =>
       selectedElements(state, selection),
-    lookup(drafts: readonly SavedReview[], sent: readonly AcceptedReview[]) {
+    lookup(drafts: readonly SavedReview[], sent: readonly SentReview[]) {
       if (refresh(state, drafts, sent)) schedule();
       return resolutionReport(state);
     },
@@ -1061,13 +1069,13 @@ export function createPage(
     selections(
       draft: SavedReview,
       pending: readonly SavedReview[],
-      sent: readonly AcceptedReview[],
+      sent: readonly SentReview[],
       text: boolean,
     ) {
       if (refresh(state, pending, sent)) schedule();
       return savedSelections(state, draft, text);
     },
-    relatedSelections(review: AcceptedReview) {
+    relatedSelections(review: SentReview) {
       return withSource(state, () => {
         const selections = savedSelections(state, review, false);
         const captured = selections?.flatMap(({ element }) => {

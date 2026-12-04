@@ -1,6 +1,7 @@
 import type { Input } from '@humagent/contracts/operations';
 import type { SavedReview, SentReview } from '@humagent/contracts/schemas';
 import {
+  ALREADY_PROCESSED,
   changeInput,
   continueChanges,
   errorMessage,
@@ -155,6 +156,10 @@ async function saveConfirmation(
       }
     },
   );
+  if (reply.status === ALREADY_PROCESSED) {
+    editor.draft = undefined;
+    return;
+  }
   const { pending, sent } = (session.snapshot() ?? reply).artifact;
   const accepted = sent.find(({ id }) => id === reply.reviewId);
   if (request.mode === 'live') {

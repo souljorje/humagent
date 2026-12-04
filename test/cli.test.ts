@@ -36,6 +36,7 @@ for (const runtime of ['node', 'bun'])
       await owner.send({
         operation: 'send-1',
         revision: 'revision',
+        page: '/',
         checked: [{ id: draft.reviewId, version: 1 }],
         instructionVersion: instruction.artifact.instructionVersion,
       });
@@ -64,26 +65,55 @@ for (const runtime of ['node', 'bun'])
         waitCommand,
         `humagent wait ${artifact} --attempt ${replacement} --home '${home}'`,
       );
+      const select = ['--attempt', attempt, '--review', draft.reviewId];
       await run(
         'report',
         artifact,
-        '--attempt',
-        first.attempt,
+        ...select,
         '--receipt',
         first.receipt,
-        '--review',
-        draft.reviewId,
+        '--state',
+        'blocked',
+        '--action',
+        'human',
+        '--response-text',
+        'Which edit?',
+      );
+      const blocked = (await owner.view({})).artifact.sent[0]!;
+      assert.equal(blocked.state, 'blocked');
+      await owner.reply({
+        operation: 'reply-1',
+        item: { kind: 'review', id: draft.reviewId },
+        block: blocked.requestedAction!.block,
+        text: 'Use the title.',
+      });
+      const resumed = (
+        await run('wait', artifact, '--attempt', attempt, '--no-open')
+      ).value;
+      assert.equal(resumed.feedback[0].reviews[0].id, draft.reviewId);
+      assert.deepEqual(
+        resumed.feedback[0].reviews[0].conversation.map(
+          ({ text }: { text: string }) => text,
+        ),
+        ['Which edit?', 'Use the title.'],
+      );
+      await run(
+        'report',
+        artifact,
+        ...select,
+        '--receipt',
+        resumed.receipt,
         '--state',
         'failed',
-        '--note',
+        '--response-text',
         'Source edit failed.',
       );
       await run(artifact, '--no-wait', '--done', first.receipt);
       const queried = (
         await run('query', artifact, '--tool', 'comment', '--limit', '1')
       ).value;
-      assert.equal(queried.items[0].outcome.state, 'failed');
-      assert.equal(queried.items[0].instructionOutcome.state, 'completed');
+      assert.equal(queried.items[0].state, 'failed');
+      assert.equal(queried.items[0].instruction, 'Check this.');
       assert.equal(queried.items[0].review.context.revision, 'revision');
 
       const moved = sourceFixture(root, 'renamed.html');

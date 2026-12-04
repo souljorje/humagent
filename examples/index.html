@@ -259,12 +259,16 @@
       "id": "submission-id",
       "revision": "page-revision",
       "source": { "kind": "file", "value": "/project/page.html", "network": false },
-      "reportInstruction": true,
+      "page": "/project/page.html",
+      "instructionItem": { "state": "processing", "conversation": [] },
       "instruction": "Keep the tone friendly.",
       "reviews": [
         {
           "id": "comment-id",
           "tool": "comment",
+          "draftVersion": 1,
+          "state": "processing",
+          "conversation": [],
           "summary": { "title": "Comment", "items": [], "comment": "Make this shorter." },
           "targets": [{ "id": "headline", "text": "Show your agent what you mean" }],
           "changes": [],
@@ -273,6 +277,9 @@
         {
           "id": "edit-id",
           "tool": "text-edit",
+          "draftVersion": 1,
+          "state": "processing",
+          "conversation": [],
           "summary": {
             "title": "Text edit",
             "items": [{ "label": "Text", "oldValue": "Ship your next idea faster.", "value": "Plan and launch in one place." }],
@@ -287,6 +294,9 @@
         {
           "id": "form-id",
           "tool": "form",
+          "draftVersion": 1,
+          "state": "processing",
+          "conversation": [],
           "summary": {
             "title": "Build interactive plan",
             "items": [

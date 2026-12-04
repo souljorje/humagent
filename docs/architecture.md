@@ -1,6 +1,6 @@
 # Architecture
 
-Humagent adds a feedback layer to a local page. The owner sends feedback from the page. The agent applies it to the source and reports outcomes.
+Humagent adds a feedback layer to a local page. The owner sends feedback from the page. The agent applies the feedback to the source and reports item states.
 
 ## Runtime
 
@@ -48,22 +48,23 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 ## Feedback lifecycle
 
-```mermaid
-flowchart LR
-    Interaction -->|Confirm in Collect| Draft
-    Interaction -->|Confirm in Live| Submission[Durable submission]
-    Draft -->|Send| Submission
-    Submission -->|Agent acquires work| Receipt[Receipt for one processing attempt]
-    Receipt -->|Agent reports| Outcome[Review and instruction outcomes]
-    Outcome -->|Owner or agent cleans| Removed[Reported work removed]
-```
+An artifact keeps its ID across source bindings. Accepted items keep their original context and content. Related reviews carry their own context.
 
-- An artifact has a stable ID and one current source binding. Rebinding preserves existing review context and retires access on the old origin.
-- Every review keeps its captured source, page, revision, and targets. The runtime stores no source snapshot.
-- A submission stores its operation ID and revision. It retains enough information to recognize the same acceptance request.
-- A processing attempt owns its receipts until release or transfer. A receipt identifies its reviews and any instruction that needs an outcome.
-- Owner views and agent queries project the durable record. A new connection receives the current state.
-- See [command and storage rules](reference.md#commands) for processing and cleanup.
+| Operation | Actor | Precondition | Result | Errors |
+| --- | --- | --- | --- | --- |
+| Send, Live Confirm | Owner | Current draft versions or captured interaction | Accept Queued items durably. | `STALE_DRAFT`, `STALE_MODE`, `OPERATION_CONFLICT` |
+| Wait | Agent | Free artifact or current attempt | Acquire the next tranche of Queued items. An explicit same-attempt wait can resume a held receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT` |
+| Withdraw | Owner | Queued item with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `ITEM_NOT_FOUND` |
+| Respond | Agent | Current attempt holds or held the item | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
+| Report | Agent | Current attempt and receipt for this acquisition. A current attempt can omit the receipt for an external block. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. Identical final decisions keep their time. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
+| Wait with `--done` | Agent | Current receipt | Complete only Processing items from that acquisition. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item for its next acquisition. | `STALE_ACTION`, `OPERATION_CONFLICT`, `ITEM_NOT_FOUND` |
+| Release, transfer | Agent | Current attempt | Release requeues Processing items. Transfer puts them in fresh receipts under the replacement attempt. Both fence old receipts. | `STALE_ATTEMPT` |
+| View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | `FORBIDDEN`, `NOT_FOUND` |
+| Expire, Clear completed, clean | Runtime, owner, agent respectively | Deadline reached, Completed, or terminal respectively | Remove eligible detail and obsolete receipt memberships. Preserve applicable instructions. | Storage errors |
+| Replay Send, Live Confirm, Reply | Owner | Retained operation or ID in the removed-detail FIFO | Equal retained intent returns an acknowledgment. A FIFO hit returns `already-processed`. After eviction, Send versions are spent, the browser only checks Live acceptance, and a Reply's original block is gone. | `OPERATION_CONFLICT` for changed retained intent |
+
+The runtime stores the 1,000 most recently removed operation IDs per artifact. Completed, Failed, and Withdrawn are terminal. See [retention and cleanup](reference.md#server-and-storage).
 
 ## Plugin interactions
 

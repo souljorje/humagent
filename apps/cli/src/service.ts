@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { PROTOCOL_VERSION } from '@humagent/contracts/wire';
 import { connect } from '@humagent/local/client';
+import { completedRetentionMs } from '@humagent/local/retention';
 import { version } from '@humagent/local/version';
 import { ensure } from '@humagent/shared';
 
@@ -20,6 +21,7 @@ async function poll<T>(check: () => Promise<T | null>, attempts: number) {
   return null;
 }
 async function startServer(directory: string) {
+  completedRetentionMs();
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const logFile = path.join(directory, 'server.log');
   const log = fs.openSync(logFile, 'a', 0o600);

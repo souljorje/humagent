@@ -82,7 +82,7 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     notes: 'Latest note',
   });
 
-  const report = (review: string, state: string, note: string) =>
+  const report = (review: string, state: string, response: string) =>
     humagent
       .run(
         'report',
@@ -95,8 +95,9 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
         review,
         '--state',
         state,
-        '--note',
-        note,
+        '--response-text',
+        response,
+        ...(state === 'blocked' ? ['--action', 'human'] : []),
       )
       .result();
   await report(reviews.comment.id, 'completed', 'Aligned.');

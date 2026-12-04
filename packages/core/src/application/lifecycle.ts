@@ -11,6 +11,7 @@ import type { ApplicationPorts, ArtifactStorage, Waiters } from './ports';
 export function status(
   ports: {
     readonly roles: Roles;
+    now(): number;
     readonly storage: Pick<ArtifactStorage, 'load' | 'scan'>;
     readonly waiters: Pick<Waiters, 'current'>;
   },
@@ -79,7 +80,8 @@ function releaseAttempt(
     {
       type: 'release',
       attempt,
-      to,
+      replacement:
+        to === undefined ? undefined : { id: to, receipt: ports.ids.next() },
     },
   );
   ports.waiters.current(artifact)?.resolve({ status: 'interrupted', artifact });
@@ -114,7 +116,7 @@ export function query(
   { artifact, ...filter }: Input<'query'>,
 ) {
   authorize(ports, 'query', actor);
-  return queryView(getArtifact(ports, artifact), filter);
+  return queryView(getArtifact(ports, artifact), filter, ports.now());
 }
 
 export function stop(ports: ApplicationPorts, actor: Actor) {

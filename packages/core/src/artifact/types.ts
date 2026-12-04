@@ -2,7 +2,7 @@ import type { Input } from '@humagent/contracts/operations';
 import type {
   Artifact,
   Delivery,
-  Outcome,
+  ItemSelector,
   Source,
 } from '@humagent/contracts/schemas';
 
@@ -20,9 +20,10 @@ export type ArtifactDetails = Pick<
   'id' | 'title' | 'source' | 'sessionKey' | 'createdAt'
 >;
 
-export type Report = Omit<Input<'report'>, 'artifact' | keyof Outcome> & {
-  readonly outcome: Outcome;
-};
+type AgentItemInput<K extends 'report' | 'respond'> = Omit<
+  Input<K>,
+  'artifact' | 'review' | 'instruction'
+> & { readonly item: ItemSelector; readonly responseId: string };
 
 type Transitions =
   | ({ readonly type: 'saveDraft'; readonly id: string } & Input<'saveDraft'>)
@@ -41,10 +42,22 @@ type Transitions =
       readonly type: 'complete';
       readonly receipt: string;
       readonly attempt?: string;
+      readonly retentionMs: number;
     }
-  | ({ readonly type: 'report' } & Report)
-  | ({ readonly type: 'release' } & Pick<Input<'release'>, 'attempt'> &
-      Partial<Pick<Input<'transfer'>, 'to'>>)
+  | ({
+      readonly type: 'report';
+      readonly retentionMs: number;
+    } & AgentItemInput<'report'>)
+  | ({ readonly type: 'respond' } & AgentItemInput<'respond'>)
+  | ({ readonly type: 'reply' } & Input<'reply'>)
+  | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
+  | { readonly type: 'expire' }
+  | ({ readonly type: 'release' } & Pick<Input<'release'>, 'attempt'> & {
+        readonly replacement?: {
+          readonly id: string;
+          readonly receipt: string;
+        };
+      })
   | ({ readonly type: 'end' } & Pick<Input<'end'>, 'discard'>)
   | {
       readonly type: 'clean';
@@ -65,6 +78,7 @@ export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
 
 export interface Result {
   readonly artifact: Artifact | null;
+  readonly alreadyProcessed?: true;
   readonly reviewId?: string;
   readonly submission?: string;
   readonly delivery?: FeedbackDelivery;

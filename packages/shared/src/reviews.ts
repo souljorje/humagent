@@ -1,10 +1,20 @@
 import type { Json } from './json';
 
-export const OUTCOME_LABELS = {
-  completed: 'Completed',
+export const ITEM_LABELS = {
+  queued: 'Queued',
+  processing: 'Processing',
   blocked: 'Blocked',
+  completed: 'Completed',
   failed: 'Failed',
+  withdrawn: 'Withdrawn',
 } as const;
+
+export const ITEM_STATES = Object.keys(
+  ITEM_LABELS,
+) as (keyof typeof ITEM_LABELS)[];
+export const REPORT_STATES = ['completed', 'failed', 'blocked'] as const;
+export const ACTIONS = ['human', 'external'] as const;
+export const ALREADY_PROCESSED = 'already-processed';
 
 export const FEEDBACK_MODES = ['collect', 'live'] as const;
 

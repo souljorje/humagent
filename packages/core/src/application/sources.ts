@@ -10,11 +10,10 @@ import { isArtifactId } from '@humagent/shared';
 import {
   type Artifact,
   createArtifact,
-  hasItems,
+  hasPendingItems,
+  hasUnfinishedReceipts,
   nextAttemptId,
-  pendingItems,
 } from '#artifact';
-import { hasUnfinishedReceipts } from '#artifact/views';
 import { ensure, INACTIVE_ATTEMPT, OperationError } from '#errors';
 
 import { type Actor, authorize } from './access';
@@ -196,12 +195,7 @@ function startListening(
   opened?: OpenedArtifact,
 ): Wait {
   const { id } = artifact;
-  if (
-    artifact.ended &&
-    !artifact.submissions.some((submission) =>
-      hasItems(pendingItems(submission)),
-    )
-  )
+  if (artifact.ended && !hasPendingItems(artifact))
     return resultOf({ status: 'ended', artifact: id });
   const activeAttempt = attempt ?? nextAttemptId(artifact, ports.ids.next());
   const { artifact: current } = change(ports, artifact, {

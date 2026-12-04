@@ -32,13 +32,19 @@ export function ownerArtifact(ports: ApplicationPorts, actor: Owner) {
   return artifact;
 }
 
-export function ownerSnapshot(artifact: Artifact): OwnerSnapshot {
-  return { version: artifact.version, artifact: ownerView(artifact) };
+export function ownerSnapshot(
+  ports: Pick<ApplicationPorts, 'now'>,
+  artifact: Artifact,
+): OwnerSnapshot {
+  return {
+    version: artifact.version,
+    artifact: ownerView(artifact, ports.now()),
+  };
 }
 
 export function view(ports: ApplicationPorts, actor: Actor) {
   authorize(ports, 'view', actor);
-  return ownerSnapshot(ownerArtifact(ports, actor));
+  return ownerSnapshot(ports, ownerArtifact(ports, actor));
 }
 
 function liveSnapshot(
@@ -46,7 +52,7 @@ function liveSnapshot(
   artifact: Artifact,
 ): LiveSnapshot {
   return {
-    ...ownerSnapshot(artifact),
+    ...ownerSnapshot(ports, artifact),
     agent: agentState(artifact, !!ports.waiters.current(artifact.id)),
   };
 }
@@ -61,7 +67,7 @@ export function publish(ports: ApplicationPorts, artifact: Artifact) {
   ports.notifications.publish(artifact.id, liveSnapshot(ports, artifact));
 }
 
-export function sweepIdle(ports: ApplicationPorts) {
+export function sweepArtifacts(ports: ApplicationPorts) {
   const at = ports.now();
   for (const artifact of ports.storage.scan().artifacts) {
     const { id } = artifact;
@@ -69,8 +75,10 @@ export function sweepIdle(ports: ApplicationPorts) {
       !isIdleExpired(artifact, at) ||
       ports.waiters.current(id) ||
       ports.notifications.viewing(id)
-    )
+    ) {
+      change(ports, artifact, { type: 'expire' });
       continue;
+    }
     ports.storage.remove(artifact);
     ports.notifications.retire(id);
   }

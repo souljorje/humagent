@@ -2,6 +2,7 @@ import {
   type Artifact,
   ARTIFACT_FORMAT,
   artifactFile,
+  type ItemLifecycle,
 } from '@humagent/contracts/schemas';
 import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';
@@ -14,17 +15,52 @@ function unique(values: readonly string[]) {
   return new Set(values).size === values.length;
 }
 
+function validateConversation({ conversation, decision }: ItemLifecycle) {
+  const responses = new Set<string>();
+  for (const entry of conversation) {
+    if (entry.kind === 'response') {
+      ensure(!responses.has(entry.id), 'Duplicate stored response ID');
+      responses.add(entry.id);
+    } else ensure(responses.has(entry.block), 'Invalid stored clarification');
+  }
+  ensure(
+    decision?.state !== 'blocked' || responses.has(decision.block),
+    'Invalid stored requested action',
+  );
+}
+
 function validateReferences({
   drafts,
   submissions,
   attempt,
   attemptGeneration,
+  removedOperations,
 }: Artifact) {
-  const bySubmission = new Map(submissions.map((item) => [item.id, item]));
-  const reviews = [...drafts, ...submissions.flatMap(({ reviews }) => reviews)];
+  const reviews = new Map(
+    submissions.flatMap(({ reviews }) =>
+      reviews.map(({ id, lifecycle }) => [id, lifecycle] as const),
+    ),
+  );
+  const instructions = new Map(
+    submissions.map(
+      ({ id, instruction }) => [id, instruction?.lifecycle] as const,
+    ),
+  );
+  const lifecycles = [...reviews.values(), ...instructions.values()].filter(
+    (item) => item !== undefined,
+  );
+  const operations = [...removedOperations, ...submissions.map(({ id }) => id)];
+  for (const lifecycle of lifecycles) {
+    validateConversation(lifecycle);
+    for (const entry of lifecycle.conversation)
+      if (entry.kind === 'clarification') operations.push(entry.operation);
+  }
   ensure(
-    unique(reviews.map(({ id }) => id)) &&
-      bySubmission.size === submissions.length &&
+    unique([
+      ...drafts.map(({ id }) => id),
+      ...submissions.flatMap(({ reviews }) => reviews.map(({ id }) => id)),
+    ]) &&
+      unique(operations) &&
       (!attempt ||
         (attemptGeneration > 0 &&
           attempt.id.startsWith(`${attemptGeneration}-`) &&
@@ -34,20 +70,18 @@ function validateReferences({
   );
   for (const receipt of attempt?.receipts ?? []) {
     ensure(
-      receipt.items.length &&
-        unique(receipt.items.map(({ submission }) => submission)),
+      unique(receipt.items.map(({ kind, id }) => kind + ':' + id)),
       INVALID_RECEIPT_MEMBERSHIP,
     );
-    for (const item of receipt.items) {
-      const submission = bySubmission.get(item.submission);
-      const ids = new Set(submission?.reviews.map(({ id }) => id));
+    for (const { kind, id, round } of receipt.items) {
+      const lifecycle = (kind === 'review' ? reviews : instructions).get(id);
       ensure(
-        submission &&
-          unique(item.reviews) &&
-          item.reviews.every((id) => ids.has(id)) &&
-          (item.reviews.length || item.instruction) &&
-          (!item.instruction ||
-            (submission.instruction && !submission.instruction.cleared)),
+        lifecycle &&
+          lifecycle.acquiredBy === attempt?.id &&
+          round <=
+            lifecycle.conversation.filter(
+              ({ kind }) => kind === 'clarification',
+            ).length,
         INVALID_RECEIPT_MEMBERSHIP,
       );
     }

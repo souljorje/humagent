@@ -1,18 +1,18 @@
 import {
   AGENT_STATES,
+  ALREADY_PROCESSED,
   FEEDBACK_MODES,
   hasValidChangeTargets,
   isArtifactId,
+  ITEM_STATES,
   type Json,
-  OUTCOME_LABELS,
+  LIMITS,
+  REPORT_STATES,
 } from '@humagent/shared';
 import * as z from 'zod/mini';
 
 import type { Infer } from './infer';
 
-const outcomeStates = Object.keys(
-  OUTCOME_LABELS,
-) as (keyof typeof OUTCOME_LABELS)[];
 const sourceBinding = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('file'),
@@ -26,18 +26,85 @@ const sourceBinding = z.discriminatedUnion('kind', [
     host: z.string(),
   }),
 ]);
-export const outcomeState = z.enum(outcomeStates);
-const outcome = z.strictObject({
-  state: outcomeState,
-  note: z.optional(z.string()),
+export const identifier = z
+  .string()
+  .check(z.refine(isArtifactId, 'Invalid identifier'));
+
+export const itemState = z.enum(ITEM_STATES);
+export const reportState = z.enum(REPORT_STATES);
+export const operationId = z
+  .string()
+  .check(z.minLength(1), z.maxLength(LIMITS.key));
+const count = z.int().check(z.nonnegative());
+export const itemSelector = z.strictObject({
+  kind: z.enum(['review', 'instruction']),
+  id: z.string().check(z.minLength(1), z.maxLength(LIMITS.key)),
 });
+const response = z.strictObject({
+  kind: z.literal('response'),
+  id: identifier,
+  attempt: z.string(),
+  at: z.int(),
+  text: z.string(),
+});
+export const blockToken = identifier;
+const clarification = z.strictObject({
+  kind: z.literal('clarification'),
+  operation: operationId,
+  block: blockToken,
+  at: z.int(),
+  text: z.string(),
+});
+const conversation = z.array(
+  z.discriminatedUnion('kind', [response, clarification]),
+);
+const requestedAction = z.strictObject({
+  block: blockToken,
+  humanRequired: z.boolean(),
+});
+const at = z.int();
+const decision = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('blocked'), at, ...requestedAction.shape }),
+  z.strictObject({
+    state: z.literal('completed'),
+    at,
+    expiresAt: at,
+    resumedBy: z.optional(z.string()),
+  }),
+  z.strictObject({
+    state: z.literal('failed'),
+    at,
+    resumedBy: z.optional(z.string()),
+  }),
+  z.strictObject({ state: z.literal('withdrawn'), at }),
+]);
+const lifecycle = z.strictObject({
+  acquiredBy: z.optional(identifier),
+  conversation,
+  decision: z.optional(decision),
+});
+const itemProjection = z.object({
+  state: itemState,
+  conversation,
+  decidedAt: z.optional(at),
+  expiresAt: z.optional(at),
+  responseText: z.optional(z.string()),
+  requestedAction: z.optional(z.extend(requestedAction, { text: z.string() })),
+});
+export type ItemSelector = Infer<typeof itemSelector>;
+export type ItemState = Infer<typeof itemState>;
+export type ItemProjection = Infer<typeof itemProjection>;
+export type ItemLifecycle = Infer<typeof lifecycle>;
+export type Clarification = Infer<typeof clarification>;
+
 export const feedbackMode = z.enum(FEEDBACK_MODES);
 export const draftVersion = z.strictObject({
   id: z.string(),
   version: z.int().check(z.positive()),
 });
 export const acceptance = z.strictObject({
-  operation: z.string().check(z.minLength(1)),
+  operation: operationId,
+  page: z.string().check(z.minLength(1)),
   revision: z.string().check(z.minLength(1)),
   checked: z.readonly(z.array(draftVersion)),
   instructionVersion: z.int().check(z.nonnegative()),
@@ -134,13 +201,9 @@ const draftContent = z.extend(reviewContent, {
 });
 const savedReview = draftContent.check(z.refine(hasValidChangeTargets));
 const acceptedContent = z.extend(draftContent, {
-  outcome: z.optional(outcome),
+  lifecycle,
 });
 const acceptedReview = acceptedContent.check(z.refine(hasValidChangeTargets));
-
-export const identifier = z
-  .string()
-  .check(z.refine(isArtifactId, 'Invalid identifier'));
 
 export type Source = Infer<typeof sourceBinding>;
 export type Target = Infer<typeof target>;
@@ -152,19 +215,17 @@ export type ReviewInput = Infer<typeof reviewInput>;
 export type Review = Infer<typeof review>;
 export type SavedReview = Infer<typeof savedReview>;
 export type AcceptedReview = Infer<typeof acceptedReview>;
-export type Outcome = Infer<typeof outcome>;
-export type OutcomeState = Infer<typeof outcomeState>;
 export type MarkerPosition = Infer<typeof marker>;
 export type { Json, ObjectValue } from '@humagent/shared';
 
 const ids = z.readonly(z.array(z.string()));
-const count = z.int().check(z.gte(0));
 const submission = z.readonly(
   z.strictObject({
     id: acceptance.shape.operation,
     revision: acceptance.shape.revision,
+    page: acceptance.shape.page,
     intent: z.union([
-      z.omit(acceptance, { operation: true, revision: true }),
+      z.omit(acceptance, { operation: true, revision: true, page: true }),
       z.strictObject({
         kind: z.literal('live'),
         previous: z.optional(draftVersion),
@@ -175,28 +236,18 @@ const submission = z.readonly(
     instruction: z.optional(
       z.strictObject({
         text: z.string().check(z.minLength(1)),
-        outcome: z.optional(outcome),
-        cleared: z.optional(z.literal(true)),
+        lifecycle: z.optional(lifecycle),
       }),
     ),
   }),
 );
-const receipt = z.readonly(
-  z.strictObject({
-    id: z.string(),
-    items: z.readonly(
-      z.array(
-        z.readonly(
-          z.strictObject({
-            submission: z.string(),
-            reviews: ids,
-            instruction: z.boolean(),
-          }),
-        ),
-      ),
-    ),
-  }),
-);
+const membership = z.extend(itemSelector, { round: count });
+const receipt = z.strictObject({
+  id: z.string(),
+  items: z
+    .array(membership)
+    .check(z.minLength(1), z.maxLength(LIMITS.feedbackPerReceipt)),
+});
 
 const processingAttempt = z.readonly(
   z.strictObject({
@@ -220,13 +271,16 @@ const storedArtifact = z.readonly(
     instruction: z.string(),
     instructionVersion: count,
     submissions: z.readonly(z.array(submission)),
+    removedOperations: z
+      .array(operationId)
+      .check(z.maxLength(LIMITS.removedOperations)),
     attempt: z.optional(processingAttempt),
     attemptGeneration: count,
     changeOrder: count,
   }),
 );
 
-export const ARTIFACT_FORMAT = 10;
+export const ARTIFACT_FORMAT = 11;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,
@@ -265,13 +319,17 @@ export type AttemptConflict = Infer<typeof attemptConflict>;
 
 export const errorBody = z.object({ error: z.string(), message: z.string() });
 
+const submittedReview = z.safeExtend(review, {
+  draftVersion: draftContent.shape.draftVersion,
+});
 const feedbackBatch = z.object({
   id: z.string(),
   revision: z.string(),
   source: sourceBinding,
   instruction: z.optional(z.string()),
-  reportInstruction: z.boolean(),
-  reviews: z.readonly(z.array(review)),
+  page: z.string(),
+  instructionItem: z.optional(itemProjection),
+  reviews: z.array(z.safeExtend(submittedReview, itemProjection.shape)),
 });
 
 const openOnlyResult = z.extend(opened, { status: z.literal('opened') });
@@ -322,35 +380,66 @@ const artifactView = z.object({
   instruction: z.string(),
   source,
 });
-const progress = z.object({ total: count, reported: count });
-const instructionResult = z.object({
+const progress = z.object({
+  total: count,
+  queued: count,
+  processing: count,
+  blocked: count,
+  completed: count,
+  failed: count,
+  withdrawn: count,
+  needsAttention: count,
+  waiting: count,
+});
+const instructionResult = z.extend(itemProjection, {
   submission: z.string(),
   instruction: z.string(),
-  outcome: z.optional(outcome),
+  page: z.string(),
+  revision: z.string(),
+  source: sourceBinding,
 });
 const sentReview = z.extend(
-  z.omit(acceptedContent, { local: true, confirmationId: true, key: true }),
-  { submission: z.string() },
+  z.omit(draftContent, { local: true, confirmationId: true, key: true }),
+  {
+    ...itemProjection.shape,
+    submission: z.string(),
+    instruction: z.optional(z.string()),
+  },
 );
+const sentFeedback = z.object({
+  id: z.string(),
+  reviewIds: ids,
+  revision: z.string(),
+  progress,
+});
 const ownerView = z.extend(artifactView, {
   mode: feedbackMode,
   instructionVersion: count,
   progress,
+  submissions: z.array(sentFeedback),
   instructions: z.array(instructionResult),
   pending: z.array(savedReview),
   sent: z.array(sentReview),
 });
 export const ownerSnapshot = z.object({ version: count, artifact: ownerView });
 export const reviewReply = z.extend(ownerSnapshot, { reviewId: z.string() });
-export const sendReply = z.extend(ownerSnapshot, { submission: z.string() });
-
-const sentFeedback = z.object({
-  id: z.string(),
-  reviewIds: ids,
-  revision: z.string(),
-  status: z.enum(['queued', 'delivered', 'reported']),
-  progress,
+const processed = z.extend(ownerSnapshot, {
+  status: z.literal(ALREADY_PROCESSED),
 });
+const accepted = { status: z.literal('accepted') };
+export const confirmReply = z.discriminatedUnion('status', [
+  z.extend(reviewReply, accepted),
+  processed,
+]);
+export const sendReply = z.discriminatedUnion('status', [
+  z.extend(ownerSnapshot, { ...accepted, submission: z.string() }),
+  processed,
+]);
+export const clarificationReply = z.discriminatedUnion('status', [
+  z.extend(ownerSnapshot, accepted),
+  processed,
+]);
+
 const agentState = z.enum(AGENT_STATES);
 export const agentView = z.extend(artifactView, {
   pending: z.array(
@@ -363,6 +452,7 @@ export const agentView = z.extend(artifactView, {
   ),
   sent: z.array(sentFeedback),
   agent: agentState,
+  progress,
   attempt: z.optional(z.string()),
 });
 export const endedView = z.extend(agentView, { ended: z.literal(true) });
@@ -380,20 +470,19 @@ export const statusResult = z.union([
     errors: z.array(artifactReadError),
   }),
 ]);
-const queryItem = z.object({
+const queryItem = z.extend(itemProjection, {
+  item: itemSelector,
   submission: z.string(),
+  page: z.string(),
   revision: z.string(),
   source: sourceBinding,
   instruction: z.optional(z.string()),
-  instructionOutcome: z.optional(outcome),
-  review: z.optional(review),
-  outcome: z.optional(outcome),
+  review: z.optional(submittedReview),
 });
 export const queryResult = z.object({
   items: z.array(queryItem),
   next: z.optional(z.string()),
 });
-export const queryState = z.enum([...outcomeStates, 'pending']);
 export const cleanResult = z.object({ removed: count });
 export const stopResult = z.object({ stopped: z.literal(true) });
 

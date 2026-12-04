@@ -1,4 +1,4 @@
-import { ensure } from '@humagent/shared';
+import { ACTIONS, ensure } from '@humagent/shared';
 import {
   type AnySchema,
   asyncIteratorObject,
@@ -17,17 +17,22 @@ import type { Infer, ReadonlyData } from './infer';
 import {
   acceptance,
   agentView,
+  blockToken,
   checkedJson,
+  clarificationReply,
   cleanResult,
+  confirmReply,
   draftVersion,
   endedView,
   feedbackMode,
   identifier,
+  itemSelector,
+  itemState,
   marker,
-  outcomeState,
+  operationId,
   ownerSnapshot,
   queryResult,
-  queryState,
+  reportState,
   reviewInput,
   reviewReply,
   sendReply,
@@ -101,6 +106,18 @@ function capability<S extends z.ZodMiniObject, O extends AnySchema>(
     .meta(describe({ description, cli: cli && cliMetadata(input.shape, cli) }));
 }
 
+const agentItem = {
+  review: z
+    .optional(itemSelector.shape.id)
+    .check(z.meta({ description: 'Review ID' })),
+  instruction: z
+    .optional(itemSelector.shape.id)
+    .check(z.meta({ description: 'Submission ID for an instruction' })),
+};
+const responseText = nonempty().check(
+  z.meta({ description: 'Response text for the owner' }),
+);
+
 export const contract = oc.errors(rpcErrors).router({
   wait: capability(
     z.strictObject({
@@ -154,7 +171,7 @@ export const contract = oc.errors(rpcErrors).router({
   clean: capability(
     z.strictObject({ artifact: z.optional(artifact()) }),
     reply(cleanResult),
-    'Remove reported work and empty ended artifacts.',
+    'Remove terminal items and empty ended artifacts.',
     { positional: 'artifact' },
   ),
   rebind: capability(
@@ -169,26 +186,37 @@ export const contract = oc.errors(rpcErrors).router({
     'Bind an artifact to a new source.',
     { positional: 'artifact' },
   ),
+  respond: capability(
+    z.strictObject({
+      artifact: artifact(),
+      attempt: attempt(),
+      ...agentItem,
+      responseText,
+    }),
+    reply(agentView),
+    'Append a text response to an acquired item.',
+    { positional: 'artifact' },
+  ),
   report: capability(
     z.strictObject({
       artifact: artifact(),
       attempt: attempt(),
-      receipt: identifier.check(z.meta({ description: 'Receipt ID' })),
-      review: z
+      receipt: z
         .optional(identifier)
-        .check(z.meta({ description: 'Review ID' })),
-      instruction: z
-        .optional(identifier)
-        .check(
-          z.meta({ description: 'Submission ID for an instruction outcome' }),
-        ),
-      state: outcomeState.check(z.meta({ description: 'Outcome to report' })),
-      note: z
-        .optional(z.string())
-        .check(z.meta({ description: 'Note for the owner' })),
+        .check(z.meta({ description: 'Current receipt ID' })),
+      ...agentItem,
+      state: reportState.check(z.meta({ description: 'Decision to report' })),
+      responseText: z
+        .optional(responseText)
+        .check(z.meta({ description: 'Response text for the owner' })),
+      action: z.optional(z.enum(ACTIONS)).check(
+        z.meta({
+          description: 'Who must act before blocked work can resume',
+        }),
+      ),
     }),
     reply(agentView),
-    'Report an outcome for one review or instruction in a receipt.',
+    'Report a decision for one item.',
     { positional: 'artifact' },
   ),
   transfer: capability(
@@ -219,8 +247,8 @@ export const contract = oc.errors(rpcErrors).router({
         .optional(identifier)
         .check(z.meta({ description: 'Filter by tool ID' })),
       state: z
-        .optional(queryState)
-        .check(z.meta({ description: 'Filter by outcome or pending work' })),
+        .optional(itemState)
+        .check(z.meta({ description: 'Filter by item state' })),
       limit: z
         .optional(pageNumber)
         .check(
@@ -257,7 +285,7 @@ export const contract = oc.errors(rpcErrors).router({
       previous: z.optional(draftVersion),
       review: reviewInput,
     }),
-    reply(reviewReply),
+    reply(confirmReply),
     'Confirm one interaction in the current feedback mode.',
   ),
   setMode: capability(
@@ -280,10 +308,25 @@ export const contract = oc.errors(rpcErrors).router({
     reply(sendReply),
     'Accept the selected draft versions and applicable instruction.',
   ),
+  withdraw: capability(
+    z.strictObject({ item: itemSelector }),
+    reply(ownerSnapshot),
+    'Withdraw a queued item before its first acquisition.',
+  ),
+  reply: capability(
+    z.strictObject({
+      operation: operationId,
+      item: itemSelector,
+      block: blockToken,
+      text: nonempty(),
+    }),
+    reply(clarificationReply),
+    'Answer a human requested action and queue the same item.',
+  ),
   clearCompleted: capability(
     z.strictObject({}),
     reply(ownerSnapshot),
-    'Clear Completed outcomes from this artifact.',
+    'Clear Completed items from this artifact.',
   ),
   view: capability(
     z.strictObject({}),

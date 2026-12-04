@@ -285,6 +285,7 @@ test('receipts fence processing and complete only their named work', async () =>
     return {
       operation: crypto.randomUUID(),
       revision: 'revision',
+      page: '/',
       checked: [],
       instructionVersion: artifact.instructionVersion,
     };
@@ -299,7 +300,11 @@ test('receipts fence processing and complete only their named work', async () =>
   const first = await take();
   assert.deepEqual(first.feedback[0]?.reviews, []);
   const second = await client.send(await sendInput('Second'));
-  assert.equal((await client.send(input)).submission, accepted.submission);
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(second.status, 'accepted');
+  const replay = await client.send(input);
+  assert.equal(replay.status, 'accepted');
+  assert.equal(replay.submission, accepted.submission);
   await assert.rejects(
     client.send({ ...input, revision: 'other' }),
     refused('OPERATION_CONFLICT'),
@@ -324,8 +329,5 @@ test('receipts fence processing and complete only their named work', async () =>
   const replacement = await take(to);
   assert.equal(replacement.feedback[0]?.id, second.submission);
   await complete(replacement.receipt);
-  assert.deepEqual((await client.view({})).artifact.progress, {
-    total: 2,
-    reported: 2,
-  });
+  assert.equal((await client.view({})).artifact.progress.completed, 2);
 });

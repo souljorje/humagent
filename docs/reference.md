@@ -19,36 +19,42 @@ humagent wait ARTIFACT --done RECEIPT --no-wait
 
 Use `--no-open` to open the URL yourself. Use `--no-wait` to open the page without a processing claim. Use `--network` when you first bind trusted HTML that needs external resources.
 
-Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to resume the current attempt. Any other explicit ID returns `STALE_ATTEMPT`. The attempt can acquire queued work and resume unfinished receipts. Check the receipt and review IDs before you repeat a consequential action.
+Wait without `--attempt` to claim a free artifact. Use `--attempt ATTEMPT` to resume the current attempt. Any other explicit ID returns `STALE_ATTEMPT`. Each wait takes up to 100 Queued items. When the queue is empty, an explicit wait can resume a Processing receipt. Check the receipt and review IDs before you repeat a consequential action.
 
-`--done RECEIPT` reports **Completed** for each remaining item in the receipt. The command waits again with the receipt's attempt. Add `--no-wait` to exit after the report.
+`--done RECEIPT` reports **Completed** for the Processing items in that receipt acquisition. The command waits again with the receipt's attempt. Add `--no-wait` to exit after the report.
 
 | Result | Action |
 | --- | --- |
 | `opened` | Use the private URL from the result. The command exited after opening the page with `--no-wait`. |
-| `feedback` | Process the named work and report its outcomes. |
+| `feedback` | Process the items and report their states. |
 | `completed` | The command reported the receipt with `--done` and `--no-wait`. |
 | `ended` | Stop waiting. An ended artifact can still have queued work. |
 | `interrupted` | Check the current attempt before you resume. |
 
-### Processing and outcomes
+### Item processing
 
 ```sh
 humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state completed
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state blocked --note 'Which wording?'
-humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --instruction SUBMISSION --state failed --note 'Source unavailable.'
+humagent respond ARTIFACT --attempt ATTEMPT --review REVIEW --response-text 'Checking the source.'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --review REVIEW --state blocked --action human --response-text 'Which wording?'
+humagent report ARTIFACT --attempt ATTEMPT --receipt RECEIPT --instruction SUBMISSION --state failed --response-text 'Source unavailable.'
+humagent report ARTIFACT --attempt ATTEMPT --review REVIEW --state completed
 humagent release ARTIFACT --attempt ATTEMPT
 humagent transfer ARTIFACT --from ATTEMPT --to NEW_ATTEMPT --home DATA_DIRECTORY
 humagent query ARTIFACT --tool comment --state blocked --limit 10
 ```
 
-Use either `--review REVIEW` or `--instruction SUBMISSION` per report. Use the receipt's attempt. Outcome states are **Completed**, **Blocked**, and **Failed**.
+Use either `--review REVIEW` or `--instruction SUBMISSION` for `respond` and `report`. Use the current attempt. `respond` appends a response to an item that attempt acquired. It keeps the item's state.
+
+A Blocked report requires `--response-text` and `--action human|external`. Human actions count under `progress.needsAttention`. External actions count under `progress.waiting`. Other reports accept optional response text.
+
+A human reply requeues the item. Use `wait` to get its next receipt. For an external block, the current attempt can report by item ID without `--receipt`. The last example uses this exception.
 
 A CLI wait conflict includes `artifact`, `attempt`, `unfinishedReceipts`, and `waiting` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
 
-Release returns unfinished work to the queue. Transfer also assigns the next attempt. Both invalidate the old receipts. The runtime advances a generation at each claim or transfer.
+Release returns Processing items to Queued. Transfer moves Processing items to fresh receipts under the next attempt. Both invalidate the old receipts. The runtime advances a generation at each claim or transfer.
 
-`query` returns up to 25 items by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Each result keeps the submission ID, source, revision, and applicable instruction. A review also keeps its own capture context.
+`query` returns up to 25 items by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Filter by `queued`, `processing`, `blocked`, `completed`, `failed`, or `withdrawn`. Each item includes its captured context, state, conversation, and any requested action. The conversation lists responses and clarifications in append order.
 
 ### Demo
 
@@ -62,11 +68,11 @@ humagent wait ARTIFACT --home .local/demo --no-open
 2. Double-click a different heading. Save a text edit.
 3. Enter an **Instruction**. Select **Send**. Close the tab.
 4. Stop the runtime with the second command. Run the third command with the demo's artifact ID.
-5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment. Report **Blocked** for the text edit.
+5. Use the delivery's receipt and review IDs with `report`. Report **Completed** for the Comment. Report **Blocked** for the text edit with `--action human --response-text 'Which wording should I use?'`.
 6. Report the instruction with `--done RECEIPT --no-wait`. Use the same data directory.
 7. Run the demo command again. Open **Give feedback** and inspect **Outcomes**.
-8. Open the **Blocked** result. Choose **Reply with review**. Save the reply. Select **Send**.
-9. Choose **Clear completed**. Run `clean ARTIFACT` with the same data directory to remove the other reported results.
+8. Open the **Blocked** result. Choose **Reply with review** to add a related correction. Save the correction and select **Send**.
+9. Choose **Clear completed**. Run `clean ARTIFACT` with the same data directory to remove any remaining Failed or Withdrawn items.
 
 The demo preserves existing files under `demos/VERSION` in the data directory.
 
@@ -97,23 +103,28 @@ humagent stop
 humagent server --port N
 ```
 
-`status` reports the runtime, protocol, and artifacts. When the runtime is stopped, `status` reads artifacts from disk and leaves the runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
+`status` reports the runtime, protocol, artifacts, and counts for each item state. When the runtime is stopped, `status` reads artifacts from disk and leaves the runtime stopped. `rebind` changes the source and session key. Use `wait ARTIFACT --no-wait` to get the new private URL. Existing reviews keep their source and revision.
 
 `end` marks the artifact ended and releases its waiting stream. Add `--discard` to remove drafts and the draft instruction. Accepted work remains. Run `wait ARTIFACT --no-wait` to reopen it for review. Run `wait ARTIFACT` to claim and process accepted work while it stays ended.
 
-`clean` removes reported work and empty ended artifacts. It keeps queued work and active claims. `stop` keeps saved artifacts.
+`clean` removes Completed, Failed, and Withdrawn items and empty ended artifacts. It keeps Queued, Processing, and Blocked items and active claims. `stop` keeps saved artifacts.
 
 | Setting | Meaning |
 | --- | --- |
 | `--home PATH` | Data directory for this command |
 | `HUMAGENT_HOME` | Default data directory, otherwise `~/.humagent` |
 | `HUMAGENT_PORT` | Server port, or `0` for a free port |
+| `HUMAGENT_COMPLETED_RETENTION_SECONDS` | Positive whole seconds with a representable deadline. Default 604800 (seven days). |
 
 The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding. App URLs with the same port share one binding across loopback names. The proxy uses the Host from the recorded binding.
 
-Artifact files live under `artifacts/` and use format 10. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+The runtime reads the retention setting at startup. Autostart uses the environment of the command that starts the runtime. Changes take effect after restart and apply to later completions.
 
-The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, outcomes, or active processing attempt.
+Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it after that deadline. Startup and periodic sweeps remove expired detail. Clear completed removes Completed items early.
+
+Artifact files live under `artifacts/` and use format 11. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+
+The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, or active processing attempt.
 
 ## Page contract
 
@@ -198,11 +209,15 @@ The typed connection clients are internal.
   "revision": "source-revision",
   "instruction": "Keep changes small.",
   "source": { "kind": "file", "value": "/path/page.html", "network": false },
-  "reportInstruction": true,
+  "page": "/path/page.html",
+  "instructionItem": { "state": "processing", "conversation": [] },
   "reviews": [
     {
       "id": "review-1",
       "tool": "comment",
+      "draftVersion": 1,
+      "state": "processing",
+      "conversation": [],
       "targets": [
         { "id": "headline", "selector": "h1#headline", "text": "Old title", "point": { "x": 12, "y": 9 } },
         { "selector": "main:nth-of-type(1) > p:nth-of-type(2)", "text": "Intro text", "point": { "x": 40, "y": 8 } }
@@ -214,6 +229,9 @@ The typed connection clients are internal.
     {
       "id": "review-2",
       "tool": "text-edit",
+      "draftVersion": 1,
+      "state": "processing",
+      "conversation": [],
       "targets": [
         { "id": "headline", "selector": "h1#headline", "text": "Old title", "anchor": { "start": 0, "end": 9, "quote": "Old title", "prefix": "", "suffix": "" }, "point": { "x": 12, "y": 9 } }
       ],
@@ -227,11 +245,12 @@ The typed connection clients are internal.
 }
 ```
 
-The optional `instruction` applies to all reviews in the submission. Report it only if `reportInstruction` is true. A submission can contain only an instruction. If the attempt resumes a receipt, the delivery includes the receipt's remaining work.
+The optional `instruction` applies to all reviews in the submission. Report the instruction by submission ID when the delivery includes `instructionItem`. A submission can contain only an instruction. If the attempt resumes a receipt, the delivery includes the receipt's remaining work.
 
 | Review field | Meaning |
 | --- | --- |
 | `id` | The review ID |
+| `draftVersion` | The version that acceptance captured |
 | `tool` | The tool that made the review: `comment`, `text-edit`, or `form` |
 | `targets` | The page elements of the review, in selection order. A form review has none. |
 | `changes` | The proposed changes. Each change names its target by index in `targets`. `order` is the application order across the receipt. |
@@ -250,8 +269,8 @@ The server checks the envelope and the limits only. It stores `data` as JSON and
 | --- | --- |
 | Drafts per artifact | 100 |
 | Retained submissions per artifact | 2,000 |
-| Submissions per receipt | 100 |
-| Comment and instruction | 4,000 characters each |
+| Items per receipt | 100 |
+| Comment, instruction, response, and clarification | 4,000 characters each |
 | Target text field and text edit | 50,000 characters each |
 
 The RPC decoder and artifact reader reject `__proto__`, `constructor`, and `prototype` keys at every depth. The artifact limits are in `packages/shared/src/limits.ts`.

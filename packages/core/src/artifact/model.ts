@@ -1,8 +1,4 @@
-import type {
-  AcceptedReview,
-  ReviewInput,
-  SavedReview,
-} from '@humagent/contracts/schemas';
+import type { ReviewInput, SavedReview } from '@humagent/contracts/schemas';
 import {
   changeInput,
   continueChanges,
@@ -13,17 +9,12 @@ import {
 
 import { ARTIFACT_ENDED, ensure } from '#errors';
 
+import { complete, report, respond, withdraw } from './decisions';
+import { expired, NEW_ITEM } from './items';
+import { claim, release, take } from './receipts';
+import { clean, ensureUnusedReplyId, expire, reply } from './retention';
 import { equalJson, orderChanges, readReview } from './reviews';
-import {
-  accept,
-  appendSubmission,
-  claim,
-  clean,
-  complete,
-  release,
-  report,
-  take,
-} from './submissions';
+import { accept, appendSubmission } from './submissions';
 import type {
   Artifact,
   ArtifactDetails,
@@ -60,6 +51,7 @@ export function createArtifact({
     instruction: '',
     instructionVersion: 0,
     submissions: [],
+    removedOperations: [],
     attemptGeneration: 0,
     changeOrder: 0,
   };
@@ -128,7 +120,7 @@ function saveReview(
   };
 }
 
-function captureReview(artifact: Artifact, input: ReviewInput) {
+function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
   const review = readReview({
     ...input,
     context: { ...input.context, source: artifact.source },
@@ -136,7 +128,10 @@ function captureReview(artifact: Artifact, input: ReviewInput) {
   if (review.relatedTo !== undefined) {
     const original = artifact.submissions
       .flatMap(({ reviews }) => reviews)
-      .find(({ id }) => id === review.relatedTo);
+      .find(
+        ({ id, lifecycle }) =>
+          id === review.relatedTo && !expired(lifecycle, at),
+      );
     ensure(
       isSamePageReply(original, review.context.page),
       'Related review must refer to an accepted review on the same page',
@@ -146,7 +141,7 @@ function captureReview(artifact: Artifact, input: ReviewInput) {
 }
 
 function saveDraft(artifact: Artifact, write: WriteOf<'saveDraft'>): Result {
-  const review = captureReview(artifact, write.review);
+  const review = captureReview(artifact, write.review, write.at);
   const { key, marker, local } = write;
   const drafts = artifact.drafts;
   const previous =
@@ -203,7 +198,7 @@ function reviewInput({
   context,
   data,
   relatedTo,
-}: AcceptedReview): ReviewInput {
+}: SavedReview): ReviewInput {
   return {
     tool,
     targets,
@@ -234,6 +229,7 @@ function capture({ tool, targets, context, relatedTo }: ReviewInput) {
 
 function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
   const { operation, mode, review, previous } = write;
+  ensureUnusedReplyId(artifact, operation);
   const intent = { kind: 'live' as const, ...(previous ? { previous } : {}) };
   const submitted = artifact.submissions.find(({ id }) => id === operation);
   if (submitted) {
@@ -277,7 +273,7 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
   const draft = previous && draftById(artifact, previous.id);
   const input = draft
     ? editReview(draft, review, previous!.version)
-    : captureReview(artifact, review);
+    : captureReview(artifact, review, write.at);
   const id = draft?.id ?? operation;
   if (!draft) ensureNewReview(artifact, id);
   if (mode === 'collect') {
@@ -311,7 +307,8 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
         revision: saved.context.revision,
         source: artifact.source,
         intent,
-        reviews: [saved],
+        page: saved.context.page,
+        reviews: [{ ...saved, lifecycle: NEW_ITEM }],
       },
     ),
     reviewId: id,
@@ -366,6 +363,7 @@ function decide(artifact: Artifact, write: Write): Result {
         },
       };
     case 'send':
+      ensureUnusedReplyId(artifact, write.operation);
       return {
         artifact: accept(artifact, write),
         submission: write.operation,
@@ -385,6 +383,14 @@ function decide(artifact: Artifact, write: Write): Result {
       return { artifact: complete(artifact, write) };
     case 'report':
       return { artifact: report(artifact, write) };
+    case 'respond':
+      return { artifact: respond(artifact, write) };
+    case 'withdraw':
+      return { artifact: withdraw(artifact, write) };
+    case 'reply':
+      return { artifact: reply(artifact, write) };
+    case 'expire':
+      return { artifact: expire(artifact, write.at) };
     case 'release':
       return { artifact: release(artifact, write) };
     case 'end':
@@ -439,6 +445,11 @@ function decide(artifact: Artifact, write: Write): Result {
 
 export function apply(artifact: Artifact, write: Write): Result {
   ensure(Number.isSafeInteger(write.at), 'Invalid write time');
+  if (
+    'operation' in write &&
+    artifact.removedOperations.includes(write.operation)
+  )
+    return { artifact, alreadyProcessed: true };
   const result = decide(artifact, write);
   if (result.artifact && result.artifact !== artifact)
     return { ...result, artifact: commit(result.artifact, write.at) };

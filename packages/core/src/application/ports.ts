@@ -81,6 +81,7 @@ interface RuntimeControl {
 }
 
 export interface ApplicationPorts {
+  readonly completedRetentionMs: number;
   readonly roles: Roles;
   readonly storage: ArtifactStorage;
   readonly notifications: Notifications;

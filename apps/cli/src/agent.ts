@@ -161,6 +161,7 @@ export const agentRunners: { [K in AgentName]: Runner<K> } = {
   clean: command('clean'),
   query: command('query'),
   report: command('report'),
+  respond: command('respond'),
   release: command('release'),
   rebind: (input, options) =>
     command('rebind')(

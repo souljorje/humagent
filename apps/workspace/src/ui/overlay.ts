@@ -1,15 +1,15 @@
 import type {
-  AcceptedReview,
   Context,
   MarkerPosition,
   SavedReview,
+  SentReview,
 } from '@humagent/contracts/schemas';
 import {
   errorMessage,
   formTool,
   isSamePageReply,
+  ITEM_LABELS,
   LIMITS,
-  OUTCOME_LABELS,
 } from '@humagent/shared';
 
 import { comment } from '#workspace/comment';
@@ -82,7 +82,7 @@ interface Editor extends DraftEditor {
   save?: { readonly input: DraftInput | undefined; readonly label: string };
 }
 
-type OpenPanel = Editor | { readonly review: AcceptedReview };
+type OpenPanel = Editor | { readonly review: SavedReview | SentReview };
 
 /** The open tool editor. A sent review opens read-only, without one. */
 function editorOf(view: { readonly open: () => OpenPanel | undefined }) {
@@ -721,7 +721,7 @@ function openReview(view: Overlay, id: string, source: HTMLElement) {
 
 function updateMarkers(
   view: Overlay,
-  reviews: readonly AcceptedReview[],
+  reviews: readonly (SavedReview | SentReview)[],
   pendingCount: number,
   points: PageInspection['points'],
 ) {
@@ -733,7 +733,8 @@ function updateMarkers(
     // A removed marker gets no blur event, so it stops highlighting here.
     if (view.markerFocus() === id) view.markerFocus.set(undefined);
   }
-  reviews.forEach(({ id, tool, summary, outcome }, index) => {
+  reviews.forEach((review, index) => {
+    const { id, tool, summary } = review;
     const point = points.get(id);
     if (!point) return;
     let marker = markerNodes.get(id);
@@ -754,7 +755,7 @@ function updateMarkers(
     }
     const sent = index >= pendingCount;
     marker.dataset.sent = String(sent);
-    const outcomeLabel = outcome ? OUTCOME_LABELS[outcome.state] : '';
+    const outcomeLabel = 'state' in review ? ITEM_LABELS[review.state] : '';
     marker.dataset.outcome = outcomeLabel;
     const label = `Review ${index + 1}: ${toolLabel(view, tool)}${outcomeLabel ? ' · ' + outcomeLabel : ''}`;
     marker.ariaDescription = summaryText(summary);
@@ -910,11 +911,14 @@ function updatePanel(view: Overlay) {
     panel.ariaLabel = toolLabel(view, current.review.tool);
     field.hidden = true;
     save.hidden = true;
-    const { summary, outcome } = current.review;
-    const label = outcome && OUTCOME_LABELS[outcome.state];
+    const { review } = current;
+    const label = 'state' in review ? ITEM_LABELS[review.state] : undefined;
+    const responseText = 'state' in review ? review.responseText : undefined;
     setText(
       detail,
-      [label, outcome?.note, summaryText(summary)].filter(Boolean).join('\n'),
+      [label, responseText, summaryText(review.summary)]
+        .filter(Boolean)
+        .join('\n'),
     );
     error.hidden = true;
     focus = close;

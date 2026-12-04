@@ -40,6 +40,7 @@ export function offlineStatus(directory: string, input: Input<'status'>) {
   return status(
     {
       roles,
+      now: Date.now,
       storage: artifactReader(directory),
       waiters: { current: () => undefined },
     },
