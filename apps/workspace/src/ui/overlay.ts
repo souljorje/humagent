@@ -62,7 +62,7 @@ import {
 } from './kit/controls';
 import { icon } from './kit/icons';
 import { installTooltips } from './kit/tooltips';
-import { summaryText } from './summary';
+import { displayedResponse, summaryText } from './summary';
 
 import pluginViewCss from './plugin-view.css?inline';
 
@@ -913,12 +913,10 @@ function updatePanel(view: Overlay) {
     save.hidden = true;
     const { review } = current;
     const label = 'state' in review ? ITEM_LABELS[review.state] : undefined;
-    const responseText = 'state' in review ? review.responseText : undefined;
+    const response = 'state' in review ? displayedResponse(review) : undefined;
     setText(
       detail,
-      [label, responseText, summaryText(review.summary)]
-        .filter(Boolean)
-        .join('\n'),
+      [label, response, summaryText(review.summary)].filter(Boolean).join('\n'),
     );
     error.hidden = true;
     focus = close;

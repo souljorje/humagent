@@ -10,6 +10,7 @@ import {
   ownerSnapshot,
   type WriteInput,
 } from './artifacts';
+import { deliver } from './delivery';
 import type { ApplicationPorts } from './ports';
 
 export function saveDraft(
@@ -86,11 +87,12 @@ export function reply(
   input: Input<'reply'>,
 ): Output<'reply'> {
   authorize(ports, 'reply', actor);
-  const { artifact, alreadyProcessed } = change(
-    ports,
-    ownerArtifact(ports, actor),
-    { ...input, type: 'reply' },
-  );
+  const original = ownerArtifact(ports, actor);
+  const { artifact, alreadyProcessed } = change(ports, original, {
+    ...input,
+    type: 'reply',
+  });
+  if (artifact !== original) deliver(ports, artifact!, false);
   return {
     ...ownerSnapshot(ports, artifact!),
     status: alreadyProcessed ? ALREADY_PROCESSED : ('accepted' as const),

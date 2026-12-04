@@ -13,16 +13,19 @@ import {
 import * as z from 'zod/mini';
 
 import { rpcErrors } from './errors';
-import type { Infer, ReadonlyData } from './infer';
+import type { ReadonlyData } from './infer';
 import {
   acceptance,
   agentView,
   blockToken,
   checkedJson,
+  type ClarificationReply,
   clarificationReply,
   cleanResult,
+  type ConfirmReply,
   confirmReply,
   draftVersion,
+  type EndedView,
   endedView,
   feedbackMode,
   identifier,
@@ -34,7 +37,9 @@ import {
   queryResult,
   reportState,
   reviewInput,
+  type ReviewReply,
   reviewReply,
+  type SendReply,
   sendReply,
   statusResult,
   stopResult,
@@ -42,9 +47,9 @@ import {
   waitEvent,
 } from './schemas';
 
-function reply<S extends z.ZodMiniType>(_schema: S) {
+function reply<T>(_schema: z.ZodMiniType<T>) {
   // Application projections already have the contract's output shape.
-  return trustedOutput<Infer<S>>((output) => output);
+  return trustedOutput<T>((output) => output);
 }
 
 interface CliOptions<Field extends string> {
@@ -93,6 +98,7 @@ const [describe, getDescription] = defineMeta(
   'humagent',
   (metadata: CapabilityMetadata) => metadata,
 );
+const builder = oc.errors(rpcErrors);
 
 function capability<S extends z.ZodMiniObject, O extends AnySchema>(
   input: S,
@@ -100,7 +106,7 @@ function capability<S extends z.ZodMiniObject, O extends AnySchema>(
   description: string,
   cli?: CliOptions<Extract<keyof S['shape'], string>>,
 ) {
-  return oc
+  return builder
     .input(input as Schema<ReadonlyData<z.input<S>>, ReadonlyData<z.output<S>>>)
     .output(output)
     .meta(describe({ description, cli: cli && cliMetadata(input.shape, cli) }));
@@ -118,7 +124,7 @@ const responseText = nonempty().check(
   z.meta({ description: 'Response text for the owner' }),
 );
 
-export const contract = oc.errors(rpcErrors).router({
+export const contract = oc.router({
   wait: capability(
     z.strictObject({
       source: nonempty().check(
@@ -164,7 +170,7 @@ export const contract = oc.errors(rpcErrors).router({
           z.meta({ description: 'Discard drafts and the draft instruction.' }),
         ),
     }),
-    reply(endedView),
+    reply<EndedView>(endedView),
     'End an artifact and retain accepted work.',
     { positional: 'artifact' },
   ),
@@ -275,7 +281,7 @@ export const contract = oc.errors(rpcErrors).router({
       marker: z.optional(marker),
       local: z.optional(checkedJson),
     }),
-    reply(reviewReply),
+    reply<ReviewReply>(reviewReply),
     'Save a draft in the current session.',
   ),
   confirm: capability(
@@ -285,7 +291,7 @@ export const contract = oc.errors(rpcErrors).router({
       previous: z.optional(draftVersion),
       review: reviewInput,
     }),
-    reply(confirmReply),
+    reply<ConfirmReply>(confirmReply),
     'Confirm one interaction in the current feedback mode.',
   ),
   setMode: capability(
@@ -305,7 +311,7 @@ export const contract = oc.errors(rpcErrors).router({
   ),
   send: capability(
     acceptance,
-    reply(sendReply),
+    reply<SendReply>(sendReply),
     'Accept the selected draft versions and applicable instruction.',
   ),
   withdraw: capability(
@@ -320,7 +326,7 @@ export const contract = oc.errors(rpcErrors).router({
       block: blockToken,
       text: nonempty(),
     }),
-    reply(clarificationReply),
+    reply<ClarificationReply>(clarificationReply),
     'Answer a human requested action and queue the same item.',
   ),
   clearCompleted: capability(

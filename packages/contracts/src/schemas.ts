@@ -69,12 +69,10 @@ const decision = z.discriminatedUnion('state', [
     state: z.literal('completed'),
     at,
     expiresAt: at,
-    resumedBy: z.optional(z.string()),
   }),
   z.strictObject({
     state: z.literal('failed'),
     at,
-    resumedBy: z.optional(z.string()),
   }),
   z.strictObject({ state: z.literal('withdrawn'), at }),
 ]);
@@ -83,17 +81,18 @@ const lifecycle = z.strictObject({
   conversation,
   decision: z.optional(decision),
 });
-const itemProjection = z.object({
+const itemProjectionObject = z.object({
   state: itemState,
   conversation,
   decidedAt: z.optional(at),
   expiresAt: z.optional(at),
-  responseText: z.optional(z.string()),
-  requestedAction: z.optional(z.extend(requestedAction, { text: z.string() })),
+  withdrawable: z.boolean(),
+  requestedAction: z.optional(requestedAction),
 });
 export type ItemSelector = Infer<typeof itemSelector>;
 export type ItemState = Infer<typeof itemState>;
-export type ItemProjection = Infer<typeof itemProjection>;
+export interface ItemProjection extends Infer<typeof itemProjectionObject> {}
+const itemProjection: z.ZodMiniType<ItemProjection> = itemProjectionObject;
 export type ItemLifecycle = Infer<typeof lifecycle>;
 export type Clarification = Infer<typeof clarification>;
 
@@ -280,7 +279,7 @@ const storedArtifact = z.readonly(
   }),
 );
 
-export const ARTIFACT_FORMAT = 11;
+export const ARTIFACT_FORMAT = 12;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,
@@ -322,6 +321,12 @@ export const errorBody = z.object({ error: z.string(), message: z.string() });
 const submittedReview = z.safeExtend(review, {
   draftVersion: draftContent.shape.draftVersion,
 });
+const deliveredReviewObject = z.safeExtend(
+  submittedReview,
+  itemProjectionObject.shape,
+);
+interface DeliveredReview extends Infer<typeof deliveredReviewObject> {}
+const deliveredReview: z.ZodMiniType<DeliveredReview> = deliveredReviewObject;
 const feedbackBatch = z.object({
   id: z.string(),
   revision: z.string(),
@@ -329,7 +334,7 @@ const feedbackBatch = z.object({
   instruction: z.optional(z.string()),
   page: z.string(),
   instructionItem: z.optional(itemProjection),
-  reviews: z.array(z.safeExtend(submittedReview, itemProjection.shape)),
+  reviews: z.array(deliveredReview),
 });
 
 const openOnlyResult = z.extend(opened, { status: z.literal('opened') });
@@ -380,7 +385,7 @@ const artifactView = z.object({
   instruction: z.string(),
   source,
 });
-const progress = z.object({
+const progressObject = z.object({
   total: count,
   queued: count,
   processing: count,
@@ -391,28 +396,35 @@ const progress = z.object({
   needsAttention: count,
   waiting: count,
 });
-const instructionResult = z.extend(itemProjection, {
+export interface Progress extends Infer<typeof progressObject> {}
+const progress: z.ZodMiniType<Progress> = progressObject;
+const instructionResultObject = z.extend(itemProjectionObject, {
   submission: z.string(),
-  instruction: z.string(),
+  instruction: z.optional(z.string()),
   page: z.string(),
   revision: z.string(),
   source: sourceBinding,
 });
-const sentReview = z.extend(
+interface InstructionResult extends Infer<typeof instructionResultObject> {}
+const instructionResult: z.ZodMiniType<InstructionResult> =
+  instructionResultObject;
+const sentReviewObject = z.extend(
   z.omit(draftContent, { local: true, confirmationId: true, key: true }),
   {
-    ...itemProjection.shape,
+    ...itemProjectionObject.shape,
     submission: z.string(),
     instruction: z.optional(z.string()),
   },
 );
+export interface SentReview extends Infer<typeof sentReviewObject> {}
+const sentReview: z.ZodMiniType<SentReview> = sentReviewObject;
 const sentFeedback = z.object({
   id: z.string(),
   reviewIds: ids,
   revision: z.string(),
   progress,
 });
-const ownerView = z.extend(artifactView, {
+const ownerViewObject = z.extend(artifactView, {
   mode: feedbackMode,
   instructionVersion: count,
   progress,
@@ -421,27 +433,47 @@ const ownerView = z.extend(artifactView, {
   pending: z.array(savedReview),
   sent: z.array(sentReview),
 });
-export const ownerSnapshot = z.object({ version: count, artifact: ownerView });
-export const reviewReply = z.extend(ownerSnapshot, { reviewId: z.string() });
-const processed = z.extend(ownerSnapshot, {
+export interface OwnerView extends Infer<typeof ownerViewObject> {}
+const ownerView: z.ZodMiniType<OwnerView> = ownerViewObject;
+const ownerSnapshotObject = z.object({ version: count, artifact: ownerView });
+export interface OwnerSnapshot extends Infer<typeof ownerSnapshotObject> {}
+export const ownerSnapshot: z.ZodMiniType<OwnerSnapshot> = ownerSnapshotObject;
+
+const reviewReplyObject = z.extend(ownerSnapshotObject, {
+  reviewId: z.string(),
+});
+export interface ReviewReply extends Infer<typeof reviewReplyObject> {}
+export const reviewReply: z.ZodMiniType<ReviewReply> = reviewReplyObject;
+const processed = z.extend(ownerSnapshotObject, {
   status: z.literal(ALREADY_PROCESSED),
 });
 const accepted = { status: z.literal('accepted') };
-export const confirmReply = z.discriminatedUnion('status', [
-  z.extend(reviewReply, accepted),
-  processed,
-]);
-export const sendReply = z.discriminatedUnion('status', [
-  z.extend(ownerSnapshot, { ...accepted, submission: z.string() }),
-  processed,
-]);
-export const clarificationReply = z.discriminatedUnion('status', [
-  z.extend(ownerSnapshot, accepted),
-  processed,
-]);
+const confirmAccepted = z.extend(reviewReplyObject, accepted);
+interface ConfirmAccepted extends Infer<typeof confirmAccepted> {}
+interface AlreadyProcessed extends Infer<typeof processed> {}
+export type ConfirmReply = ConfirmAccepted | AlreadyProcessed;
+export const confirmReply: z.ZodMiniType<ConfirmReply> = z.discriminatedUnion(
+  'status',
+  [confirmAccepted, processed],
+);
+const sendAccepted = z.extend(ownerSnapshotObject, {
+  ...accepted,
+  submission: z.string(),
+});
+interface SendAccepted extends Infer<typeof sendAccepted> {}
+export type SendReply = SendAccepted | AlreadyProcessed;
+export const sendReply: z.ZodMiniType<SendReply> = z.discriminatedUnion(
+  'status',
+  [sendAccepted, processed],
+);
+const clarificationAccepted = z.extend(ownerSnapshotObject, accepted);
+interface ClarificationAccepted extends Infer<typeof clarificationAccepted> {}
+export type ClarificationReply = ClarificationAccepted | AlreadyProcessed;
+export const clarificationReply: z.ZodMiniType<ClarificationReply> =
+  z.discriminatedUnion('status', [clarificationAccepted, processed]);
 
 const agentState = z.enum(AGENT_STATES);
-export const agentView = z.extend(artifactView, {
+const agentViewObject = z.extend(artifactView, {
   pending: z.array(
     z.pick(reviewContent, {
       id: true,
@@ -455,22 +487,29 @@ export const agentView = z.extend(artifactView, {
   progress,
   attempt: z.optional(z.string()),
 });
-export const endedView = z.extend(agentView, { ended: z.literal(true) });
+export interface AgentView extends Infer<typeof agentViewObject> {}
+export const agentView: z.ZodMiniType<AgentView> = agentViewObject;
+const endedViewObject = z.extend(agentViewObject, { ended: z.literal(true) });
+export interface EndedView extends Infer<typeof endedViewObject> {}
+export const endedView: z.ZodMiniType<EndedView> = endedViewObject;
 const ownerActivity = z.object({ agent: agentState });
-const liveSnapshot = z.extend(ownerSnapshot, ownerActivity.shape);
+const liveSnapshot = z.extend(ownerSnapshotObject, ownerActivity.shape);
 const artifactReadError = z.object({
   id: z.string(),
   path: z.string(),
   reason: z.string(),
 });
-export const statusResult = z.union([
+const statusList = z.object({
+  artifacts: z.array(agentView),
+  errors: z.array(artifactReadError),
+});
+interface StatusList extends Infer<typeof statusList> {}
+export type StatusResult = AgentView | StatusList;
+export const statusResult: z.ZodMiniType<StatusResult> = z.union([
   agentView,
-  z.object({
-    artifacts: z.array(agentView),
-    errors: z.array(artifactReadError),
-  }),
+  statusList,
 ]);
-const queryItem = z.extend(itemProjection, {
+const queryItemObject = z.extend(itemProjectionObject, {
   item: itemSelector,
   submission: z.string(),
   page: z.string(),
@@ -479,12 +518,20 @@ const queryItem = z.extend(itemProjection, {
   instruction: z.optional(z.string()),
   review: z.optional(submittedReview),
 });
-export const queryResult = z.object({
+export interface QueryItem extends Infer<typeof queryItemObject> {}
+const queryItem: z.ZodMiniType<QueryItem> = queryItemObject;
+const queryResultObject = z.object({
   items: z.array(queryItem),
   next: z.optional(z.string()),
 });
-export const cleanResult = z.object({ removed: count });
-export const stopResult = z.object({ stopped: z.literal(true) });
+export interface QueryResult extends Infer<typeof queryResultObject> {}
+export const queryResult: z.ZodMiniType<QueryResult> = queryResultObject;
+const cleanResultObject = z.object({ removed: count });
+export const cleanResult: z.ZodMiniType<Infer<typeof cleanResultObject>> =
+  cleanResultObject;
+const stopResultObject = z.object({ stopped: z.literal(true) });
+export const stopResult: z.ZodMiniType<Infer<typeof stopResultObject>> =
+  stopResultObject;
 
 const ownerBootstrap = z.object({
   origin: z.string(),
@@ -502,17 +549,10 @@ const liveMessage = z.discriminatedUnion('event', [
   z.object({ event: z.literal('revision'), revision: z.string() }),
 ]);
 
-export type SentReview = Infer<typeof sentReview>;
-export type OwnerSnapshot = Infer<typeof ownerSnapshot>;
-export type OwnerView = Infer<typeof ownerView>;
 export type AgentState = Infer<typeof agentState>;
-export type AgentView = Infer<typeof agentView>;
 export type OwnerActivity = Infer<typeof ownerActivity>;
 export type LiveSnapshot = Infer<typeof liveSnapshot>;
 export type ArtifactReadError = Infer<typeof artifactReadError>;
-export type StatusResult = Infer<typeof statusResult>;
-export type QueryItem = Infer<typeof queryItem>;
-export type QueryResult = Infer<typeof queryResult>;
 export type OwnerBootstrap = Infer<typeof ownerBootstrap>;
 export type JoinBootstrap = Infer<typeof joinBootstrap>;
 export type LiveMessage = Infer<typeof liveMessage>;

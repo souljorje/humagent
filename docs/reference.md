@@ -44,7 +44,7 @@ humagent transfer ARTIFACT --from ATTEMPT --to NEW_ATTEMPT --home DATA_DIRECTORY
 humagent query ARTIFACT --tool comment --state blocked --limit 10
 ```
 
-Use either `--review REVIEW` or `--instruction SUBMISSION` for `respond` and `report`. Use the current attempt. `respond` appends a response to an item that attempt acquired. It keeps the item's state.
+Use either `--review REVIEW` or `--instruction SUBMISSION` for `respond` and `report`. Use the current attempt. `respond` appends a response to an item that this attempt acquired or to an item with an external block. It keeps the item's state.
 
 A Blocked report requires `--response-text` and `--action human|external`. Human actions count under `progress.needsAttention`. External actions count under `progress.waiting`. Other reports accept optional response text.
 
@@ -120,9 +120,9 @@ The runtime listens on loopback. After a restart, use the same data directory. R
 
 The runtime reads the retention setting at startup. Autostart uses the environment of the command that starts the runtime. Changes take effect after restart and apply to later completions.
 
-Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it after that deadline. Startup and periodic sweeps remove expired detail. Clear completed removes Completed items early.
+Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic sweeps remove expired detail. Clear completed removes Completed items early.
 
-Artifact files live under `artifacts/` and use format 11. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+Artifact files live under `artifacts/` and use format 12. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
 
 The runtime sweeps empty artifacts after at least three days without a durable write. An active view or waiting stream prevents this sweep. An artifact is empty when it has no drafts, draft instruction, retained submissions, or active processing attempt.
 
@@ -176,7 +176,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 6 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 6`.
+Protocol 8 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 8`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
@@ -192,7 +192,7 @@ Wait streams events over server-sent events. When a page opens, wait yields `eve
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v6`.
+The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v8`.
 Sent reviews omit `local`, `confirmationId`, and `key`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.
@@ -210,7 +210,7 @@ The typed connection clients are internal.
   "instruction": "Keep changes small.",
   "source": { "kind": "file", "value": "/path/page.html", "network": false },
   "page": "/path/page.html",
-  "instructionItem": { "state": "processing", "conversation": [] },
+  "instructionItem": { "state": "processing", "conversation": [], "withdrawable": false },
   "reviews": [
     {
       "id": "review-1",
@@ -218,6 +218,7 @@ The typed connection clients are internal.
       "draftVersion": 1,
       "state": "processing",
       "conversation": [],
+      "withdrawable": false,
       "targets": [
         { "id": "headline", "selector": "h1#headline", "text": "Old title", "point": { "x": 12, "y": 9 } },
         { "selector": "main:nth-of-type(1) > p:nth-of-type(2)", "text": "Intro text", "point": { "x": 40, "y": 8 } }
@@ -232,6 +233,7 @@ The typed connection clients are internal.
       "draftVersion": 1,
       "state": "processing",
       "conversation": [],
+      "withdrawable": false,
       "targets": [
         { "id": "headline", "selector": "h1#headline", "text": "Old title", "anchor": { "start": 0, "end": 9, "quote": "Old title", "prefix": "", "suffix": "" }, "point": { "x": 12, "y": 9 } }
       ],

@@ -7,7 +7,7 @@ function rpcError(status: number, message?: string) {
   return { status, message };
 }
 
-export const rpcErrors = {
+const errorDefinitions = {
   ATTEMPT_CONFLICT: { status: 409, data: attemptConflict },
   CONTENT_TYPE: rpcError(415, `Expected ${JSON_MIME}`),
   CORRUPT_ARTIFACT: rpcError(500),
@@ -43,7 +43,11 @@ export const rpcErrors = {
   UPSTREAM_REDIRECT: rpcError(502),
 };
 
-export type ErrorCode = keyof typeof rpcErrors;
+type ErrorDefinitions = typeof errorDefinitions;
+export interface RpcErrors extends ErrorDefinitions {}
+export const rpcErrors: RpcErrors = errorDefinitions;
+
+export type ErrorCode = keyof RpcErrors;
 
 export function errorDefinition(code: string) {
   return Object.hasOwn(rpcErrors, code)
@@ -52,7 +56,7 @@ export function errorDefinition(code: string) {
 }
 
 export const rpcErrorStatuses = Object.fromEntries(
-  Object.entries(rpcErrors).map(([code, definition]) => [
+  Object.entries(errorDefinitions).map(([code, definition]) => [
     code,
     definition.status,
   ]),

@@ -18,7 +18,7 @@ import {
   tooltipAnchor,
 } from './kit/controls';
 import { icon } from './kit/icons';
-import { renderSummary } from './summary';
+import { displayedResponse, renderSummary } from './summary';
 
 const [COLLECT, LIVE] = FEEDBACK_MODES;
 
@@ -223,12 +223,17 @@ function showResults(view: Composer, snapshot: OwnerView | undefined) {
     item.append(open);
     return item;
   });
-  for (const { instruction, state, responseText } of snapshot.instructions) {
+  for (const entry of snapshot.instructions) {
+    const { instruction, state } = entry;
     const label = ITEM_LABELS[state];
     items.push(
       createElement('li', {
         className: 'result',
-        textContent: [`Instruction · ${label}`, instruction, responseText]
+        textContent: [
+          `Instruction · ${label}`,
+          instruction,
+          displayedResponse(entry),
+        ]
           .filter(Boolean)
           .join(' — '),
       }),

@@ -4,6 +4,17 @@ import { textDiff } from '#workspace/text-diff';
 
 type Item = Summary['items'][number];
 
+export function displayedResponse({
+  requestedAction,
+  conversation,
+}: ItemProjection) {
+  const block = requestedAction?.block;
+  return conversation.findLast(
+    (entry) =>
+      entry.kind === 'response' && (block === undefined || entry.id === block),
+  )?.text;
+}
+
 const display = (value: Json) =>
   typeof value === 'string' ? value : JSON.stringify(value);
 
@@ -53,3 +64,4 @@ export function renderSummary(
   }
   if (comment) element.append(createElement('p', { textContent: comment }));
 }
+import type { ItemProjection } from '@humagent/contracts/schemas';

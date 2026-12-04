@@ -55,16 +55,20 @@ An artifact keeps its ID across source bindings. Accepted items keep their origi
 | Send, Live Confirm | Owner | Current draft versions or captured interaction | Accept Queued items durably. | `STALE_DRAFT`, `STALE_MODE`, `OPERATION_CONFLICT` |
 | Wait | Agent | Free artifact or current attempt | Acquire the next tranche of Queued items. An explicit same-attempt wait can resume a held receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT` |
 | Withdraw | Owner | Queued item with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `ITEM_NOT_FOUND` |
-| Respond | Agent | Current attempt holds or held the item | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
-| Report | Agent | Current attempt and receipt for this acquisition. A current attempt can omit the receipt for an external block. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. Identical final decisions keep their time. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
-| Wait with `--done` | Agent | Current receipt | Complete only Processing items from that acquisition. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
-| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item for its next acquisition. | `STALE_ACTION`, `OPERATION_CONFLICT`, `ITEM_NOT_FOUND` |
+| Respond | Agent | Current attempt holds or held the item, or the item has an external block | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
+| Report | Agent | Current attempt and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
+| Wait with `--done` | Agent | Receipt retained by the current attempt | Complete only Processing items from that acquisition. Acknowledge the receipt if its retained items have moved to later rounds. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `OPERATION_CONFLICT`, `ITEM_NOT_FOUND` |
 | Release, transfer | Agent | Current attempt | Release requeues Processing items. Transfer puts them in fresh receipts under the replacement attempt. Both fence old receipts. | `STALE_ATTEMPT` |
 | View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | `FORBIDDEN`, `NOT_FOUND` |
 | Expire, Clear completed, clean | Runtime, owner, agent respectively | Deadline reached, Completed, or terminal respectively | Remove eligible detail and obsolete receipt memberships. Preserve applicable instructions. | Storage errors |
-| Replay Send, Live Confirm, Reply | Owner | Retained operation or ID in the removed-detail FIFO | Equal retained intent returns an acknowledgment. A FIFO hit returns `already-processed`. After eviction, Send versions are spent, the browser only checks Live acceptance, and a Reply's original block is gone. | `OPERATION_CONFLICT` for changed retained intent |
+| Replay Send, Confirm, Reply | Owner | Retained operation or ID in the removed-detail FIFO | Equal retained intent returns an acknowledgment. A FIFO hit returns `already-processed`. After eviction, Live relies on the browser to avoid replay. | `OPERATION_CONFLICT` for changed retained intent |
 
-The runtime stores the 1,000 most recently removed operation IDs per artifact. Completed, Failed, and Withdrawn are terminal. See [retention and cleanup](reference.md#server-and-storage).
+The runtime stores the 1,000 most recently removed operation IDs per artifact. After eviction, Send still checks the captured versions. Reply still requires its original outstanding block.
+
+Completed, Failed, and Withdrawn are terminal. See [retention and cleanup](reference.md#server-and-storage).
+
+The browser checks the owner view for an uncertain Live confirmation. It never resends the earlier confirmation. The runtime has no record of a Live ID after eviction. If accepted detail expires while the editor stays open, the view cannot confirm acceptance. A later explicit Confirm can send the earlier edits under a new ID. The Solid stage revisits this limit.
 
 ## Plugin interactions
 

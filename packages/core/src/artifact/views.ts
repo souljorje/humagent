@@ -9,12 +9,11 @@ import type {
 } from '@humagent/contracts/schemas';
 
 import {
-  expired,
   heldItems,
   type ItemEntry,
   itemKey,
-  items,
   itemView,
+  liveItems,
   progressOf,
   submissionItems,
 } from './items';
@@ -64,13 +63,19 @@ function reviewContent(
   };
 }
 
-function captured({ id, revision, source, page, instruction }: Submission) {
+function instructionText({ instruction }: Submission) {
+  if (instruction?.lifecycle?.decision?.state !== 'withdrawn')
+    return instruction?.text;
+}
+
+function captured(submission: Submission) {
+  const { id, revision, source, page } = submission;
   return {
     submission: id,
     revision,
     source,
     page,
-    instruction: instruction?.text,
+    instruction: instructionText(submission),
   };
 }
 
@@ -89,9 +94,7 @@ function sentSubmissions(
 }
 
 export function ownerView(artifact: Artifact, at: number): OwnerView {
-  const entries = items(artifact)
-    .filter(({ lifecycle }) => !expired(lifecycle, at))
-    .toArray();
+  const entries = liveItems(artifact, at).toArray();
   const held = heldItems(artifact);
   return {
     ...detailsOf(artifact),
@@ -114,7 +117,7 @@ export function ownerView(artifact: Artifact, at: number): OwnerView {
           ...review,
           ...itemView(entry, held),
           submission: entry.submission.id,
-          instruction: entry.submission.instruction?.text,
+          instruction: instructionText(entry.submission),
         },
       ];
     }),
@@ -125,7 +128,6 @@ export function ownerView(artifact: Artifact, at: number): OwnerView {
             {
               ...captured(entry.submission),
               ...itemView(entry, held),
-              instruction: entry.submission.instruction!.text,
             },
           ],
     ),
@@ -143,9 +145,7 @@ export function agentView(
   waiting: boolean,
   at: number,
 ): AgentView {
-  const entries = items(artifact)
-    .filter(({ lifecycle }) => !expired(lifecycle, at))
-    .toArray();
+  const entries = liveItems(artifact, at).toArray();
   const held = heldItems(artifact);
   return {
     ...detailsOf(artifact),
@@ -210,12 +210,11 @@ export function queryView(
   const limit = Math.max(1, Math.min(100, Number(requested ?? 25)));
   const cursor = Number(start ?? 0);
   const held = heldItems(artifact);
-  const page = items(artifact)
+  const page = liveItems(artifact, at)
     .filter(
       (entry) =>
         (!submission || entry.submission.id === submission) &&
-        (!tool || entry.review?.tool === tool) &&
-        !expired(entry.lifecycle, at),
+        (!tool || entry.review?.tool === tool),
     )
     .map((entry) => ({ entry, projection: itemView(entry, held) }))
     .filter(({ projection }) => !state || projection.state === state)

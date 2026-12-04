@@ -3,19 +3,24 @@ import { LIMITS } from '@humagent/shared';
 import { ARTIFACT_ENDED, ensure } from '#errors';
 
 import { NEW_ITEM } from './items';
+import type { RetainedOperation } from './operations';
 import { equalJson } from './reviews';
 import type { Artifact, Submission, WriteOf } from './types';
 import { text } from './validate';
 
-export function accept(artifact: Artifact, write: WriteOf<'send'>) {
+export function accept(
+  artifact: Artifact,
+  write: WriteOf<'send'>,
+  prior: RetainedOperation,
+) {
   const { type: _, at: _at, operation, revision, page, ...intent } = write;
   const { checked, instructionVersion } = intent;
-  const previous = artifact.submissions.find(({ id }) => id === operation);
-  if (previous) {
+  if (prior) {
     ensure(
-      previous.revision === revision &&
-        previous.page === page &&
-        equalJson(previous.intent, intent),
+      prior.kind === 'submission' &&
+        prior.submission.revision === revision &&
+        prior.submission.page === page &&
+        equalJson(prior.submission.intent, intent),
       'Send ID already names different content',
       'OPERATION_CONFLICT',
     );

@@ -4,6 +4,7 @@ import {
   artifactFile,
   type ItemLifecycle,
 } from '@humagent/contracts/schemas';
+import { itemKey, items, operations, roundOf } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 import { validateJson } from '@humagent/shared';
 
@@ -29,38 +30,26 @@ function validateConversation({ conversation, decision }: ItemLifecycle) {
   );
 }
 
-function validateReferences({
-  drafts,
-  submissions,
-  attempt,
-  attemptGeneration,
-  removedOperations,
-}: Artifact) {
-  const reviews = new Map(
-    submissions.flatMap(({ reviews }) =>
-      reviews.map(({ id, lifecycle }) => [id, lifecycle] as const),
-    ),
-  );
-  const instructions = new Map(
-    submissions.map(
-      ({ id, instruction }) => [id, instruction?.lifecycle] as const,
-    ),
-  );
-  const lifecycles = [...reviews.values(), ...instructions.values()].filter(
-    (item) => item !== undefined,
-  );
-  const operations = [...removedOperations, ...submissions.map(({ id }) => id)];
-  for (const lifecycle of lifecycles) {
+function validateReferences(artifact: Artifact) {
+  const { drafts, submissions, attempt, attemptGeneration } = artifact;
+  const retained = new Map<
+    string,
+    { lifecycle: ItemLifecycle; round: number }
+  >();
+  for (const { item, lifecycle } of items(artifact)) {
     validateConversation(lifecycle);
-    for (const entry of lifecycle.conversation)
-      if (entry.kind === 'clarification') operations.push(entry.operation);
+    retained.set(itemKey(item), { lifecycle, round: roundOf(lifecycle) });
   }
   ensure(
     unique([
       ...drafts.map(({ id }) => id),
       ...submissions.flatMap(({ reviews }) => reviews.map(({ id }) => id)),
     ]) &&
-      unique(operations) &&
+      unique(
+        operations(artifact)
+          .map(({ id }) => id)
+          .toArray(),
+      ) &&
       (!attempt ||
         (attemptGeneration > 0 &&
           attempt.id.startsWith(`${attemptGeneration}-`) &&
@@ -69,19 +58,13 @@ function validateReferences({
     'Invalid stored artifact references',
   );
   for (const receipt of attempt?.receipts ?? []) {
-    ensure(
-      unique(receipt.items.map(({ kind, id }) => kind + ':' + id)),
-      INVALID_RECEIPT_MEMBERSHIP,
-    );
-    for (const { kind, id, round } of receipt.items) {
-      const lifecycle = (kind === 'review' ? reviews : instructions).get(id);
+    ensure(unique(receipt.items.map(itemKey)), INVALID_RECEIPT_MEMBERSHIP);
+    for (const member of receipt.items) {
+      const item = retained.get(itemKey(member));
       ensure(
-        lifecycle &&
-          lifecycle.acquiredBy === attempt?.id &&
-          round <=
-            lifecycle.conversation.filter(
-              ({ kind }) => kind === 'clarification',
-            ).length,
+        item &&
+          item.lifecycle.acquiredBy === attempt?.id &&
+          member.round <= item.round,
         INVALID_RECEIPT_MEMBERSHIP,
       );
     }

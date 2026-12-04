@@ -49,19 +49,25 @@ export function expired({ decision }: ItemLifecycle, at: number) {
   return decision?.state === 'completed' && decision.expiresAt <= at;
 }
 
+export function liveItems(artifact: Artifact, at: number) {
+  return items(artifact).filter(({ lifecycle }) => !expired(lifecycle, at));
+}
+
 export function requireItem(
   artifact: Artifact,
   item: ItemSelector,
   at: number,
 ) {
   const key = itemKey(item);
-  const entry = items(artifact).find((entry) => itemKey(entry.item) === key);
-  ensure(
-    entry && !expired(entry.lifecycle, at),
-    'Item is missing or expired',
-    'ITEM_NOT_FOUND',
+  const entry = liveItems(artifact, at).find(
+    (entry) => itemKey(entry.item) === key,
   );
+  ensure(entry, 'Item is missing or expired', 'ITEM_NOT_FOUND');
   return entry;
+}
+
+export function isWithdrawable({ acquiredBy, decision }: ItemLifecycle) {
+  return !acquiredBy && !decision;
 }
 
 export function roundOf({ conversation }: ItemLifecycle) {
@@ -96,26 +102,18 @@ export function itemView(
   entry: ItemEntry,
   held: ReadonlyMap<string, Membership>,
 ): ItemProjection {
-  const {
-    lifecycle: { conversation, decision },
-  } = entry;
-  const responseText = conversation.findLast(
-    ({ kind }) => kind === 'response',
-  )?.text;
+  const { conversation, decision } = entry.lifecycle;
   const block = decision?.state === 'blocked' ? decision : undefined;
   const requestedAction = block && {
     block: block.block,
     humanRequired: block.humanRequired,
-    text: conversation.find(
-      (entry) => entry.kind === 'response' && entry.id === block.block,
-    )!.text,
   };
   return {
     state: itemState(entry, held),
     conversation,
     decidedAt: decision?.at,
     expiresAt: decision?.state === 'completed' ? decision.expiresAt : undefined,
-    responseText: requestedAction?.text ?? responseText,
+    withdrawable: isWithdrawable(entry.lifecycle),
     requestedAction,
   };
 }

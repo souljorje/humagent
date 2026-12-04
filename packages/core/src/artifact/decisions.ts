@@ -1,17 +1,17 @@
-import type { ItemLifecycle } from '@humagent/contracts/schemas';
+import type { Clarification, ItemLifecycle } from '@humagent/contracts/schemas';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
 import {
   currentMember,
-  expired,
-  type ItemEntry,
+  isWithdrawable,
   itemKey,
-  items,
+  liveItems,
   requireItem,
   updateItems,
 } from './items';
+import type { RetainedOperation } from './operations';
 import { attemptOf, receiptOf } from './receipts';
 import type { Artifact, WriteOf } from './types';
 import { text } from './validate';
@@ -31,106 +31,103 @@ export function complete(artifact: Artifact, write: WriteOf<'complete'>) {
   const members = new Map(
     receipt.items.map((member) => [itemKey(member), member]),
   );
-  const current = items(artifact)
+  const current = liveItems(artifact, write.at)
     .filter(({ item, lifecycle }) => {
       const member = members.get(itemKey(item));
-      return (
-        member &&
-        currentMember(member, lifecycle) &&
-        !expired(lifecycle, write.at)
-      );
+      return !lifecycle.decision && member && currentMember(member, lifecycle);
     })
     .toArray();
-  ensure(
-    current.length,
-    'Receipt has no retained items from its acquisition',
-    'STALE_RECEIPT',
-  );
-  return updateItems(
-    artifact,
-    current.filter(({ lifecycle }) => !lifecycle.decision),
-    (lifecycle) => ({ ...lifecycle, decision: completion(write) }),
-  );
+  return updateItems(artifact, current, (lifecycle) => ({
+    ...lifecycle,
+    decision: completion(write),
+  }));
 }
 
-function appendResponse(
-  lifecycle: ItemLifecycle,
-  write: WriteOf<'report' | 'respond'>,
+function responseEntry(
+  { responseId, attempt, at }: WriteOf<'report' | 'respond'>,
+  responseText: string,
 ) {
-  if (write.responseText === undefined) return lifecycle.conversation;
-  return [
-    ...lifecycle.conversation,
-    {
-      kind: 'response' as const,
-      id: write.responseId,
-      attempt: write.attempt,
-      at: write.at,
-      text: text(write.responseText, 'Response text', LIMITS.comment),
-    },
-  ];
+  return {
+    kind: 'response' as const,
+    id: responseId,
+    attempt,
+    at,
+    text: text(responseText, 'Response text', LIMITS.comment),
+  };
 }
 
 export function respond(artifact: Artifact, write: WriteOf<'respond'>) {
   attemptOf(artifact, write.attempt);
   const entry = requireItem(artifact, write.item, write.at);
   ensure(
-    entry.lifecycle.acquiredBy === write.attempt,
-    'Attempt has not acquired this item',
+    entry.lifecycle.acquiredBy === write.attempt ||
+      externalBlock(entry.lifecycle),
+    'Attempt has not acquired this item and it has no external block',
     'STALE_RECEIPT',
   );
   return updateItems(artifact, [entry], (lifecycle) => ({
     ...lifecycle,
-    conversation: appendResponse(lifecycle, write),
+    conversation: [
+      ...lifecycle.conversation,
+      responseEntry(write, write.responseText),
+    ],
   }));
 }
 
-function externalResume(entry: ItemEntry, write: WriteOf<'report'>) {
-  const decision = entry.lifecycle.decision;
-  return decision?.state === 'blocked'
-    ? !decision.humanRequired
-    : (decision?.state === 'completed' || decision?.state === 'failed') &&
-        decision.resumedBy === write.attempt;
+function externalBlock({ decision }: ItemLifecycle) {
+  return decision?.state === 'blocked' && !decision.humanRequired;
 }
 
 export function report(artifact: Artifact, write: WriteOf<'report'>) {
   attemptOf(artifact, write.attempt);
-  const receipt =
-    write.receipt === undefined
-      ? undefined
-      : receiptOf(artifact, write.receipt);
   const entry = requireItem(artifact, write.item, write.at);
-  const key = itemKey(entry.item);
-  const member = receipt?.items.find((member) => itemKey(member) === key);
-  const { decision } = entry.lifecycle;
-  ensure(
-    receipt
-      ? member && currentMember(member, entry.lifecycle)
-      : externalResume(entry, write),
-    'Report requires a receipt for the current acquisition or an external block',
-    'STALE_RECEIPT',
-  );
-  const { state, action, at } = write;
+  const { conversation, decision } = entry.lifecycle;
+  const { state, action, at, responseText } = write;
   ensure(
     state === 'blocked'
-      ? action !== undefined && !!write.responseText?.trim()
+      ? action !== undefined && responseText !== undefined
       : action === undefined,
     'Blocked requires response text and an action. Other decisions cannot request action.',
   );
-  if (decision && decision.state !== 'blocked') {
-    ensure(
-      decision.state === state,
-      'Item already has a different final decision',
-      'FINAL_CONFLICT',
-    );
-    return artifact;
+  const response =
+    responseText === undefined ? undefined : responseEntry(write, responseText);
+  if (decision?.state === state) {
+    if (decision.state !== 'blocked') return artifact;
+    if (
+      decision.humanRequired === (action === 'human') &&
+      conversation.some(
+        (entry) =>
+          entry.kind === 'response' &&
+          entry.id === decision.block &&
+          entry.text === responseText,
+      )
+    )
+      return artifact;
   }
+  ensure(
+    !decision || decision.state === 'blocked',
+    'Item already has a different final decision',
+    'FINAL_CONFLICT',
+  );
+  const key = itemKey(entry.item);
+  const member =
+    write.receipt === undefined
+      ? undefined
+      : receiptOf(artifact, write.receipt).items.find(
+          (member) => itemKey(member) === key,
+        );
+  ensure(
+    write.receipt === undefined
+      ? externalBlock(entry.lifecycle)
+      : member && currentMember(member, entry.lifecycle),
+    'Report requires a receipt for the current acquisition or an external block',
+    'STALE_RECEIPT',
+  );
   ensure(
     decision?.state !== 'blocked' || !decision.humanRequired,
     'The human must reply before this item can resume',
     'STALE_ACTION',
   );
-  const conversation = appendResponse(entry.lifecycle, write);
-  const resume = receipt ? {} : { resumedBy: write.attempt };
   const next =
     state === 'blocked'
       ? {
@@ -140,11 +137,11 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
           humanRequired: action === 'human',
         }
       : state === 'completed'
-        ? { ...completion(write), ...resume }
-        : { state, at, ...resume };
+        ? completion(write)
+        : { state, at };
   return updateItems(artifact, [entry], (lifecycle) => ({
     ...lifecycle,
-    conversation,
+    conversation: response ? [...conversation, response] : conversation,
     decision: next,
   }));
 }
@@ -154,15 +151,54 @@ export function withdraw(
   { item, at }: WriteOf<'withdraw'>,
 ) {
   const entry = requireItem(artifact, item, at);
-  const { decision, acquiredBy } = entry.lifecycle;
-  if (decision?.state === 'withdrawn') return artifact;
+  if (entry.lifecycle.decision?.state === 'withdrawn') return artifact;
   ensure(
-    !acquiredBy && !decision,
+    isWithdrawable(entry.lifecycle),
     'Only an item that was never acquired can be withdrawn',
     'NOT_WITHDRAWABLE',
   );
   return updateItems(artifact, [entry], (lifecycle) => ({
     ...lifecycle,
     decision: { state: 'withdrawn', at },
+  }));
+}
+
+export function reply(
+  artifact: Artifact,
+  write: WriteOf<'reply'>,
+  prior: RetainedOperation,
+) {
+  const { operation, item, block, at } = write;
+  if (prior) {
+    ensure(
+      prior.kind === 'reply' &&
+        itemKey(prior.item) === itemKey(item) &&
+        prior.clarification.block === block &&
+        prior.clarification.text === write.text,
+      'Reply ID already names different content',
+      'OPERATION_CONFLICT',
+    );
+    return artifact;
+  }
+  const entry = requireItem(artifact, item, at);
+  const { decision } = entry.lifecycle;
+  ensure(
+    decision?.state === 'blocked' &&
+      decision.humanRequired &&
+      decision.block === block,
+    'Reply must identify the outstanding human action',
+    'STALE_ACTION',
+  );
+  const clarification: Clarification = {
+    kind: 'clarification',
+    operation,
+    block,
+    at,
+    text: text(write.text, 'Clarification', LIMITS.comment),
+  };
+  return updateItems(artifact, [entry], (lifecycle) => ({
+    ...lifecycle,
+    decision: undefined,
+    conversation: [...lifecycle.conversation, clarification],
   }));
 }
