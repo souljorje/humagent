@@ -40,6 +40,6 @@ export async function rebind(
     ...binding,
     sessionKey: ports.ids.credential(),
   });
-  ports.notifications.retire(artifact.id);
+  ports.pages.retire(artifact.id);
   return agentStatus(ports, result.artifact);
 }

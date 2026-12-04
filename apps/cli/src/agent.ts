@@ -109,22 +109,6 @@ async function runWait(input: AgentInput<'wait'>, options: Options) {
   );
 }
 
-function command<K extends Exclude<AgentName, 'wait' | 'status' | 'stop'>>(
-  name: K,
-): Runner<K> {
-  return async (input, { directory }) => {
-    const { client } = await service(directory);
-    // The selected client method and its input share the same operation name.
-    const run = client[name] as unknown as (
-      value: AgentInput<K>,
-      options: { signal: AbortSignal },
-    ) => Promise<AgentResult<K>>;
-    await output(
-      await run(input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
-    );
-  };
-}
-
 async function status(
   input: AgentInput<'status'>,
   { directory, flags }: Options,
@@ -169,25 +153,44 @@ async function stop(_: AgentInput<'stop'>, { directory }: Options) {
   await output(result);
 }
 
-export const agentRunners: { [K in AgentName]: Runner<K> } = {
+type AgentCalls = {
+  [K in AgentName]: (
+    input: AgentInput<K>,
+    options?: Parameters<Client['status']>[1],
+  ) => Promise<AgentResult<K>>;
+};
+
+async function runRemote<K extends AgentName>(
+  name: K,
+  input: AgentInput<K>,
+  { directory }: Options,
+) {
+  const { client }: { client: AgentCalls } = await service(directory);
+  await output(
+    await client[name](input, { signal: AbortSignal.timeout(REPLY_TIMEOUT) }),
+  );
+}
+
+function rebind(input: AgentInput<'rebind'>, options: Options) {
+  const source = sourceArgument(
+    input.source,
+    flagArgument(cliFlagName('rebind', 'source')),
+  );
+  return runRemote('rebind', { ...input, source }, options);
+}
+
+const localRunners: { [K in AgentName]?: Runner<K> } = {
   wait: runWait,
   status,
-  clean: command('clean'),
-  query: command('query'),
-  report: command('report'),
-  respond: command('respond'),
-  release: command('release'),
-  rebind: (input, options) =>
-    command('rebind')(
-      {
-        ...input,
-        source: sourceArgument(
-          input.source,
-          flagArgument(cliFlagName('rebind', 'source')),
-        ),
-      },
-      options,
-    ),
-  transfer: command('transfer'),
   stop,
+  rebind,
 };
+
+export function runAgent<K extends AgentName>(
+  name: K,
+  input: AgentInput<K>,
+  options: Options,
+) {
+  const local = localRunners[name];
+  return local ? local(input, options) : runRemote(name, input, options);
+}

@@ -14,9 +14,7 @@ import {
   RPC_PATH,
   rpcResponseHeaders,
 } from '@humagent/contracts/wire';
-import * as agent from '@humagent/core/agent';
-import type { Actor, Owner } from '@humagent/core/authorization';
-import { owner } from '@humagent/core/owner';
+import type { Actor, Agent, Owner } from '@humagent/core/authorization';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import {
   cloneJson,
@@ -24,73 +22,12 @@ import {
   LIMITS,
   OperationError,
 } from '@humagent/shared';
-import { implement, ORPCError } from '@orpc/server';
+import { ORPCError, type Router, RPCSerializer } from '@orpc/server';
 import { BodyLimitPlugin, RPCHandler } from '@orpc/server/fetch';
 import type { Env, Hono } from 'hono';
 
+import { agentRouter, ownerRouter, type RpcContext } from './routers';
 import { rpcFailure } from './rpc-errors';
-import { waitEvents } from './wait';
-
-interface Context {
-  readonly ports: ApplicationPorts;
-  readonly request: Request;
-  readonly actor?: Actor;
-}
-
-interface Call<I> {
-  readonly context: Context;
-  readonly input: I;
-  readonly signal?: AbortSignal;
-}
-
-function bindOwner<I, O>(
-  run: (ports: ApplicationPorts, actor: Owner, input: I) => O,
-) {
-  // The interceptor matches the actor to the namespace before decoding.
-  return ({ context, input }: Call<I>) =>
-    run(context.ports, context.actor as Owner, input);
-}
-
-function bindAgent<I, O>(
-  run: (ports: ApplicationPorts, input: I, signal?: AbortSignal) => O,
-) {
-  return ({ context, input, signal }: Call<I>) =>
-    run(context.ports, input, signal);
-}
-
-const rpc = implement(contract).$context<Context>();
-const router = rpc.router({
-  agent: {
-    wait: rpc.agent.wait.handler(bindAgent(waitEvents)),
-    status: rpc.agent.status.handler(bindAgent(agent.status)),
-    clean: rpc.agent.clean.handler(bindAgent(agent.clean)),
-    rebind: rpc.agent.rebind.handler(bindAgent(agent.rebind)),
-    report: rpc.agent.report.handler(bindAgent(agent.report)),
-    respond: rpc.agent.respond.handler(bindAgent(agent.respond)),
-    transfer: rpc.agent.transfer.handler(bindAgent(agent.transfer)),
-    release: rpc.agent.release.handler(bindAgent(agent.release)),
-    query: rpc.agent.query.handler(bindAgent(agent.query)),
-    stop: rpc.agent.stop.handler(bindAgent(agent.stop)),
-  },
-  owner: {
-    saveDraft: rpc.owner.saveDraft.handler(bindOwner(owner.saveDraft)),
-    confirm: rpc.owner.confirm.handler(bindOwner(owner.confirm)),
-    lookupConfirmation: rpc.owner.lookupConfirmation.handler(
-      bindOwner(owner.lookupConfirmation),
-    ),
-    removeDraft: rpc.owner.removeDraft.handler(bindOwner(owner.removeDraft)),
-    setInstruction: rpc.owner.setInstruction.handler(
-      bindOwner(owner.setInstruction),
-    ),
-    send: rpc.owner.send.handler(bindOwner(owner.send)),
-    reply: rpc.owner.reply.handler(bindOwner(owner.reply)),
-    withdraw: rpc.owner.withdraw.handler(bindOwner(owner.withdraw)),
-    clearCompleted: rpc.owner.clearCompleted.handler(
-      bindOwner(owner.clearCompleted),
-    ),
-    view: rpc.owner.view.handler(bindOwner(owner.view)),
-  },
-});
 
 // RFC 9110 allows empty parameter slots.
 const TOKEN = String.raw`[!#$%&'*+.^_\x60|~0-9a-z-]+`;
@@ -126,12 +63,33 @@ async function jsonInput(decode: () => Promise<unknown>) {
   }
 }
 
-export function registerRpc<E extends Env>(
+const serializer = new RPCSerializer();
+
+function deny(authorize: () => Actor) {
+  try {
+    authorize();
+    throw new ORPCError('FORBIDDEN', {
+      message: 'Operation is forbidden on this origin',
+    });
+  } catch (error) {
+    const failure = rpcFailure(error);
+    return Response.json(
+      serializer.serialize({ ...failure.toJSON(), defined: true }),
+      {
+        status: rpcErrorStatuses[failure.code] ?? 400,
+        headers: rpcResponseHeaders,
+      },
+    );
+  }
+}
+
+function registerRpc<E extends Env, A extends Actor>(
   app: Hono<E>,
   ports: ApplicationPorts,
-  authenticate: (request: Request) => Actor,
+  router: Router<RpcContext<A>>,
+  authenticate: (request: Request) => A,
 ) {
-  const handler = new RPCHandler(router, {
+  const handler = new RPCHandler<RpcContext<A>>(router, {
     errorStatuses: rpcErrorStatuses,
     plugins: [
       new BodyLimitPlugin({
@@ -145,16 +103,12 @@ export function registerRpc<E extends Env>(
     interceptors: [
       async ({ next, ...options }) => {
         try {
-          const { context, path, decodeInput } = options;
-          const actor = authenticate(context.request);
-          if (path[0] !== actor.role)
-            throw new ORPCError('FORBIDDEN', {
-              message: 'Operation is forbidden on this origin',
-            });
+          const { context, decodeInput } = options;
+          const actor = context.authorize();
           checkHeaders(context.request);
           return await next({
             ...options,
-            context: { ...context, actor },
+            context: { ...context, authorize: () => actor },
             decodeInput: () => jsonInput(decodeInput),
           });
         } catch (error) {
@@ -164,10 +118,19 @@ export function registerRpc<E extends Env>(
     ],
   });
 
-  app.post(`${RPC_PATH}/:actor/:operation`, async ({ req }) => {
+  app.post(`${RPC_PATH}/:namespace/:operation`, async ({ req }) => {
+    const authorize = () => authenticate(req.raw);
+    const namespace = req.param('namespace');
+    if (!Object.hasOwn(router, namespace)) {
+      const opposite = Object.entries(contract).find(
+        ([name]) => name === namespace,
+      )?.[1];
+      if (opposite && Object.hasOwn(opposite, req.param('operation')))
+        return deny(authorize);
+    }
     const result = await handler.handle(req.raw, {
       prefix: RPC_PATH,
-      context: { ports, request: req.raw },
+      context: { ports, request: req.raw, authorize },
     });
     if (!result.matched)
       throw new OperationError<ErrorCode>(
@@ -178,4 +141,20 @@ export function registerRpc<E extends Env>(
       result.response.headers.set(key, value);
     return result.response;
   });
+}
+
+export function registerOwnerRpc<E extends Env>(
+  app: Hono<E>,
+  ports: ApplicationPorts,
+  authenticate: (request: Request) => Owner,
+) {
+  registerRpc(app, ports, { owner: ownerRouter }, authenticate);
+}
+
+export function registerAgentRpc<E extends Env>(
+  app: Hono<E>,
+  ports: ApplicationPorts,
+  authenticate: (request: Request) => Agent,
+) {
+  registerRpc(app, ports, { agent: agentRouter }, authenticate);
 }

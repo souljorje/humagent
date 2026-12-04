@@ -127,7 +127,7 @@ async function openOnly(
   target?: SourceTarget,
 ): Promise<Wait> {
   checkExplicitAttempt(artifact.attempt?.id, attempt);
-  const page = await ports.sources.open(artifact);
+  const page = await ports.pages.open(artifact);
   const current = afterOpen(ports, artifact, signal);
   if (!current)
     return resultOf({ status: 'interrupted', artifact: artifact.id });
@@ -177,7 +177,7 @@ async function listen(
     input.attempt ?? (input.done ? artifact.attempt?.id : undefined);
   if (!input.done) checkWait(ports, artifact, attempt);
 
-  const page = await ports.sources.open(artifact);
+  const page = await ports.pages.open(artifact);
   const latest = afterOpen(ports, artifact, signal);
   if (!latest)
     return resultOf({ status: 'interrupted', artifact: artifact.id });

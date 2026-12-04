@@ -6,7 +6,7 @@ import {
   WATCH_PROTOCOL,
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
-import type { Actor, Owner } from '@humagent/core/authorization';
+import type { Agent, Owner } from '@humagent/core/authorization';
 import { ensure } from '@humagent/core/errors';
 
 export const INVALID_ORIGIN = 'Invalid origin';
@@ -20,25 +20,34 @@ function equal(a: string | null, b: string) {
   );
 }
 
-type Access =
-  | { role: 'agent'; token: string }
-  | { role: 'owner'; artifact: string; key: string };
-
-export function authenticate(
-  request: Request,
-  origin: string,
-  access: Access,
-): Actor {
+function checkOrigin(request: Request, origin: string) {
   const from = request.headers.get('origin');
   ensure(from === null || from === origin, INVALID_ORIGIN, 'FORBIDDEN');
-  const authorized =
-    access.role === 'agent'
-      ? equal(request.headers.get('authorization'), `Bearer ${access.token}`)
-      : equal(request.headers.get(OWNER_KEY_HEADER), access.key);
-  ensure(authorized, UNAUTHORIZED, 'UNAUTHORIZED');
-  return access.role === 'agent'
-    ? { role: 'agent' }
-    : { role: 'owner', artifact: access.artifact, key: access.key };
+}
+
+function checkCredential(received: string | null, expected: string) {
+  ensure(equal(received, expected), UNAUTHORIZED, 'UNAUTHORIZED');
+}
+
+export function authenticateAgent(
+  request: Request,
+  origin: string,
+  token: string,
+): Agent {
+  checkOrigin(request, origin);
+  checkCredential(request.headers.get('authorization'), `Bearer ${token}`);
+  return { role: 'agent' };
+}
+
+export function authenticateOwner(
+  request: Request,
+  origin: string,
+  artifact: string,
+  key: string,
+): Owner {
+  checkOrigin(request, origin);
+  checkCredential(request.headers.get(OWNER_KEY_HEADER), key);
+  return { role: 'owner', artifact, key };
 }
 
 export function authenticateWatch(

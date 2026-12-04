@@ -3,7 +3,6 @@ import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
 import type { OperationRecord } from '@humagent/contracts/stored';
 import { changeInput, continueChanges, ownerContext } from '@humagent/shared';
 import {
-  ALREADY_PROCESSED,
   OPERATION_EXPIRED,
   OPERATION_FUTURE_MS,
   operationExpired,
@@ -14,7 +13,7 @@ import { ensure } from '#errors';
 
 import { itemKey, retainedItems } from './items';
 import { equalJson } from './reviews';
-import type { Artifact, OperationWrite, OutcomeOf, WriteOf } from './types';
+import type { Artifact, OperationWrite, WriteOf } from './types';
 
 export function pruneOperations(artifact: Artifact, at: number): Artifact {
   const operations = artifact.operations.filter(
@@ -91,13 +90,16 @@ export function lookupConfirmation(
 
 const CONFLICT = 'Operation ID already names different content';
 
-export function replayOperation(
+export type RecordFor<W extends OperationWrite> = Extract<
+  OperationRecord,
+  { kind: W['type'] }
+>;
+
+export function matchesReplay<W extends OperationWrite>(
   artifact: Artifact,
   record: OperationRecord,
-  write: OperationWrite,
-): OutcomeOf<OperationWrite['type']> {
-  const processed = { artifact, status: ALREADY_PROCESSED } as const;
-  const acknowledgment = { artifact, status: 'replayed' } as const;
+  write: W,
+): record is RecordFor<W> {
   const retained = retainedItems(artifact, write.at);
   switch (record.kind) {
     case 'send': {
@@ -105,7 +107,7 @@ export function replayOperation(
       const accepted = retained.find(
         (entry) => entry.submission.id === submission,
       )?.submission;
-      if (!accepted) return processed;
+      if (!accepted) return false;
       ensure(
         write.type === 'send' &&
           accepted.revision === write.revision &&
@@ -114,7 +116,7 @@ export function replayOperation(
         CONFLICT,
         'OPERATION_CONFLICT',
       );
-      return { ...acknowledgment, submission };
+      return true;
     }
     case 'confirm': {
       const { intent } = record;
@@ -132,7 +134,7 @@ export function replayOperation(
           matches(review),
       );
       const review = draft ?? accepted?.review;
-      if (!review) return processed;
+      if (!review) return false;
       ensure(
         write.type === 'confirm' &&
           write.intent === intent &&
@@ -142,9 +144,7 @@ export function replayOperation(
         CONFLICT,
         'OPERATION_CONFLICT',
       );
-      return intent === 'publish'
-        ? { ...acknowledgment, intent, reviewId: id, submission: record.id }
-        : { ...acknowledgment, intent, reviewId: id, draftVersion: version };
+      return true;
     }
     case 'reply': {
       const { item, block } = record;
@@ -154,7 +154,7 @@ export function replayOperation(
       const detail = accepted?.lifecycle.conversation.find(
         (entry) => entry.kind === 'clarification' && entry.block === block,
       );
-      if (!detail) return processed;
+      if (!detail) return false;
       ensure(
         write.type === 'reply' &&
           itemKey(write.item) === itemKey(item) &&
@@ -163,7 +163,7 @@ export function replayOperation(
         CONFLICT,
         'OPERATION_CONFLICT',
       );
-      return { ...acknowledgment, item, block };
+      return true;
     }
   }
 }

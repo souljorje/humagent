@@ -1,3 +1,6 @@
+import type { OwnerInput } from '@humagent/contracts/capabilities';
+import type { OwnerSnapshot } from '@humagent/contracts/owner';
+
 import { clearCompleted } from '#application/artifacts/cleanup';
 import {
   getArtifact,
@@ -48,8 +51,10 @@ export const owner = {
   send: scoped(send),
   reply: scoped(reply),
   withdraw: scoped(withdraw),
-  clearCompleted: scoped(clearCompleted),
-  view: scoped(ownerSnapshot),
+  clearCompleted: scoped<OwnerInput<'clearCompleted'>, OwnerSnapshot>(
+    clearCompleted,
+  ),
+  view: scoped<OwnerInput<'view'>, OwnerSnapshot>(ownerSnapshot),
 };
 
 export function watch(ports: ApplicationPorts, actor: Owner) {

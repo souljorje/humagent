@@ -1,12 +1,12 @@
 import {
   type AgentName,
-  cliCapability,
+  cliEntries,
   cliFlagName,
 } from '@humagent/contracts/capabilities';
-import { ensure } from '@humagent/shared';
+import { ensure, mapRecord } from '@humagent/shared';
 import { toJSONSchema } from 'zod/mini';
 
-import { agentRunners } from './agent';
+import { runAgent } from './agent';
 import { local } from './local';
 import {
   type Flag,
@@ -44,7 +44,7 @@ function shape(property: {
 }
 
 function agentEntry<K extends AgentName>(name: K): Command {
-  const operation = cliCapability(name);
+  const operation = cliEntries[name];
   const { properties, required } = toJSONSchema(operation.input);
   const field = operation.cli?.positional;
   const position = field ? properties?.[field] : undefined;
@@ -107,23 +107,24 @@ function agentEntry<K extends AgentName>(name: K): Command {
           positional ? positional.expected : 'no positional argument',
         );
       }
-      return agentRunners[name](parsed.data, options);
+      return runAgent(name, parsed.data, options);
     },
   };
 }
 
-const wait = agentEntry('wait');
+const agentCommands = mapRecord<typeof cliEntries, Record<AgentName, Command>>(
+  cliEntries,
+  (name) => agentEntry(name),
+);
 const network = cliFlagName('wait', 'network');
 
 export const commands = new Map<string, Command>([
-  ...(Object.keys(agentRunners) as AgentName[]).map(
-    (name) => [name, name === 'wait' ? wait : agentEntry(name)] as const,
-  ),
+  ...Object.entries(agentCommands),
   ...Object.entries({
     ...local,
     demo: {
       ...local.demo,
-      flags: wait.flags.filter(
+      flags: agentCommands.wait.flags.filter(
         ({ name }) => name === network || name === noOpen.name,
       ),
     },

@@ -22,7 +22,7 @@ flowchart TD
 
 The page server serves HTML or proxies the local app. It injects the browser client into the reviewed page. The client renders Humagent's controls in a shadow root in the top layer.
 
-The agent uses the main server origin and a control token. The owner uses the session origin and a session key. The proxy strips Humagent credentials from requests to the app.
+The control origin mounts the agent router and checks the control token. Each session origin mounts the owner router and checks its session key. The proxy strips Humagent credentials from requests to the app.
 
 ## Source map
 
@@ -33,24 +33,24 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `packages/shared/src/labels.ts` | Defines item and agent states, item state labels, report states, requested action kinds, and feedback modes. |
 | `packages/shared/src/changes.ts` | Builds review context and change input. Checks change targets and keeps before-values for continuing changes. Checks whether a reply refers to the same page. |
 | `packages/contracts/` | Defines stored, review, owner, and agent schemas and RPC errors. |
-| `packages/contracts/src/capabilities.ts` | Defines the owner and agent capabilities and CLI metadata. |
-| `packages/core/src/artifact/` | Applies writes in `transitions.ts` and builds views in `projections.ts`. Defines decisions in `reporting.ts`, `withdrawal.ts`, and `clarification.ts`. |
+| `packages/contracts/src/capabilities.ts` | Defines the capability table with schemas, descriptions, and CLI metadata. |
+| `packages/core/src/artifact/` | Selects each write from the table in `transitions.ts` and builds views in `projections.ts`. Defines decisions in `reporting.ts`, `withdrawal.ts`, and `clarification.ts`. |
 | `packages/core/src/artifact/operation-records.ts` | Records accepted writes, checks replays, and prunes expired operation records. |
 | `packages/core/src/application/` | Owns the actor entry points and ports. Commits writes in `commit.ts` and stops the runtime in `runtime-control.ts`. |
 | `packages/core/src/application/feedback/` | Coordinates drafts, confirmation, publication, clarification, and withdrawal. |
 | `packages/core/src/application/processing/` | Coordinates acquisition, reporting, and processing ownership. |
 | `packages/core/src/application/artifacts/` | Manages source binding and cleanup. Builds status results and owner and watch snapshots in `queries.ts`. |
 | `packages/rpc-client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
-| `packages/rpc-server/` | Mounts the oRPC Fetch handler on Hono. Binds each capability to an application operation. |
+| `packages/rpc-server/` | Derives the owner and agent routers from application entries. Mounts each router through the oRPC Fetch handler on Hono. |
 | `apps/runtime/src/http/` | Starts the main server, binds loopback listeners, checks credentials, and maps failures to HTTP responses. |
-| `apps/runtime/src/runtime.ts` | Implements runtime ports and manages session origins. |
+| `apps/runtime/src/runtime.ts` | Connects the application ports to runtime adapters and shuts down the runtime. |
 | `apps/runtime/src/runtime-discovery.ts` | Claims the data directory and maintains the runtime discovery record. |
 | `apps/runtime/src/control-client.ts` | Connects to the runtime or reads status from storage when the runtime is stopped. |
 | `apps/runtime/src/settings.ts` | Reads runtime settings from the environment. |
-| `apps/runtime/src/pages/` | Serves files, proxies local apps, injects the client, and delivers watch events. |
+| `apps/runtime/src/pages/` | Implements Pages. Binds session origins, publishes watch snapshots, and retires sessions. Serves files or proxies local apps. Injects the browser client. |
 | `apps/runtime/src/artifacts/` | Implements the artifact store and validates the artifact file format in `file-format.ts`. |
 | `apps/runtime/src/storage.ts` | Writes JSON files atomically. |
-| `apps/runtime/src/session-ports.ts` | Reads and writes saved session ports. |
+| `apps/runtime/src/pages/session-ports.ts` | Reads and writes saved session ports. |
 | `apps/browser/` | Runs the browser client, the join page, and built-in plugins. |
 | `apps/browser/src/core/` | Manages the owner connection. Saves drafts and instruction, and sends feedback. |
 | `apps/browser/src/page/` | Captures and resolves targets. Applies and undoes previews. |
@@ -60,6 +60,10 @@ The agent uses the main server origin and a control token. The owner uses the se
 | `packages/contracts/src/protocol.ts` | Assembles the public `humagent/protocol` entry. |
 | `examples/`, `test/` | Hold the demo and smoke suite. |
 | `vite.config.ts` | Builds the browser entries, the CLI, and the public protocol. |
+
+## Add a capability
+
+Give each state-changing capability one contract entry, one application operation, and one artifact transition. For a read, use its projection. Derive the router and clients from the contract and application entries. Derive CLI flags from the input schema and namespace permission from the origin mount.
 
 ## Artifact
 
@@ -126,7 +130,7 @@ After an uncertain Live Confirm, the next Confirm checks the operation record wi
 - The bridge authenticates the actor and checks the matched contract namespace before it reads the RPC body.
 - The owner entry point checks the session key against the actor's artifact.
 - The CLI reads parameter metadata from the contract. The server validates inputs and streams wait events through the contract.
-- Application operations use ports for storage, notifications, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
+- Application operations use ports for storage, pages, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
 - `apply(artifact, write, at)` calculates a state transition. Operations load authoritative records through the storage port.
 - The artifact store shares a read cache between scans and direct reads. Each read checks the file on disk.
 - The store finds artifacts by source identity. The source port resolves file aliases and normalizes app routes. Wait checks for saved work before it validates a new binding.

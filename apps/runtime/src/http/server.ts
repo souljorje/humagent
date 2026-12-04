@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { APP_NAME, type Health, HEALTH_PATH } from '@humagent/contracts/local';
-import { registerRpc } from '@humagent/rpc-server/rpc';
+import { registerAgentRpc } from '@humagent/rpc-server/rpc';
 import { Hono } from 'hono';
 
 import { closeRuntime, createRuntime, type Runtime } from '#runtime/runtime';
 import { claimDirectory } from '#runtime/runtime-discovery';
 import { version } from '#runtime/version';
 
-import { authenticate } from './auth';
+import { authenticateAgent } from './auth';
 import { type Env, listen } from './listener';
 import { fail, JSON_HEADERS, notFound } from './response';
 
@@ -34,11 +34,8 @@ export async function createServer(options: ServerOptions) {
         { headers: JSON_HEADERS },
       ),
     );
-    registerRpc(app, ports, (request) =>
-      authenticate(request, state.origin, {
-        role: 'agent',
-        token: state.token,
-      }),
+    registerAgentRpc(app, ports, (request) =>
+      authenticateAgent(request, state.origin, state.token),
     );
     const { server, origin } = await listen(app, options.port);
     state.origin = origin;

@@ -7,17 +7,21 @@ import {
   LIMITS,
   ownerContext,
 } from '@humagent/shared';
-import { OPERATION_EXPIRED } from '@humagent/shared/operation-id';
+import {
+  ALREADY_PROCESSED,
+  OPERATION_EXPIRED,
+} from '@humagent/shared/operation-id';
 
 import { ensure } from '#errors';
 
 import { reply } from './clarification';
 import { retainedItems } from './items';
 import {
+  matchesReplay,
   priorOperation,
   pruneOperations,
+  type RecordFor,
   recordOperation,
-  replayOperation,
 } from './operation-records';
 import { deliveryView } from './projections';
 import { claim, release, take } from './receipts';
@@ -278,66 +282,116 @@ function editReview(draft: DraftReview, input: ReviewInput, version: number) {
   });
 }
 
-function writeOperation(
-  artifact: Artifact,
-  write: OperationWrite,
-): OutcomeOf<OperationWrite['type']> {
-  const prior = priorOperation(artifact, write.operation, write.at);
-  if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
-  if (prior) return replayOperation(artifact, prior, write);
+type Transition<W, O> = (artifact: Artifact, write: W) => O;
+
+type ProcessedOperation = {
+  readonly artifact: Artifact;
+  readonly status: typeof ALREADY_PROCESSED | typeof OPERATION_EXPIRED;
+};
+
+function repeatSafe<W extends OperationWrite, O>(
+  run: Transition<W, O>,
+  acknowledge: (artifact: Artifact, record: RecordFor<W>) => O,
+): Transition<W, O | ProcessedOperation> {
+  return (artifact, write) => {
+    const prior = priorOperation(artifact, write.operation, write.at);
+    if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
+    if (!prior) return run(artifact, write);
+    return matchesReplay(artifact, prior, write)
+      ? acknowledge(artifact, prior)
+      : { artifact, status: ALREADY_PROCESSED };
+  };
+}
+
+function send(artifact: Artifact, write: WriteOf<'send'>): OutcomeOf<'send'> {
   const { operation: id, at } = write;
-  switch (write.type) {
-    case 'confirm':
-      return confirm(artifact, write);
-    case 'send':
-      return {
-        status: 'accepted',
-        artifact: recordOperation(accept(artifact, write), {
-          kind: 'send',
-          id,
-          at,
-          submission: id,
-        }),
+  return {
+    status: 'accepted',
+    artifact: recordOperation(accept(artifact, write), {
+      kind: 'send',
+      id,
+      at,
+      submission: id,
+    }),
+    submission: id,
+  };
+}
+
+function confirmReplay(
+  artifact: Artifact,
+  { intent, id, review }: RecordFor<WriteOf<'confirm'>>,
+): OutcomeOf<'confirm'> {
+  return intent === 'publish'
+    ? {
+        artifact,
+        status: 'replayed',
+        intent,
+        reviewId: review.id,
         submission: id,
-      } satisfies OutcomeOf<'send'>;
-    case 'reply': {
-      const { item, block } = write;
-      return {
-        status: 'accepted',
-        artifact: recordOperation(reply(artifact, write), {
-          kind: 'reply',
-          id,
-          at,
-          item,
-          block,
-        }),
-        item,
-        block,
-      } satisfies OutcomeOf<'reply'>;
-    }
-  }
+      }
+    : {
+        artifact,
+        status: 'replayed',
+        intent,
+        reviewId: review.id,
+        draftVersion: review.version,
+      };
+}
+
+function acceptReply(
+  artifact: Artifact,
+  write: WriteOf<'reply'>,
+): OutcomeOf<'reply'> {
+  const { operation: id, at, item, block } = write;
+  return {
+    status: 'accepted',
+    artifact: recordOperation(reply(artifact, write), {
+      kind: 'reply',
+      id,
+      at,
+      item,
+      block,
+    }),
+    item,
+    block,
+  };
 }
 
 function updated(artifact: Artifact) {
   return { status: 'updated', artifact } as const;
 }
 
-function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
-  switch (write.type) {
-    case 'rebind':
-      return updated({
-        ...artifact,
-        source: write.source,
-        title: write.title,
-        sessionKey: write.sessionKey,
-      });
-    case 'send':
-    case 'confirm':
-    case 'reply':
-      return writeOperation(artifact, write);
-    case 'claim':
-      return updated(claim(artifact, write.attempt));
-    case 'take': {
+type Transitions = {
+  [K in Write['type']]: {
+    readonly run: Transition<WriteOf<K>, OutcomeOf<K>>;
+    readonly pruneWhenUnchanged?: boolean;
+  };
+};
+
+const transitions: Transitions = {
+  rebind: {
+    run: (artifact, { source, title, sessionKey }) =>
+      updated({ ...artifact, source, title, sessionKey }),
+  },
+  send: {
+    run: repeatSafe(send, (artifact, { submission }) => ({
+      status: 'replayed',
+      artifact,
+      submission,
+    })),
+  },
+  confirm: { run: repeatSafe(confirm, confirmReplay) },
+  reply: {
+    run: repeatSafe(acceptReply, (artifact, { item, block }) => ({
+      status: 'replayed',
+      artifact,
+      item,
+      block,
+    })),
+  },
+  claim: { run: (artifact, write) => updated(claim(artifact, write.attempt)) },
+  take: {
+    run(artifact, write) {
       const next = take(artifact, write.resume);
       return next.receipt
         ? {
@@ -346,35 +400,36 @@ function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
             delivery: deliveryView(next.artifact, next.receipt, next.attempt),
           }
         : { status: 'waiting', artifact: next.artifact };
-    }
-    case 'complete':
-      return updated(complete(artifact, write));
-    case 'report':
-      return updated(report(artifact, write));
-    case 'respond':
-      return updated(respond(artifact, write));
-    case 'withdraw':
-      return updated(withdraw(artifact, write));
-    case 'expire':
-      return updated(expire(artifact, write.at));
-    case 'release':
-      return updated(release(artifact, write));
-    case 'clean':
-      return {
-        status: 'cleaned',
-        ...clean(artifact, !!write.completedOnly),
-      } satisfies OutcomeOf<'clean'>;
-    case 'saveDraft':
-      return saveDraft(artifact, write);
-    case 'removeDraft': {
+    },
+  },
+  complete: { run: (artifact, write) => updated(complete(artifact, write)) },
+  report: { run: (artifact, write) => updated(report(artifact, write)) },
+  respond: { run: (artifact, write) => updated(respond(artifact, write)) },
+  withdraw: { run: (artifact, write) => updated(withdraw(artifact, write)) },
+  expire: {
+    run: (artifact, write) => updated(expire(artifact, write.at)),
+    pruneWhenUnchanged: true,
+  },
+  release: { run: (artifact, write) => updated(release(artifact, write)) },
+  clean: {
+    run: (artifact, write) => ({
+      status: 'cleaned',
+      ...clean(artifact, !!write.completedOnly),
+    }),
+  },
+  saveDraft: { run: saveDraft },
+  removeDraft: {
+    run(artifact, write) {
       const draft = artifact.drafts.find(({ id }) => id === write.id);
       checkDraft(draft, write);
       return updated({
         ...artifact,
         drafts: artifact.drafts.filter((review) => review !== draft),
       });
-    }
-    case 'setInstruction': {
+    },
+  },
+  setInstruction: {
+    run(artifact, write) {
       ensure(
         artifact.instructionVersion === write.instructionVersion,
         'Instruction changed while it was open',
@@ -391,8 +446,20 @@ function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
         instruction,
         instructionVersion: artifact.instructionVersion + 1,
       });
-    }
-  }
+    },
+  },
+} satisfies Transitions;
+
+function decide<K extends Write['type']>(
+  artifact: Artifact,
+  write: WriteOf<K> & { readonly type: K },
+): OutcomeOf<K> {
+  const { run, pruneWhenUnchanged } = transitions[write.type];
+  const result = run(artifact, write);
+  if (result.artifact === artifact && !pruneWhenUnchanged) return result;
+  const next = pruneOperations(result.artifact, write.at);
+  if (next === artifact) return result;
+  return { ...result, artifact: { ...next, version: artifact.version + 1 } };
 }
 
 export function apply<const W extends WriteRequest>(
@@ -406,10 +473,5 @@ export function apply(
   at: number,
 ): OutcomeOf<Write['type']> {
   ensure(Number.isSafeInteger(at), 'Invalid write time');
-  const write = { ...request, at };
-  const result = decide(artifact, write);
-  if (result.artifact === artifact && write.type !== 'expire') return result;
-  const next = pruneOperations(result.artifact, at);
-  if (next === artifact) return result;
-  return { ...result, artifact: { ...next, version: artifact.version + 1 } };
+  return decide(artifact, { ...request, at });
 }

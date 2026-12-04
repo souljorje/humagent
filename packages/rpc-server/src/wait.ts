@@ -1,6 +1,6 @@
 import type { AgentInput, AgentResult } from '@humagent/contracts/capabilities';
 import type { WaitEvent } from '@humagent/contracts/wire';
-import { wait } from '@humagent/core/agent';
+import { agent } from '@humagent/core/agent';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import { AsyncIteratorClass, ORPCError } from '@orpc/server';
 
@@ -12,7 +12,7 @@ export async function waitEvents(
   signal?: AbortSignal,
 ): Promise<AgentResult<'wait'>> {
   const cancel = new AbortController();
-  const prepared = await wait(
+  const prepared = await agent.wait(
     ports,
     input,
     signal ? AbortSignal.any([signal, cancel.signal]) : cancel.signal,
@@ -24,7 +24,7 @@ export async function waitEvents(
   return new AsyncIteratorClass<WaitEvent, undefined>(
     async () => {
       if (opened) {
-        const event = { event: 'opened' as const, ...opened };
+        const event: WaitEvent = { event: 'opened', ...opened };
         opened = undefined;
         return { done: false, value: event };
       }

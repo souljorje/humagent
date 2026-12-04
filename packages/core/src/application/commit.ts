@@ -4,7 +4,7 @@ import { apply, type Artifact, type WriteRequest } from '#artifact';
 import type { ApplicationPorts } from './ports';
 
 export function publish(ports: ApplicationPorts, artifact: Artifact) {
-  ports.notifications.publish(artifact.id, watchSnapshot(ports, artifact));
+  ports.pages.publish(artifact.id, watchSnapshot(ports, artifact));
 }
 
 export type WriteInput<T extends WriteRequest['type']> = Omit<

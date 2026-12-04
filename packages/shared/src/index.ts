@@ -3,6 +3,7 @@ export * from './errors';
 export * from './json';
 export * from './labels';
 export * from './limits';
+export * from './records';
 export * from './tools';
 
 export function isArtifactId(value: string) {

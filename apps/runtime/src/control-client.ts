@@ -2,7 +2,7 @@ import type { AgentInput } from '@humagent/contracts/capabilities';
 /** Discover the control origin and bind its typed agent client. */
 import { health, HEALTH_PATH } from '@humagent/contracts/local';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
-import { status } from '@humagent/core/agent';
+import { agent } from '@humagent/core/agent';
 import { createAgentClient } from '@humagent/rpc-client/agent';
 
 import { artifactReader } from './artifacts/store';
@@ -36,7 +36,7 @@ export async function connect(directory: string) {
 }
 
 export function offlineStatus(directory: string, input: AgentInput<'status'>) {
-  return status(
+  return agent.status(
     {
       now: Date.now,
       storage: artifactReader(directory),

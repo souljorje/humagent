@@ -18,11 +18,6 @@ export interface ArtifactStorage {
   save(artifact: Artifact, expectedVersion: number | undefined): void;
 }
 
-interface Notifications {
-  publish(id: string, snapshot: WatchSnapshot): void;
-  retire(id: string): void;
-}
-
 export interface WaitSignal {
   readonly aborted: boolean;
   addEventListener(
@@ -67,7 +62,12 @@ export interface OpenPage {
 
 export interface Sources {
   resolve(value: string, network?: boolean): SourceTarget;
+}
+
+export interface Pages {
   open(artifact: Artifact): Promise<OpenPage>;
+  publish(id: string, snapshot: WatchSnapshot): void;
+  retire(id: string): void;
 }
 
 interface Ids {
@@ -83,7 +83,7 @@ interface RuntimeControl {
 export interface ApplicationPorts {
   readonly completedRetentionMs: number;
   readonly storage: ArtifactStorage;
-  readonly notifications: Notifications;
+  readonly pages: Pages;
   readonly sources: Sources;
   readonly waiters: Waiters;
   readonly ids: Ids;

@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { type StoredPorts, storedPorts } from '@humagent/contracts/local';
 
-import { writeJson } from './storage';
+import { writeJson } from '#runtime/storage';
 
 const portsFile = (home: string) => path.join(home, 'ports.json');
 
