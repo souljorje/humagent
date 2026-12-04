@@ -26,7 +26,6 @@ export function deliver(
   try {
     const result = persistChange(ports, artifact, {
       type: 'take',
-      receipt: ports.ids.next(),
       resume,
     });
     if (result.status === 'delivery') {
@@ -62,7 +61,7 @@ export function confirm(
     ...input,
     type: 'confirm',
   });
-  if (outcome.status === 'accepted' && outcome.mode === 'live')
+  if (outcome.status === 'accepted' && outcome.intent === 'publish')
     deliver(ports, artifact, false);
   return { ...ownerSnapshot(ports, artifact), ...outcome };
 }

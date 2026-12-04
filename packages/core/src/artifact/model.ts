@@ -1,4 +1,8 @@
-import type { ReviewInput, SavedReview } from '@humagent/contracts/schemas';
+import type {
+  DraftReview,
+  ReviewContent,
+  ReviewInput,
+} from '@humagent/contracts/schemas';
 import {
   continueChanges,
   isSamePageReply,
@@ -10,9 +14,8 @@ import {
 import { ensure } from '#errors';
 
 import { complete, reply, report, respond, withdraw } from './decisions';
-import { liveItems, NEW_ITEM } from './items';
+import { liveItems } from './items';
 import {
-  confirmationIntent,
   priorOperation,
   pruneOperations,
   recordOperation,
@@ -21,7 +24,7 @@ import {
 import { claim, release, take } from './receipts';
 import { clean, expire } from './retention';
 import { equalJson, orderChanges, readReview } from './reviews';
-import { accept, appendSubmission } from './submissions';
+import { accept, acceptedReview, appendSubmission } from './submissions';
 import type {
   Artifact,
   ArtifactDetails,
@@ -34,8 +37,10 @@ import type {
 import { text } from './validate';
 import { deliveryView } from './views';
 
-type DraftInput = Omit<SavedReview, 'changes' | 'draftVersion'> &
-  Pick<ReviewInput, 'changes'>;
+type DraftInput = Omit<DraftReview, 'content' | 'draftVersion'> & {
+  readonly content: Omit<ReviewContent, 'changes'> &
+    Pick<ReviewInput, 'changes'>;
+};
 
 const IDLE_LIMIT = 3 * 24 * 60 * 60 * 1000;
 
@@ -52,7 +57,6 @@ export function createArtifact({
     source,
     sessionKey,
     createdAt,
-    mode: 'collect',
     version: 0,
     lastWriteAt: createdAt,
     drafts: [],
@@ -103,16 +107,16 @@ function draftById(artifact: Artifact, id: string) {
 function prepareReview(
   artifact: Artifact,
   draft: DraftInput,
-  previous?: SavedReview,
+  previous?: DraftReview,
 ) {
   const { changes, changeOrder } = orderChanges(
-    draft.changes,
-    previous?.changes ?? [],
+    draft.content.changes,
+    previous?.content.changes ?? [],
     artifact.changeOrder,
   );
-  const saved: SavedReview = {
+  const saved: DraftReview = {
     ...draft,
-    changes,
+    content: { ...draft.content, changes },
     draftVersion: (previous?.draftVersion ?? 0) + 1,
   };
   return { saved, changeOrder };
@@ -120,17 +124,13 @@ function prepareReview(
 
 function saveReview(
   artifact: Artifact,
-  draft: DraftInput,
-  previous?: SavedReview,
+  saved: DraftReview,
+  previous?: DraftReview,
 ) {
-  const { saved, changeOrder } = prepareReview(artifact, draft, previous);
   const drafts = previous
     ? artifact.drafts.map((item) => (item === previous ? saved : item))
     : [...artifact.drafts, saved];
-  return {
-    artifact: { ...artifact, drafts, changeOrder },
-    saved,
-  };
+  return { ...artifact, drafts };
 }
 
 function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
@@ -143,7 +143,7 @@ function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
       (entry) => entry.review?.id === review.relatedTo,
     )?.review;
     ensure(
-      isSamePageReply(original, review.context.page),
+      isSamePageReply(original?.content, review.context.page),
       'Related review must refer to an accepted review on the same page',
     );
   }
@@ -162,10 +162,10 @@ function saveDraft(
       ? undefined
       : drafts.find(
           (draft) =>
-            draft.tool === review.tool &&
+            draft.content.tool === review.tool &&
             draft.key === key &&
-            draft.context.source?.value === artifact.source.value &&
-            draft.context.source?.kind === artifact.source.kind,
+            draft.content.context.source.value === artifact.source.value &&
+            draft.content.context.source.kind === artifact.source.kind,
         );
   if (key !== undefined) text(key, 'Review key', LIMITS.key);
   if (marker !== undefined)
@@ -179,10 +179,10 @@ function saveDraft(
       'LIMIT_REACHED',
     );
   }
-  const result = saveReview(
+  const { saved, changeOrder } = prepareReview(
     artifact,
     {
-      ...review,
+      content: review,
       id: previous?.id ?? write.id,
       ...(key === undefined ? {} : { key }),
       ...(marker === undefined ? {} : { marker }),
@@ -192,8 +192,8 @@ function saveDraft(
   );
   return {
     status: 'accepted',
-    artifact: result.artifact,
-    reviewId: result.saved.id,
+    artifact: saveReview({ ...artifact, changeOrder }, saved, previous),
+    reviewId: saved.id,
   };
 }
 
@@ -216,12 +216,7 @@ function confirm(
   artifact: Artifact,
   write: WriteOf<'confirm'>,
 ): OutcomeOf<'confirm'> {
-  const { operation, mode, review, previous, at } = write;
-  ensure(
-    mode === artifact.mode,
-    'Feedback mode changed. Check the mode and confirm again.',
-    'STALE_MODE',
-  );
+  const { operation, intent, review, previous, at } = write;
   const draft = previous && draftById(artifact, previous.id);
   const input =
     draft && previous
@@ -229,78 +224,76 @@ function confirm(
       : captureReview(artifact, review, at);
   const id = draft?.id ?? operation;
   if (!draft) ensureNewReview(artifact, id);
-  if (mode === 'collect') {
+  if (intent === 'save-draft')
     ensure(
       draft || artifact.drafts.length < LIMITS.pending,
       DRAFT_LIMIT_REACHED,
       'LIMIT_REACHED',
     );
-    const result = saveReview(artifact, { ...draft, ...input, id }, draft);
-    return {
-      status: 'accepted',
-      mode,
-      artifact: recordOperation(result.artifact, {
-        kind: 'confirm',
-        id: operation,
-        at,
-        review: { id, version: result.saved.draftVersion },
-      }),
-      reviewId: id,
-      draftVersion: result.saved.draftVersion,
-    };
-  }
   const { saved, changeOrder } = prepareReview(
     artifact,
-    { ...draft, ...input, id },
+    { ...draft, content: input, id },
     draft,
   );
-  const next = appendSubmission(
+  const next = recordOperation(
+    { ...artifact, changeOrder },
     {
-      ...artifact,
-      changeOrder,
+      kind: 'confirm',
+      intent,
+      id: operation,
+      at,
+      review: { id, version: saved.draftVersion },
+    },
+  );
+  if (intent === 'save-draft')
+    return {
+      status: 'accepted',
+      intent,
+      artifact: saveReview(next, saved, draft),
+      reviewId: id,
+      draftVersion: saved.draftVersion,
+    };
+  const published = appendSubmission(
+    {
+      ...next,
       drafts: draft
         ? artifact.drafts.filter((item) => item !== draft)
         : artifact.drafts,
     },
     {
       id: operation,
-      revision: saved.context.revision,
+      revision: saved.content.context.revision,
       source: artifact.source,
-      intent: confirmationIntent(write),
-      page: saved.context.page,
-      reviews: [{ ...saved, lifecycle: NEW_ITEM }],
+      intent: { kind: 'live' },
+      page: saved.content.context.page,
+      reviews: [acceptedReview(saved)],
     },
   );
   return {
     status: 'accepted',
-    mode,
-    artifact: recordOperation(next, {
-      kind: 'confirm',
-      id: operation,
-      at,
-      review: { id, version: saved.draftVersion },
-    }),
+    intent,
+    artifact: published,
     reviewId: id,
     submission: operation,
   };
 }
 
-function editReview(draft: SavedReview, input: ReviewInput, version: number) {
+function editReview(draft: DraftReview, input: ReviewInput, version: number) {
   ensure(
     draft.draftVersion === version,
     'Draft changed while it was open',
     'STALE_DRAFT',
   );
   ensure(
-    equalJson(capture(draft), capture(input)),
+    equalJson(capture(draft.content), capture(input)),
     'Confirmation changed the captured targets or context',
     'STALE_DRAFT',
   );
   const { changes, ...review } = input;
   return readReview({
     ...review,
-    context: draft.context,
-    changes: continueChanges(changes, draft.changes),
+    context: draft.content.context,
+    changes: continueChanges(changes, draft.content.changes),
   });
 }
 
@@ -364,7 +357,7 @@ function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
     case 'claim':
       return updated(claim(artifact, write.attempt));
     case 'take': {
-      const next = take(artifact, write.receipt, write.resume);
+      const next = take(artifact, write.resume);
       return next.receipt
         ? {
             status: 'delivery',
@@ -396,12 +389,6 @@ function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
       } satisfies OutcomeOf<'clean'>;
     case 'saveDraft':
       return saveDraft(artifact, write);
-    case 'setMode':
-      return updated(
-        write.mode === artifact.mode
-          ? artifact
-          : { ...artifact, mode: write.mode },
-      );
     case 'removeDraft': {
       const draft = draftById(artifact, write.id);
       return updated({

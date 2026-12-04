@@ -23,7 +23,6 @@ import {
   reply,
   saveDraft,
   setInstruction,
-  setMode,
   withdraw,
 } from '@humagent/core/drafts';
 import {
@@ -88,7 +87,6 @@ const router = rpc.router({
   stop: rpc.stop.handler(bind(stop)),
   saveDraft: rpc.saveDraft.handler(bind(saveDraft)),
   confirm: rpc.confirm.handler(bind(confirm)),
-  setMode: rpc.setMode.handler(bind(setMode)),
   removeDraft: rpc.removeDraft.handler(bind(removeDraft)),
   setInstruction: rpc.setInstruction.handler(bind(setInstruction)),
   send: rpc.send.handler(bind(send)),

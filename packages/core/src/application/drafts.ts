@@ -25,7 +25,6 @@ export function saveDraft(
 }
 
 type OwnerWrite =
-  | ({ readonly type: 'setMode' } & WriteInput<'setMode'>)
   | ({ readonly type: 'removeDraft' } & WriteInput<'removeDraft'>)
   | ({ readonly type: 'setInstruction' } & WriteInput<'setInstruction'>)
   | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
@@ -39,14 +38,6 @@ function ownerWrite(ports: ApplicationPorts, actor: Actor, write: OwnerWrite) {
   );
   const { artifact } = change(ports, ownerArtifact(ports, actor), write);
   return ownerSnapshot(ports, artifact);
-}
-
-export function setMode(
-  ports: ApplicationPorts,
-  actor: Actor,
-  input: Input<'setMode'>,
-) {
-  return ownerWrite(ports, actor, { ...input, type: 'setMode' });
 }
 
 export function removeDraft(

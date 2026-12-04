@@ -1,4 +1,4 @@
-import type { SavedReview, Target } from '@humagent/contracts/schemas';
+import type { OwnerDraft, Target } from '@humagent/contracts/schemas';
 import type { OwnerSnapshot } from '@humagent/contracts/wire';
 import {
   changeInput,
@@ -49,7 +49,7 @@ function validateChange(plugin: Plugin | undefined, change: ChangeInput) {
   return { type, values: { api: pluginApi, value, oldValue } };
 }
 
-export function draftForView(draft: SavedReview): Draft {
+export function draftForView(draft: OwnerDraft): Draft {
   return {
     id: draft.id,
     changes: draft.changes.map(changeInput),
@@ -78,7 +78,7 @@ interface ValidatedReview {
 function savedShape(
   plugin: Plugin | undefined,
   fields: FieldEntries | undefined,
-  review: SavedReview,
+  review: OwnerDraft,
 ): ValidatedReview {
   if (review.tool === FORM_TOOL)
     return {
@@ -143,14 +143,14 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
       failures.set(plugin.id, pluginFailure(plugin.label, cause));
     }
   }
-  const validated = new WeakMap<SavedReview, ValidatedReview>();
-  let previous = new Map<string, SavedReview>();
+  const validated = new WeakMap<OwnerDraft, ValidatedReview>();
+  let previous = new Map<string, OwnerDraft>();
   return {
     fields: (plugin: Plugin) => specs.get(plugin.id),
     failure: (plugin: Plugin) => failures.get(plugin.id),
     label: (tool: string) => plugins.get(tool)?.label ?? tool,
     accept({ artifact }: OwnerSnapshot) {
-      const next = new Map<string, SavedReview>();
+      const next = new Map<string, OwnerDraft>();
       for (const review of [...artifact.pending, ...artifact.sent]) {
         const old = previous.get(review.id);
         const shape = failures.has(review.tool)
@@ -166,7 +166,7 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
       }
       previous = next;
     },
-    changes: (review: SavedReview) => validated.get(review)?.changes ?? [],
+    changes: (review: OwnerDraft) => validated.get(review)?.changes ?? [],
     proposedChanges(
       plugin: Plugin,
       changes: readonly ChangeInput[],
@@ -180,7 +180,7 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
         validated: copy.map((change) => validateChange(plugin, change)),
       };
     },
-    editable: (review: SavedReview) => !!validated.get(review)?.editable,
+    editable: (review: OwnerDraft) => !!validated.get(review)?.editable,
     summarize(plugin: Plugin, draft: DraftInput, targets: readonly Target[]) {
       const { data, changes = [], comment } = draft;
       const payload = cloneJson({

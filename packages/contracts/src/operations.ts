@@ -22,10 +22,10 @@ import {
   type ClarificationReply,
   clarificationReply,
   cleanResult,
+  confirmIntent,
   type ConfirmReply,
   confirmReply,
   draftVersion,
-  feedbackMode,
   identifier,
   itemSelector,
   itemState,
@@ -131,7 +131,7 @@ export const contract = oc.router({
         }),
       ),
       attempt: z.optional(attempt()),
-      done: z.optional(identifier).check(
+      done: z.optional(nonempty()).check(
         z.meta({
           title: 'receipt',
           description: 'Complete this receipt before waiting.',
@@ -193,7 +193,7 @@ export const contract = oc.router({
       artifact: artifact(),
       attempt: attempt(),
       receipt: z
-        .optional(identifier)
+        .optional(nonempty())
         .check(z.meta({ description: 'Current receipt ID' })),
       ...agentItem,
       state: reportState.check(z.meta({ description: 'Decision to report' })),
@@ -272,17 +272,12 @@ export const contract = oc.router({
   confirm: capability(
     z.strictObject({
       operation: acceptance.shape.operation,
-      mode: feedbackMode,
+      intent: confirmIntent,
       previous: z.optional(draftVersion),
       review: reviewInput,
     }),
     reply<ConfirmReply>(confirmReply),
-    'Confirm one interaction in the current feedback mode.',
-  ),
-  setMode: capability(
-    z.strictObject({ mode: feedbackMode }),
-    reply(ownerSnapshot),
-    'Set the feedback mode for this artifact.',
+    'Save a draft or publish one interaction.',
   ),
   removeDraft: capability(
     z.strictObject({ id: nonempty() }),

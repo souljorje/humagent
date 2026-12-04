@@ -8,7 +8,10 @@ import { ensure } from '#errors';
 
 import type { Artifact, Submission } from './types';
 
-export const NEW_ITEM: ItemLifecycle = { conversation: [] };
+export const NEW_ITEM: ItemLifecycle = {
+  conversation: [],
+  state: { kind: 'queued' },
+};
 
 interface ItemEntry {
   readonly item: ItemSelector;
@@ -43,8 +46,8 @@ export function* items(artifact: Artifact) {
     yield* submissionItems(submission);
 }
 
-export function expired({ decision }: ItemLifecycle, at: number) {
-  return decision?.state === 'completed' && decision.expiresAt <= at;
+export function expired({ state }: ItemLifecycle, at: number) {
+  return state.kind === 'completed' && state.expiresAt <= at;
 }
 
 export function liveItems(artifact: Artifact, at: number) {
@@ -64,8 +67,8 @@ export function requireItem(
   return entry;
 }
 
-export function isWithdrawable({ acquiredBy, decision }: ItemLifecycle) {
-  return !acquiredBy && !decision;
+export function isWithdrawable({ acquiredBy, state }: ItemLifecycle) {
+  return !acquiredBy && state.kind === 'queued';
 }
 
 function updateSubmission(

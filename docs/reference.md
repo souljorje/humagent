@@ -118,7 +118,7 @@ The runtime reads the retention setting at startup. Autostart uses the environme
 
 Each Completed item gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic sweeps remove expired detail. Clear completed removes Completed items early.
 
-Artifact files live under `artifacts/` and use format 13. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
+Artifact files live under `artifacts/` and use format 14. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and sweep skip unreadable artifacts.
 
 Only the idle sweep removes an artifact. It requires at least three days since the last change outside the sweep and all these conditions.
 
@@ -176,7 +176,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 9 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 9`.
+Protocol 10 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 10`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
@@ -192,7 +192,7 @@ Wait streams events over server-sent events. When a page opens, wait yields `eve
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the processing attempt.
 
-The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v9`.
+The owner receives snapshots over the session WebSocket. The WebSocket uses subprotocol `humagent.v10`.
 Sent reviews omit `local` and `key`.
 
 Import agent operation types, wait events, and delivery validators from `humagent/protocol`.

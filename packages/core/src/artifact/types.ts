@@ -9,12 +9,7 @@ import type {
 
 export type FeedbackDelivery = Omit<Delivery, 'artifact'>;
 
-export type {
-  Artifact,
-  Membership,
-  Receipt,
-  Submission,
-} from '@humagent/contracts/schemas';
+export type { Artifact, Submission } from '@humagent/contracts/schemas';
 
 export type ArtifactDetails = Pick<
   Artifact,
@@ -29,14 +24,12 @@ type AgentItemInput<K extends 'report' | 'respond'> = Omit<
 export type WriteRequest =
   | ({ readonly type: 'saveDraft'; readonly id: string } & Input<'saveDraft'>)
   | ({ readonly type: 'confirm' } & Input<'confirm'>)
-  | ({ readonly type: 'setMode' } & Input<'setMode'>)
   | ({ readonly type: 'removeDraft' } & Input<'removeDraft'>)
   | ({ readonly type: 'setInstruction' } & Input<'setInstruction'>)
   | ({ readonly type: 'send' } & Input<'send'>)
   | { readonly type: 'claim'; readonly attempt: string }
   | {
       readonly type: 'take';
-      readonly receipt: string;
       readonly resume: boolean;
     }
   | {
@@ -54,10 +47,7 @@ export type WriteRequest =
   | ({ readonly type: 'withdraw' } & Input<'withdraw'>)
   | { readonly type: 'sweep'; readonly protected: boolean }
   | ({ readonly type: 'release' } & Pick<Input<'release'>, 'attempt'> & {
-        readonly replacement?: {
-          readonly id: string;
-          readonly receipt: string;
-        };
+        readonly replacement?: string;
       })
   | {
       readonly type: 'clean';

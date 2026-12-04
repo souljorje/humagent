@@ -1,7 +1,6 @@
 import {
   AGENT_STATES,
   ALREADY_PROCESSED,
-  FEEDBACK_MODES,
   hasValidChangeTargets,
   isArtifactId,
   ITEM_STATES,
@@ -61,23 +60,34 @@ const requestedAction = z.strictObject({
   humanRequired: z.boolean(),
 });
 const at = z.int();
-const decision = z.discriminatedUnion('state', [
-  z.strictObject({ state: z.literal('blocked'), at, ...requestedAction.shape }),
+const acquisition = z.strictObject({
+  attempt: identifier,
+  receipt: z.int().check(z.positive()),
+});
+const storedItemState = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('queued') }),
+  z.strictObject({ kind: z.literal('processing'), acquisition }),
   z.strictObject({
-    state: z.literal('completed'),
+    kind: z.literal('blocked'),
+    at,
+    ...requestedAction.shape,
+    acquisition: z.optional(acquisition),
+  }),
+  z.strictObject({
+    kind: z.literal('completed'),
     at,
     expiresAt: at,
   }),
   z.strictObject({
-    state: z.literal('failed'),
+    kind: z.literal('failed'),
     at,
   }),
-  z.strictObject({ state: z.literal('withdrawn'), at }),
+  z.strictObject({ kind: z.literal('withdrawn'), at }),
 ]);
 const lifecycle = z.strictObject({
   acquiredBy: z.optional(identifier),
   conversation,
-  decision: z.optional(decision),
+  state: storedItemState,
 });
 const itemProjectionObject = z.object({
   state: itemState,
@@ -92,9 +102,10 @@ export type ItemState = Infer<typeof itemState>;
 export interface ItemProjection extends Infer<typeof itemProjectionObject> {}
 const itemProjection: z.ZodMiniType<ItemProjection> = itemProjectionObject;
 export type ItemLifecycle = Infer<typeof lifecycle>;
+export type Acquisition = Infer<typeof acquisition>;
 export type Clarification = Infer<typeof clarification>;
 
-export const feedbackMode = z.enum(FEEDBACK_MODES);
+export const confirmIntent = z.enum(['save-draft', 'publish']);
 export const draftVersion = z.strictObject({
   id: z.string(),
   version: z.int().check(z.positive()),
@@ -171,9 +182,8 @@ function reviewFields(json: typeof jsonValue) {
   });
 }
 
-function boundReview(input: ReturnType<typeof reviewFields>) {
+function boundContent(input: ReturnType<typeof reviewFields>) {
   return z.extend(input, {
-    id: z.string(),
     context: boundContext,
     changes: z.array(
       z.extend(input.shape.changes.def.element, {
@@ -185,21 +195,38 @@ function boundReview(input: ReturnType<typeof reviewFields>) {
 }
 
 export const reviewInput = reviewFields(checkedJson);
-const reviewContent = boundReview(reviewInput);
-export const review = boundReview(reviewFields(jsonValue)).check(
+const reviewContent = boundContent(reviewInput).check(
   z.refine(hasValidChangeTargets),
 );
-const draftContent = z.extend(reviewContent, {
-  draftVersion: z.int().check(z.positive()),
-  key: z.optional(z.string()),
+const reviewId = {
+  id: draftVersion.shape.id,
+  draftVersion: draftVersion.shape.version,
+};
+export const review = z
+  .extend(boundContent(reviewFields(jsonValue)), {
+    id: reviewId.id,
+  })
+  .check(z.refine(hasValidChangeTargets));
+const storedReviewEnvelope = {
+  ...reviewId,
   marker: z.optional(marker),
+};
+const draftOnly = {
+  key: z.optional(z.string()),
   local: z.optional(checkedJson),
+};
+const draftReview = z.strictObject({
+  ...storedReviewEnvelope,
+  ...draftOnly,
+  content: reviewContent,
 });
-const savedReview = draftContent.check(z.refine(hasValidChangeTargets));
-const acceptedContent = z.extend(draftContent, {
+const acceptedReview = z.strictObject({
+  ...storedReviewEnvelope,
+  content: reviewContent,
   lifecycle,
 });
-const acceptedReview = acceptedContent.check(z.refine(hasValidChangeTargets));
+const ownerReview = z.safeExtend(reviewContent, storedReviewEnvelope);
+const ownerDraft = z.safeExtend(ownerReview, draftOnly);
 
 export type Source = Infer<typeof sourceBinding>;
 export type Target = Infer<typeof target>;
@@ -208,9 +235,11 @@ export type ChangeInput = Infer<typeof reviewInput.shape.changes.def.element>;
 export type Change = Infer<typeof review.shape.changes.def.element>;
 export type Summary = Infer<typeof reviewInput.shape.summary>;
 export type ReviewInput = Infer<typeof reviewInput>;
+export type ReviewContent = Infer<typeof reviewContent>;
 export type Review = Infer<typeof review>;
-export type SavedReview = Infer<typeof savedReview>;
+export type DraftReview = Infer<typeof draftReview>;
 export type AcceptedReview = Infer<typeof acceptedReview>;
+export type OwnerDraft = Infer<typeof ownerDraft>;
 export type MarkerPosition = Infer<typeof marker>;
 export type { Json, ObjectValue } from '@humagent/shared';
 
@@ -224,7 +253,6 @@ const submission = z.readonly(
       z.omit(acceptance, { operation: true, revision: true, page: true }),
       z.strictObject({
         kind: z.literal('live'),
-        previous: z.optional(draftVersion),
       }),
     ]),
     source: sourceBinding,
@@ -237,18 +265,10 @@ const submission = z.readonly(
     ),
   }),
 );
-const membership = z.extend(itemSelector, { round: count });
-const receipt = z.strictObject({
-  id: z.string(),
-  items: z
-    .array(membership)
-    .check(z.minLength(1), z.maxLength(LIMITS.feedbackPerReceipt)),
-});
-
 const processingAttempt = z.readonly(
   z.strictObject({
     id: identifier,
-    receipts: z.readonly(z.array(receipt)),
+    receiptCount: count,
   }),
 );
 
@@ -262,6 +282,7 @@ const operationRecord = z.discriminatedUnion('kind', [
   z.strictObject({
     ...operationHeader,
     kind: z.literal('confirm'),
+    intent: confirmIntent,
     review: draftVersion,
   }),
   z.strictObject({
@@ -279,10 +300,9 @@ const storedArtifact = z.readonly(
     source: sourceBinding,
     sessionKey: z.string().check(z.regex(/^[\w-]+$/)),
     createdAt: z.int(),
-    mode: feedbackMode,
     version: count,
     lastWriteAt: z.int(),
-    drafts: z.readonly(z.array(savedReview)),
+    drafts: z.readonly(z.array(draftReview)),
     instruction: z.string(),
     instructionVersion: count,
     submissions: z.readonly(z.array(submission)),
@@ -293,7 +313,7 @@ const storedArtifact = z.readonly(
   }),
 );
 
-export const ARTIFACT_FORMAT = 13;
+export const ARTIFACT_FORMAT = 14;
 export const artifactFile = z.object({
   format: z.literal(ARTIFACT_FORMAT),
   artifact: storedArtifact,
@@ -303,8 +323,6 @@ export type OperationRecord = Infer<typeof operationRecord>;
 export type ArtifactFile = Infer<typeof artifactFile>;
 export type Artifact = Infer<typeof storedArtifact>;
 export type Submission = Infer<typeof submission>;
-export type Receipt = Infer<typeof receipt>;
-export type Membership = Receipt['items'][number];
 
 const source = z.object({
   kind: z.enum(['file', 'url']),
@@ -334,7 +352,7 @@ export type AttemptConflict = Infer<typeof attemptConflict>;
 export const errorBody = z.object({ error: z.string(), message: z.string() });
 
 const submittedReview = z.safeExtend(review, {
-  draftVersion: draftContent.shape.draftVersion,
+  draftVersion: reviewId.draftVersion,
 });
 const deliveredReviewObject = z.safeExtend(
   submittedReview,
@@ -420,14 +438,11 @@ const instructionResultObject = z.extend(itemProjectionObject, {
 interface InstructionResult extends Infer<typeof instructionResultObject> {}
 const instructionResult: z.ZodMiniType<InstructionResult> =
   instructionResultObject;
-const sentReviewObject = z.extend(
-  z.omit(draftContent, { local: true, key: true }),
-  {
-    ...itemProjectionObject.shape,
-    submission: z.string(),
-    instruction: z.optional(z.string()),
-  },
-);
+const sentReviewObject = z.safeExtend(ownerReview, {
+  ...itemProjectionObject.shape,
+  submission: z.string(),
+  instruction: z.optional(z.string()),
+});
 export interface SentReview extends Infer<typeof sentReviewObject> {}
 const sentReview: z.ZodMiniType<SentReview> = sentReviewObject;
 const sentFeedback = z.object({
@@ -437,12 +452,11 @@ const sentFeedback = z.object({
   progress,
 });
 const ownerViewObject = z.extend(artifactView, {
-  mode: feedbackMode,
   instructionVersion: count,
   progress,
   submissions: z.array(sentFeedback),
   instructions: z.array(instructionResult),
-  pending: z.array(savedReview),
+  pending: z.array(ownerDraft),
   sent: z.array(sentReview),
 });
 export interface OwnerView extends Infer<typeof ownerViewObject> {}
@@ -465,12 +479,12 @@ const expired = z.extend(ownerSnapshotObject, {
 const acknowledged = { status: z.enum(['accepted', 'replayed']) };
 const confirmedDraft = z.extend(reviewReplyObject, {
   ...acknowledged,
-  mode: z.literal('collect'),
+  intent: z.literal('save-draft'),
   draftVersion: draftVersion.shape.version,
 });
 const confirmedSubmission = z.extend(reviewReplyObject, {
   ...acknowledged,
-  mode: z.literal('live'),
+  intent: z.literal('publish'),
   submission: operationId,
 });
 interface ConfirmedDraft extends Infer<typeof confirmedDraft> {}
@@ -512,11 +526,11 @@ export const clarificationReply: z.ZodMiniType<ClarificationReply> = z.union([
 const agentState = z.enum(AGENT_STATES);
 const agentViewObject = z.extend(artifactView, {
   pending: z.array(
-    z.pick(reviewContent, {
-      id: true,
-      tool: true,
-      summary: true,
-      context: true,
+    z.object({
+      id: reviewId.id,
+      tool: reviewContent.shape.tool,
+      summary: reviewContent.shape.summary,
+      context: reviewContent.shape.context,
     }),
   ),
   sent: z.array(sentFeedback),

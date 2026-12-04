@@ -1,7 +1,7 @@
 import type {
   ItemSelector,
+  OwnerDraft,
   OwnerView,
-  SavedReview,
 } from '@humagent/contracts/schemas';
 import { FEEDBACK_MODES, ITEM_LABELS, LIMITS } from '@humagent/shared';
 
@@ -28,14 +28,14 @@ const [COLLECT, LIVE] = FEEDBACK_MODES;
 
 interface ComposerActions extends Pick<
   OwnerSession,
-  'clearCompleted' | 'setMode'
+  'clearCompleted' | 'setFeedbackMode'
 > {
   readonly feedback: SendFlowView;
   readonly retry: () => void;
   readonly withdraw: (item: ItemSelector) => void;
   readonly delete: (id: string) => void;
   readonly open: (id: string, source: HTMLElement) => void;
-  readonly editable: (review: SavedReview) => boolean;
+  readonly editable: (review: OwnerDraft) => boolean;
   readonly highlight: (id?: string) => void;
   readonly toolLabel: (id: string) => string;
   readonly toggle: () => void;
@@ -166,7 +166,7 @@ function createRow(view: Composer, id: string): Row {
 
 function showRows(
   view: Composer,
-  drafts: readonly SavedReview[],
+  drafts: readonly OwnerDraft[],
   availability: DraftAvailability,
   writable: boolean,
 ) {
@@ -388,9 +388,7 @@ export function createComposer(
     actions.clearCompleted().catch((cause) => showWriteError(session, cause)),
   );
   on('click', mode, () =>
-    actions
-      .setMode(mode.ariaChecked === 'true' ? COLLECT : LIVE)
-      .catch((cause) => showWriteError(session, cause)),
+    actions.setFeedbackMode(session.feedbackMode() === LIVE ? COLLECT : LIVE),
   );
   on('click', send, () => actions.feedback.send());
   on('input', instruction, (event) => {
@@ -448,7 +446,7 @@ export function updateComposer(
   toggle.dataset.tooltip = open ? 'Stop selecting' : GIVE_FEEDBACK;
   view.dot.dataset.state = view.toggleDot.dataset.state = agent;
   setText(view.heading, AGENT_LABELS[agent]);
-  const live = snapshot?.mode === LIVE;
+  const live = session.feedbackMode() === LIVE;
   view.mode.disabled =
     !writable || !snapshot || feedback.state() === 'Sending…';
   view.mode.ariaChecked = String(live);

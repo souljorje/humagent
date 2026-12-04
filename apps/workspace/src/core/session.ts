@@ -25,6 +25,9 @@ import { type Signal, signal } from '#workspace/signal';
 export type Connection =
   'connecting' | 'connected' | 'reconnecting' | 'stopped';
 
+const [COLLECT, LIVE] = FEEDBACK_MODES;
+type FeedbackMode = (typeof FEEDBACK_MODES)[number];
+
 const RETRY_DELAYS = [1000, 2000, 5000, 10000];
 const WRITE_TIMEOUT_MS = 10000;
 const UPDATED = 'Humagent was updated. Reload the page.';
@@ -42,6 +45,7 @@ interface Runtime {
   readonly connection: Signal<Connection>;
   readonly snapshot: Signal<OwnerSnapshot | undefined>;
   readonly activity: Signal<OwnerActivity | undefined>;
+  readonly feedbackMode: Signal<FeedbackMode>;
   /** The latest source revision of this page that the server reported. */
   readonly revision: Signal<string>;
   readonly error: Signal<string>;
@@ -72,7 +76,6 @@ function liveMessage(value: unknown): LiveMessage | undefined {
       message?.event === 'snapshot' &&
       Number.isSafeInteger(message.version) &&
       typeof message.artifact?.id === 'string' &&
-      FEEDBACK_MODES.includes(message.artifact.mode) &&
       typeof message.artifact.instruction === 'string' &&
       Array.isArray(message.artifact.pending) &&
       Array.isArray(message.artifact.sent)
@@ -109,10 +112,36 @@ function stop(runtime: Runtime, message: string) {
   runtime.finishOpening();
 }
 
+function feedbackModeKey(artifact: string) {
+  return 'humagent.mode.' + artifact;
+}
+
+function readFeedbackMode(artifact: string): FeedbackMode {
+  try {
+    if (localStorage.getItem(feedbackModeKey(artifact)) === LIVE) return LIVE;
+  } catch {
+    // Storage can be unavailable on the session origin.
+  }
+  return COLLECT;
+}
+
+function setFeedbackMode(runtime: Runtime, mode: FeedbackMode) {
+  const artifact = runtime.snapshot()?.artifact.id;
+  if (!artifact) return;
+  runtime.feedbackMode.set(mode);
+  try {
+    localStorage.setItem(feedbackModeKey(artifact), mode);
+  } catch {
+    // Keep this tab's choice when storage is unavailable.
+  }
+}
+
 function receive(runtime: Runtime, next: OwnerSnapshot) {
   const current = runtime.snapshot();
   if (current && next.version <= current.version) return;
   if (runtime.connection() === 'stopped') return;
+  if (current?.artifact.id !== next.artifact.id)
+    runtime.feedbackMode.set(readFeedbackMode(next.artifact.id));
   runtime.accept(next);
   runtime.snapshot.set(next);
 }
@@ -316,6 +345,7 @@ export function ownerSession(
     connection: signal('connecting'),
     snapshot: signal(undefined),
     activity: signal(undefined),
+    feedbackMode: signal(COLLECT),
     revision: signal(bootstrap.revision),
     error: signal(''),
     finishOpening: opening.resolve,
@@ -331,6 +361,7 @@ export function ownerSession(
     opened: opening.promise,
     snapshot: runtime.snapshot,
     activity: runtime.activity,
+    feedbackMode: () => runtime.feedbackMode(),
     revision: runtime.revision,
     error: runtime.error,
     retry: () => retryNow(runtime),
@@ -371,8 +402,7 @@ export function ownerSession(
       ),
     withdraw: (input: Input<'withdraw'>) =>
       write(runtime, (options) => client.withdraw(input, options)),
-    setMode: (mode: Input<'setMode'>['mode']) =>
-      write(runtime, (options) => client.setMode({ mode }, options)),
+    setFeedbackMode: (mode: FeedbackMode) => setFeedbackMode(runtime, mode),
     removeDraft: (id: string) =>
       write(runtime, (options) => client.removeDraft({ id }, options)),
     setInstruction: (instruction: string, current: () => boolean) =>
@@ -402,7 +432,7 @@ export type OwnerSession = ReturnType<typeof ownerSession>;
 
 export type OwnerState = Pick<
   OwnerSession,
-  'connection' | 'snapshot' | 'activity' | 'error'
+  'connection' | 'snapshot' | 'activity' | 'feedbackMode' | 'error'
 >;
 
 function accessError(session: OwnerState) {

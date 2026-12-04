@@ -33,7 +33,6 @@ const errorDefinitions = {
   STALE_ACTION: rpcError(409),
   STALE_ATTEMPT: rpcError(409),
   STALE_DRAFT: rpcError(409),
-  STALE_MODE: rpcError(409),
   STALE_RECEIPT: rpcError(409),
   TOO_LARGE: rpcError(413, `Body exceeds ${LIMITS.rpcBody / 1024} KiB`),
   UNAUTHORIZED: rpcError(401),

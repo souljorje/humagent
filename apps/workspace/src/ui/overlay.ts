@@ -1,7 +1,7 @@
 import type {
   Context,
   MarkerPosition,
-  SavedReview,
+  OwnerDraft,
   SentReview,
 } from '@humagent/contracts/schemas';
 import { errorMessage, formTool, ITEM_LABELS, LIMITS } from '@humagent/shared';
@@ -80,7 +80,7 @@ interface Editor extends DraftEditor {
   save?: { readonly input: DraftInput | undefined; readonly label: string };
 }
 
-type OpenPanel = Editor | { readonly review: SavedReview | SentReview };
+type OpenPanel = Editor | { readonly review: OwnerDraft | SentReview };
 
 /** The open tool editor. A sent review opens read-only, without one. */
 function editorOf(view: { readonly open: () => OpenPanel | undefined }) {
@@ -336,9 +336,7 @@ function editorSaveState(view: Overlay, current: Editor) {
   const visible = !!(current.save || current.form || comment);
   const label =
     (current.replyTarget ? 'Reply' : current.save?.label) ||
-    (view.session.snapshot()?.artifact.mode === 'live'
-      ? 'Confirm and send'
-      : 'Save');
+    (view.session.feedbackMode() === 'live' ? 'Confirm and send' : 'Save');
   let input: DraftInput | undefined;
   if (
     !busy(current) &&
@@ -716,7 +714,7 @@ function openReview(view: Overlay, id: string, source: HTMLElement) {
 
 function updateMarkers(
   view: Overlay,
-  reviews: readonly (SavedReview | SentReview)[],
+  reviews: readonly (OwnerDraft | SentReview)[],
   pendingCount: number,
   points: PageInspection['points'],
 ) {
@@ -764,7 +762,7 @@ function updateMarkers(
   });
 }
 
-function canEditReview(view: Overlay, plugin: Plugin, draft: SavedReview) {
+function canEditReview(view: Overlay, plugin: Plugin, draft: OwnerDraft) {
   const targets = draft.targets.length;
   return (
     fits(plugin, targets, plugin.target === 'text') &&
@@ -772,7 +770,7 @@ function canEditReview(view: Overlay, plugin: Plugin, draft: SavedReview) {
   );
 }
 
-function editSelection(view: Overlay, review: SavedReview) {
+function editSelection(view: Overlay, review: OwnerDraft) {
   const artifact = view.session.snapshot()?.artifact;
   const draft = artifact?.pending.find(({ id }) => review.id === id);
   const plugin = view.plugins.get(review.tool);
@@ -1245,7 +1243,7 @@ export function createOverlay(
   const composer = createComposer(shadow, session, on, {
     ...actions,
     clearCompleted: actions.drafts.session.clearCompleted,
-    setMode: actions.drafts.session.setMode,
+    setFeedbackMode: actions.drafts.session.setFeedbackMode,
     withdraw: withdrawItem,
     delete: (id) => {
       deleteReview(view, id);

@@ -37,7 +37,9 @@ Select **Give feedback** again, or press Escape, to return to Browse mode. Saved
 
 ## Send feedback
 
-Use the **Collect** and **Live** switch in the composer. In **Collect**, the default, confirmation saves a draft. In **Live**, confirmation sends one review immediately, even when the agent is away. The runtime saves your choice for each artifact.
+Use the **Collect** and **Live** switch in the composer. In **Collect**, the default, confirmation saves a draft. In **Live**, confirmation sends one review immediately, even when the agent is away.
+
+Your browser saves the choice for each artifact. New and reloaded tabs use the saved choice. Other open tabs keep their current choice. See [mode storage](architecture.md#plugin-interactions).
 
 Type an instruction when useful. Choose **Send** to submit your pending drafts, including page form answers, with the instruction in either mode.
 

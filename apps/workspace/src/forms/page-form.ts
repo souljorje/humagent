@@ -1,7 +1,7 @@
 import type {
   Json,
   ObjectValue,
-  SavedReview,
+  OwnerDraft,
 } from '@humagent/contracts/schemas';
 import { isObjectValue } from '@humagent/shared';
 
@@ -102,7 +102,7 @@ export function isPageFormAnswers(data: Json | undefined): data is ObjectValue {
   );
 }
 
-function readSnapshot(drafts: readonly SavedReview[], page: string) {
+function readSnapshot(drafts: readonly OwnerDraft[], page: string) {
   const saved = new Map<string, Answers>();
   for (const { key, tool, context, data, local } of drafts) {
     if (
@@ -215,7 +215,7 @@ function reconcileMutations(
 
 function syncRoute(
   binding: Binding,
-  drafts: readonly SavedReview[] | undefined,
+  drafts: readonly OwnerDraft[] | undefined,
 ) {
   const page = binding.route.address();
   if (binding.page === page) return false;
@@ -390,7 +390,7 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
       reconcileMutations(binding, [], new Map(), true);
   });
   return {
-    accept(drafts: readonly SavedReview[]) {
+    accept(drafts: readonly OwnerDraft[]) {
       const initial = binding.saved === undefined;
       binding.saved = readSnapshot(drafts, route.address());
       if (initial) restoreInitial(binding);

@@ -36,7 +36,7 @@ Change the glossary first when a name changes.
 | draft-save queue | The client queue that orders saves for page forms and the instruction before Send. |
 | instruction | The human's text for the whole feedback. |
 | processing attempt | A durable claim to process one artifact. Only the current attempt ID can resume the claim. |
-| receipt | The exact work delivered to one processing attempt. |
+| receipt | The exact work delivered to one processing attempt. Its ID contains the artifact ID, attempt ID, and receipt number. |
 | item | One accepted review or one submission's accepted instruction. |
 | Queued | The runtime can deliver the item in the next receipt. |
 | Processing | The current attempt holds the item in a receipt. |
@@ -59,6 +59,7 @@ Change the glossary first when a name changes.
 | interaction | One use of a tool with captured targets and a revision. Its view can stay open after Confirm. |
 | Preview | Show proposed changes temporarily on the page. |
 | Confirm | Accept one interaction as a draft in Collect or as a submission in Live. |
+| Confirm intent | The choice captured when the owner confirms. The request saves a draft or publishes a review. |
 | Cancel | Remove an interaction's temporary changes and restore the preceding confirmed preview. |
 | Close | Dispose of a view and its resources. Saved drafts and submissions remain. |
 | styled wrapper | The element that applies plugin styles to plugin-owned content. |

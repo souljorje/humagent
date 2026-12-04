@@ -1,7 +1,7 @@
 import type {
   OperationRecord,
+  ReviewContent,
   ReviewInput,
-  SavedReview,
 } from '@humagent/contracts/schemas';
 import {
   ALREADY_PROCESSED,
@@ -40,12 +40,8 @@ export function sendIntent({ checked, instructionVersion }: WriteOf<'send'>) {
   return { checked, instructionVersion };
 }
 
-export function confirmationIntent({ previous }: WriteOf<'confirm'>) {
-  return { kind: 'live' as const, ...(previous ? { previous } : {}) };
-}
-
 function sameConfirmation(
-  { changes, tool, targets, summary, context, data, relatedTo }: SavedReview,
+  { changes, tool, targets, summary, context, data, relatedTo }: ReviewContent,
   input: ReviewInput,
   editing: boolean,
 ) {
@@ -108,37 +104,34 @@ export function replayOperation(
       return { ...acknowledgment, submission };
     }
     case 'confirm': {
-      const matches = ({ id, draftVersion }: SavedReview) =>
-        id === record.review.id && draftVersion === record.review.version;
-      const draft = artifact.drafts.find(matches);
-      const accepted = retained.find(({ review }) => review && matches(review));
+      const { intent } = record;
+      const { id, version } = record.review;
+      const matches = (review: {
+        readonly id: string;
+        readonly draftVersion: number;
+      }) => review.id === id && review.draftVersion === version;
+      const draft =
+        intent === 'save-draft' ? artifact.drafts.find(matches) : undefined;
+      const accepted = retained.find(
+        ({ review, submission }) =>
+          (intent === 'save-draft' || submission.id === record.id) &&
+          review &&
+          matches(review),
+      );
       const review = draft ?? accepted?.review;
       if (!review) return processed;
-      const submission = accepted?.submission;
-      const live = submission?.id === record.id;
       ensure(
         write.type === 'confirm' &&
-          write.mode === (live ? 'live' : 'collect') &&
-          review.id === (write.previous?.id ?? record.id) &&
-          review.draftVersion === (write.previous?.version ?? 0) + 1 &&
-          (!live || equalJson(submission.intent, confirmationIntent(write))) &&
-          sameConfirmation(review, write.review, !!write.previous),
+          write.intent === intent &&
+          id === (write.previous?.id ?? record.id) &&
+          version === (write.previous?.version ?? 0) + 1 &&
+          sameConfirmation(review.content, write.review, !!write.previous),
         CONFLICT,
         'OPERATION_CONFLICT',
       );
-      return live
-        ? {
-            ...acknowledgment,
-            mode: 'live',
-            reviewId: review.id,
-            submission: submission.id,
-          }
-        : {
-            ...acknowledgment,
-            mode: 'collect',
-            reviewId: review.id,
-            draftVersion: review.draftVersion,
-          };
+      return intent === 'publish'
+        ? { ...acknowledgment, intent, reviewId: id, submission: record.id }
+        : { ...acknowledgment, intent, reviewId: id, draftVersion: version };
     }
     case 'reply': {
       const { item, block } = record;

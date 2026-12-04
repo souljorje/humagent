@@ -1,3 +1,4 @@
+import type { AcceptedReview, DraftReview } from '@humagent/contracts/schemas';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
@@ -6,6 +7,21 @@ import { NEW_ITEM } from './items';
 import { sendIntent } from './operations';
 import type { Artifact, Submission, WriteOf } from './types';
 import { text } from './validate';
+
+export function acceptedReview({
+  id,
+  draftVersion,
+  content,
+  marker,
+}: DraftReview): AcceptedReview {
+  return {
+    id,
+    draftVersion,
+    content,
+    ...(marker === undefined ? {} : { marker }),
+    lifecycle: NEW_ITEM,
+  };
+}
 
 export function accept(artifact: Artifact, write: WriteOf<'send'>) {
   const { operation, revision, page } = write;
@@ -42,7 +58,7 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
     page,
     intent,
     source: artifact.source,
-    reviews: reviews.map((review) => ({ ...review, lifecycle: NEW_ITEM })),
+    reviews: reviews.map(acceptedReview),
     ...(instruction ? { instruction } : {}),
   };
   return appendSubmission(

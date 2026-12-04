@@ -57,8 +57,7 @@ function releaseAttempt(
     {
       type: 'release',
       attempt,
-      replacement:
-        to === undefined ? undefined : { id: to, receipt: ports.ids.next() },
+      replacement: to,
     },
   );
   ports.waiters.current(artifact)?.resolve({ status: 'interrupted', artifact });

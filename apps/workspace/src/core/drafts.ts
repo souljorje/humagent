@@ -1,5 +1,5 @@
 import type { Input } from '@humagent/contracts/operations';
-import type { SavedReview, SentReview } from '@humagent/contracts/schemas';
+import type { OwnerDraft, SentReview } from '@humagent/contracts/schemas';
 import {
   ALREADY_PROCESSED,
   changeInput,
@@ -42,7 +42,7 @@ export interface DraftController {
 
 export interface DraftEditor {
   readonly plugin: Plugin;
-  draft?: SavedReview | SentReview;
+  draft?: OwnerDraft | SentReview;
   sent?: SentReview;
   readonly relatedTo?: string;
   readonly error: Signal<string>;
@@ -85,7 +85,7 @@ export function confirmBlock(
 function confirmation(
   { page, ingress }: DraftController,
   { plugin, draft, sent, relatedTo }: DraftEditor,
-  mode: Input<'confirm'>['mode'],
+  intent: Input<'confirm'>['intent'],
   input: DraftInput,
   selection: SelectionContext | undefined,
 ) {
@@ -111,7 +111,7 @@ function confirmation(
   );
   const related = draft ? draft.relatedTo : (sent?.id ?? relatedTo);
   return {
-    mode,
+    intent,
     ...(draft
       ? { previous: { id: draft.id, version: draft.draftVersion } }
       : {}),
@@ -170,7 +170,7 @@ async function saveConfirmation(
   }
   const { pending, sent } = (session.snapshot() ?? reply).artifact;
   const accepted = sent.find(({ id }) => id === reply.reviewId);
-  if (reply.mode === 'live') {
+  if (reply.intent === 'publish') {
     editor.sent =
       accepted ?? reply.artifact.sent.find(({ id }) => id === reply.reviewId);
     editor.draft = undefined;
@@ -209,20 +209,26 @@ async function reconcileLive(
 async function saveInteraction(
   controller: DraftController,
   editor: DraftEditor,
-  mode: Input<'confirm'>['mode'],
+  intent: Input<'confirm'>['intent'],
   input: DraftInput,
   view: EditorInput,
 ) {
   const { session } = controller;
   const earlier = editor.confirmation;
-  if (earlier?.mode === 'live')
+  if (earlier?.intent === 'publish')
     await reconcileLive(session, editor, earlier, view);
-  let payload = confirmation(controller, editor, mode, input, view.selection());
-  if (earlier?.mode === 'collect') {
+  let payload = confirmation(
+    controller,
+    editor,
+    intent,
+    input,
+    view.selection(),
+  );
+  if (earlier?.intent === 'save-draft') {
     await saveConfirmation(controller, editor, earlier, view, true);
-    const { operation: _, ...intent } = earlier;
-    if (JSON.stringify(intent) === JSON.stringify(payload)) return;
-    payload = confirmation(controller, editor, mode, input, view.selection());
+    const { operation: _, ...earlierPayload } = earlier;
+    if (JSON.stringify(earlierPayload) === JSON.stringify(payload)) return;
+    payload = confirmation(controller, editor, intent, input, view.selection());
   }
   if (!draftIsPending(session, editor))
     throw new Error('The draft is no longer pending.');
@@ -247,8 +253,7 @@ export async function confirmInteraction(
     editor.error.set(blocked);
     return false;
   }
-  const mode = session.snapshot()?.artifact.mode;
-  if (!mode) return false;
+  const intent = session.feedbackMode() === 'live' ? 'publish' : 'save-draft';
   editor.error.set('');
   const comment =
     editor.plugin.comment === false
@@ -270,7 +275,7 @@ export async function confirmInteraction(
       await saveInteraction(
         controller,
         editor,
-        mode,
+        intent,
         { ...input, data, comment },
         view,
       );

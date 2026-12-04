@@ -10,13 +10,11 @@ import { validateJson } from '@humagent/shared';
 
 import { object } from '#local/validation';
 
-const INVALID_RECEIPT_MEMBERSHIP = 'Invalid stored receipt membership';
-
 function unique(values: readonly string[]) {
   return new Set(values).size === values.length;
 }
 
-function validateConversation({ conversation, decision }: ItemLifecycle) {
+function validateConversation({ conversation, state }: ItemLifecycle) {
   const responses = new Set<string>();
   for (const entry of conversation) {
     if (entry.kind === 'response') {
@@ -25,7 +23,7 @@ function validateConversation({ conversation, decision }: ItemLifecycle) {
     } else ensure(responses.has(entry.block), 'Invalid stored clarification');
   }
   ensure(
-    decision?.state !== 'blocked' || responses.has(decision.block),
+    state.kind !== 'blocked' || responses.has(state.block),
     'Invalid stored requested action',
   );
 }
@@ -44,15 +42,19 @@ function validateReferences(artifact: Artifact) {
       (!attempt ||
         (attemptGeneration > 0 &&
           attempt.id.startsWith(`${attemptGeneration}-`) &&
-          attempt.id.length > String(attemptGeneration).length + 1 &&
-          unique(attempt.receipts.map(({ id }) => id)))),
+          attempt.id.length > String(attemptGeneration).length + 1)),
     'Invalid stored artifact references',
   );
-  ensure(validReceiptReferences(artifact), INVALID_RECEIPT_MEMBERSHIP);
+  ensure(validReceiptReferences(artifact), 'Invalid stored receipt reference');
 }
 
-// Stored reviews have the same depth budget at either position.
+// Review content and local input keep the same depth budget in either collection.
 function reviewRoot(path: readonly (string | number)[]) {
+  if (path.at(-1) === 'content') return storedReviewPath(path.slice(0, -1));
+  return storedReviewPath(path);
+}
+
+function storedReviewPath(path: readonly (string | number)[]) {
   return (
     path[0] === 'artifact' &&
     ((path.length === 3 &&

@@ -48,42 +48,46 @@ The agent uses the main server origin and a control token. The owner uses the se
 
 ## Artifact
 
-The artifact is the consistency boundary. One artifact file holds the source binding, mode, drafts, instruction, submissions, item lifecycles, processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time.
+The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, item lifecycles, processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time.
 
 The artifact owns these invariants:
 
 - The artifact ID stays the same when the source binding changes. A running app is one artifact across its routes.
 - Accepted content never changes. Only the item lifecycle changes: decisions, responses, clarifications, and expiry.
 - A draft changes only from its current draft version. Send accepts only the draft versions and the instruction version that the owner saw.
-- At most one processing attempt is current. A receipt is valid only for the current attempt and the current round of each item.
+- At most one processing attempt is current. Its counter identifies each receipt it issued. Each Processing item identifies its current acquisition.
 - Completed, Failed, and Withdrawn are final. A Blocked item continues after the owner replies to a human action, or after the current attempt reports an external block again.
 - Withdrawal and acquisition decide against the same stored item. An item that a receipt acquired cannot be withdrawn.
 - Each accepted Send, Confirm, and Reply has one operation record in the same write. A repeated operation ID never creates new work.
 - Completion sets the expiry deadline once. Expiry removes Completed detail only. It keeps active items and the instruction that they need.
 
-These invariants need one atomic decision across drafts, items, receipts, and operation records. Examples are withdrawal against acquisition, and a reply against the next delivery. Split the artifact only when parts get independent lifecycles, or when a measurement shows write contention. Keep each invariant inside one decision after a split.
+These invariants need one atomic decision across drafts, items, the processing attempt, and operation records. Withdrawal and acquisition share one decision boundary. Reply and the next delivery also share it. Split the artifact only when parts get independent lifecycles, or when a measurement shows write contention. Keep each invariant inside one decision after a split.
 
 ## Feedback lifecycle
 
-Related reviews carry their own context.
+Each review stores its tool, targets, changes, summary, context, data, and relation in one content value. The runtime supplies the source binding and change order. Acceptance keeps the review ID, draft version, and marker. Only drafts store the key and local editor input. The owner sees the sent marker. Agent delivery includes the accepted version and omits the marker.
+
+Each item stores one tagged state, its conversation, and its most recent acquiring attempt. An external block can keep its current acquisition for a report. A human block requires a reply. Final states keep the decision time, and Completed also keeps its deadline.
 
 | Operation | Actor | Precondition | Result | Errors |
 | --- | --- | --- | --- | --- |
-| Send, Confirm | Owner | Current draft versions or captured interaction | Send and Live Confirm queue items. Collect Confirm saves a draft. | `STALE_DRAFT`, `STALE_MODE` |
-| Wait | Agent | Free artifact or current attempt | Acquire the next tranche of Queued items. An explicit same-attempt wait can resume a held receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT` |
+| Send, Confirm | Owner | Current draft versions or captured interaction | Send and Confirm with `publish` queue items. Confirm with `save-draft` saves a draft. | `STALE_DRAFT` |
+| Wait | Agent | Free artifact or current attempt | Acquire up to 100 Queued items in order. An explicit same-attempt wait resumes the oldest unfinished receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT` |
 | Withdraw | Owner | Queued item with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `ITEM_NOT_FOUND` |
 | Respond | Agent | Current attempt holds or held the item, or the item has an external block | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
 | Report | Agent | Current attempt and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
-| Wait with `--done` | Agent | Receipt retained by the current attempt | Complete only Processing items from that acquisition. Acknowledge the receipt if its retained items have moved to later rounds. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
+| Wait with `--done` | Agent | Receipt issued to the current attempt for this artifact | Complete only Processing items under that receipt. Acknowledge an issued receipt with no Processing items. | `STALE_RECEIPT`, `STALE_ATTEMPT` |
 | Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `ITEM_NOT_FOUND` |
 | Release, transfer | Agent | Current attempt | Release requeues Processing items. Transfer puts them in fresh receipts under the replacement attempt. Both fence old receipts. | `STALE_ATTEMPT` |
 | View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | `FORBIDDEN`, `NOT_FOUND` |
-| Expire, Clear completed, clean | Runtime, owner, agent respectively | Deadline reached, Completed, or terminal respectively | Remove eligible detail and obsolete receipt memberships. Preserve applicable instructions. | Storage errors |
+| Expire, Clear completed, clean | Runtime, owner, agent respectively | Deadline reached, Completed, or terminal respectively | Remove eligible detail. Preserve applicable instructions. | Storage errors |
 | Replay Send, Confirm, Reply | Owner | Operation record within the deadline | Equal retained detail returns `replayed` with its acknowledgment. Missing, superseded, or expired detail returns `already-processed`. | `OPERATION_CONFLICT` for changed retained detail |
 
 **Operation deadline.** A new or replayed UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The runtime accepts the ID through its timestamp plus seven days, inclusive. After that deadline, the runtime returns `expired` before any write. Each accepted write stores an operation record with the acceptance time and a reference to its detail. Committed writes and startup and periodic sweeps prune records after the same deadline. Completed-item retention does not change this deadline.
 
 See [retention and cleanup](reference.md#server-and-storage).
+
+A Confirm operation record keeps the captured intent and exact accepted review version. A replay with retained detail checks both.
 
 For an uncertain Live confirmation, the browser reads a fresh owner view. It never resends the earlier confirmation. If that view no longer contains the accepted detail, a later human Confirm can send the earlier edits under a new ID. The Solid editor store revisits this limit.
 
@@ -92,7 +96,8 @@ For an uncertain Live confirmation, the browser reads a fresh owner view. It nev
 - Preview uses the page's change ordering and undo. It writes no draft or submission.
 - Cancel restores the preceding confirmed preview. Close removes the temporary preview and aborts the view and field signals.
 - Confirm keeps the view open. Built-in tools close after successful confirmation.
-- The runtime stores the feedback mode per artifact. Confirm checks that the owner's displayed mode matches it.
+- The browser stores the feedback mode for each artifact in local storage on the session origin. New or reloaded tabs read the saved mode. Collect is the default. Open tabs keep their own mode until the owner changes it or reloads.
+- Confirm captures the tab's intent before asynchronous work starts.
 - Collect updates the same draft for a continuing interaction. Each continuing change keeps its original before-value.
 - Live accepts one review in one durable write. An agent can acquire it later.
 - An interaction that continues after acceptance links its next review to the accepted review.

@@ -13,7 +13,6 @@ export const roles = Object.freeze({
   stop: 'agent',
   saveDraft: 'owner',
   confirm: 'owner',
-  setMode: 'owner',
   removeDraft: 'owner',
   setInstruction: 'owner',
   send: 'owner',

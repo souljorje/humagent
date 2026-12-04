@@ -3,7 +3,7 @@ import type {
   ChangeInput,
   Context,
   MarkerPosition,
-  SavedReview,
+  OwnerDraft,
   SentReview,
   Target,
 } from '@humagent/contracts/schemas';
@@ -92,7 +92,7 @@ interface Proposal extends ReturnType<ReviewIngress['proposedChanges']> {
   readonly owner: object;
   readonly selection: SelectionContext;
   readonly tool: string;
-  readonly draft?: SavedReview;
+  readonly draft?: OwnerDraft;
   readonly fail: (cause: unknown) => void;
 }
 
@@ -111,7 +111,7 @@ interface PageState {
   readonly fail: (message: string) => void;
   /** The draft version of each draft whose preview failed. It stays without preview until it changes. */
   readonly broken: Map<string, number>;
-  pending: readonly SavedReview[];
+  pending: readonly OwnerDraft[];
   sent: readonly SentReview[];
   page: string;
   elements: ReadonlySet<Element>;
@@ -172,7 +172,7 @@ function hasVisibleBox(element: Element | null) {
   return !element || isVisible(element);
 }
 
-function markerOffset(review: SavedReview) {
+function markerOffset(review: OwnerDraft) {
   return review.marker ?? review.targets[0]?.point;
 }
 
@@ -316,7 +316,7 @@ function draftContent(match: LocatedTarget | undefined, requiresText: boolean) {
   if (!requiresText || content?.text) return content;
 }
 
-function failPreview(state: PageState, review: SavedReview, cause: unknown) {
+function failPreview(state: PageState, review: OwnerDraft, cause: unknown) {
   state.broken.set(review.id, review.draftVersion);
   const message = pluginFailure(state.ingress.label(review.tool), cause);
   // Report after the page write ends.
@@ -326,7 +326,7 @@ function failPreview(state: PageState, review: SavedReview, cause: unknown) {
 /** Prepare the preview of each change of a draft. A failure drops all of them. */
 function collectChanges(
   state: PageState,
-  review: SavedReview,
+  review: OwnerDraft,
   located: LocatedReview,
 ) {
   if (state.broken.get(review.id) === review.draftVersion) return [];
@@ -462,7 +462,7 @@ function editedRanges(node: Text, before: string) {
  * The text ranges of one draft's anchored targets.
  * `edited` narrows a text edit to the words it adds.
  */
-function draftRanges(state: PageState, review: SavedReview, edited = false) {
+function draftRanges(state: PageState, review: OwnerDraft, edited = false) {
   const match = state.located.get(review.id);
   if (!match) return [];
   return review.targets.flatMap((target, index) => {
@@ -610,7 +610,7 @@ function withSource<T>(state: PageState, read: () => T, notify = false) {
   }
 }
 
-function previewable(review: SavedReview | SentReview) {
+function previewable(review: OwnerDraft | SentReview) {
   return (
     !('state' in review) ||
     review.state === 'queued' ||
@@ -619,8 +619,8 @@ function previewable(review: SavedReview | SentReview) {
 }
 
 function sameReviews(
-  previous: readonly (SavedReview | SentReview)[],
-  next: readonly (SavedReview | SentReview)[],
+  previous: readonly (OwnerDraft | SentReview)[],
+  next: readonly (OwnerDraft | SentReview)[],
 ) {
   return (
     previous.length === next.length &&
@@ -635,7 +635,7 @@ function sameReviews(
 
 function refresh(
   state: PageState,
-  pending: readonly SavedReview[],
+  pending: readonly OwnerDraft[],
   sent: readonly SentReview[],
 ) {
   readPageMutations();
@@ -665,7 +665,7 @@ function select(state: PageState, selection: SelectionContext | undefined) {
 
 function inspectPage(
   state: PageState,
-  pending: readonly SavedReview[],
+  pending: readonly OwnerDraft[],
   sent: readonly SentReview[],
   selection: SelectionContext | undefined,
   measure: boolean,
@@ -734,7 +734,7 @@ function draftStatus(
 /** Select every target of a draft, or nothing unless the page shows them all. */
 function savedSelections(
   state: PageState,
-  draft: SavedReview,
+  draft: OwnerDraft,
   text: boolean,
 ): Selection[] | undefined {
   const located = state.located.get(draft.id);
@@ -811,7 +811,7 @@ function preview(
   return false;
 }
 
-function proposalDraftIsPending(state: PageState, draft: SavedReview) {
+function proposalDraftIsPending(state: PageState, draft: OwnerDraft) {
   return state.pending.some(
     ({ id, draftVersion }) =>
       id === draft.id && draftVersion === draft.draftVersion,
@@ -1049,14 +1049,14 @@ export function createPage(
     },
     route,
     inspect: (
-      pending: readonly SavedReview[],
+      pending: readonly OwnerDraft[],
       sent: readonly SentReview[],
       selection: SelectionContext | undefined,
       measure: boolean,
     ) => inspectPage(state, pending, sent, selection, measure),
     elements: (selection: SelectionContext | undefined) =>
       selectedElements(state, selection),
-    lookup(drafts: readonly SavedReview[], sent: readonly SentReview[]) {
+    lookup(drafts: readonly OwnerDraft[], sent: readonly SentReview[]) {
       if (refresh(state, drafts, sent)) schedule();
       return resolutionReport(state);
     },
@@ -1067,8 +1067,8 @@ export function createPage(
       state.proposal?.owner === owner ? state.proposal.changes : undefined,
     clearPreview: (owner: object) => clearPreview(state, owner),
     selections(
-      draft: SavedReview,
-      pending: readonly SavedReview[],
+      draft: OwnerDraft,
+      pending: readonly OwnerDraft[],
       sent: readonly SentReview[],
       text: boolean,
     ) {

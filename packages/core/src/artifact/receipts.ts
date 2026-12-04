@@ -1,10 +1,10 @@
-import type { ItemLifecycle } from '@humagent/contracts/schemas';
+import type { Acquisition, ItemLifecycle } from '@humagent/contracts/schemas';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure, INACTIVE_ATTEMPT } from '#errors';
 
-import { type ItemEntry, itemKey, items, updateItems } from './items';
-import type { Artifact, Membership, Receipt, WriteOf } from './types';
+import { items, updateItems } from './items';
+import type { Artifact, WriteOf } from './types';
 
 export function attemptOf(artifact: Artifact, id: string) {
   ensure(artifact.attempt?.id === id, INACTIVE_ATTEMPT, 'STALE_ATTEMPT');
@@ -24,7 +24,7 @@ export function nextAttemptId(artifact: Artifact, nonce: string) {
 function assignAttempt(
   artifact: Artifact,
   id: string,
-  receipts: readonly Receipt[] = [],
+  receiptCount = 0,
 ): Artifact {
   const generation = nextGeneration(artifact);
   const prefix = `${generation}-`;
@@ -36,7 +36,7 @@ function assignAttempt(
   return {
     ...artifact,
     attemptGeneration: generation,
-    attempt: { id, receipts },
+    attempt: { id, receiptCount },
   };
 }
 
@@ -46,128 +46,119 @@ export function claim(artifact: Artifact, id: string) {
   return artifact;
 }
 
+export function receiptId(artifact: string, attempt: string, number: number) {
+  return `${artifact}:${attempt}:${number}`;
+}
+
 export function receiptOf(artifact: Artifact, id: string) {
-  const receipt = artifact.attempt?.receipts.find((entry) => entry.id === id);
+  const { attempt } = artifact;
+  const number = Number(id.slice(id.lastIndexOf(':') + 1));
   ensure(
-    receipt,
+    attempt &&
+      issued(number, attempt.receiptCount) &&
+      id === receiptId(artifact.id, attempt.id, number),
     'Receipt is unknown or superseded for this artifact',
     'STALE_RECEIPT',
   );
-  return receipt;
+  return { attempt: attempt.id, receipt: number };
 }
 
-function roundOf({ conversation }: ItemLifecycle) {
-  return conversation.reduce(
-    (round, entry) => round + Number(entry.kind === 'clarification'),
-    0,
-  );
+function issued(number: number, count: number) {
+  return Number.isSafeInteger(number) && number > 0 && number <= count;
 }
 
-export type ReceiptMembers = ReadonlyMap<string, Membership>;
-
-export function receiptMembers(receipt: Receipt): ReceiptMembers {
-  return new Map(receipt.items.map((member) => [itemKey(member), member]));
+export function acquisitionOf({ state }: ItemLifecycle) {
+  if (state.kind === 'processing' || state.kind === 'blocked')
+    return state.acquisition;
 }
 
-function sameRound(member: Membership, lifecycle: ItemLifecycle) {
-  return member.round === roundOf(lifecycle);
-}
-
-export function currentMembership(
-  members: ReceiptMembers,
-  { item, lifecycle }: ItemEntry,
+export function sameAcquisition(
+  current: Acquisition | undefined,
+  { attempt, receipt }: Acquisition,
 ) {
-  const member = members.get(itemKey(item));
-  return !!member && sameRound(member, lifecycle);
-}
-
-export function heldItems(artifact: Artifact): ReceiptMembers {
-  const held = new Map<string, Membership>();
-  for (const receipt of artifact.attempt?.receipts ?? [])
-    for (const member of receipt.items) held.set(itemKey(member), member);
-  return held;
+  return current?.attempt === attempt && current.receipt === receipt;
 }
 
 export function validReceiptReferences(artifact: Artifact) {
   const { attempt } = artifact;
-  if (!attempt) return true;
-  const retained = new Map(
-    items(artifact).map(
-      ({ item, lifecycle }) => [itemKey(item), lifecycle] as const,
-    ),
-  );
-  return attempt.receipts.every((receipt) => {
-    const members = receiptMembers(receipt);
-    return (
-      members.size === receipt.items.length &&
-      members.entries().every(([key, member]) => {
-        const lifecycle = retained.get(key);
-        return (
-          lifecycle?.acquiredBy === attempt.id &&
-          member.round <= roundOf(lifecycle)
-        );
-      })
-    );
-  });
+  const counts = new Map<number, number>();
+  for (const { lifecycle } of items(artifact)) {
+    const acquisition = acquisitionOf(lifecycle);
+    if (!acquisition) continue;
+    const { state, acquiredBy } = lifecycle;
+    const { receipt } = acquisition;
+    const size = (counts.get(receipt) ?? 0) + 1;
+    if (
+      !attempt ||
+      acquisition.attempt !== attempt.id ||
+      acquiredBy !== attempt.id ||
+      !issued(receipt, attempt.receiptCount) ||
+      size > LIMITS.feedbackPerReceipt ||
+      (state.kind === 'blocked' && state.humanRequired)
+    )
+      return false;
+    counts.set(receipt, size);
+  }
+  return true;
 }
 
-export function pruneReceipts(artifact: Artifact): Artifact {
-  const { attempt } = artifact;
-  if (!attempt?.receipts.length) return artifact;
-  const retained = new Set(items(artifact).map(({ item }) => itemKey(item)));
-  const receipts = attempt.receipts.flatMap((receipt) => {
-    const members = receipt.items.filter((member) =>
-      retained.has(itemKey(member)),
-    );
-    if (!members.length) return [];
-    return [
-      members.length === receipt.items.length
-        ? receipt
-        : { ...receipt, items: members },
-    ];
-  });
-  return receipts.length === attempt.receipts.length &&
-    receipts.every((receipt, index) => receipt === attempt.receipts[index])
-    ? artifact
-    : { ...artifact, attempt: { ...attempt, receipts } };
-}
-
-function activeReceipts(artifact: Artifact) {
-  const pending = new Map(
-    items(artifact)
-      .filter(({ lifecycle }) => !lifecycle.decision)
-      .map((entry) => [itemKey(entry.item), entry] as const),
+export function processingItems(artifact: Artifact, acquisition?: Acquisition) {
+  return items(artifact).filter(
+    ({ lifecycle: { state } }) =>
+      state.kind === 'processing' &&
+      (acquisition === undefined ||
+        sameAcquisition(state.acquisition, acquisition)),
   );
-  return (artifact.attempt?.receipts ?? [])
-    .values()
-    .map((receipt) => ({
-      ...receipt,
-      items: receipt.items.filter((member) => {
-        const entry = pending.get(itemKey(member));
-        return entry && sameRound(member, entry.lifecycle);
-      }),
-    }))
-    .filter(({ items }) => items.length > 0);
 }
 
 export function hasUnfinishedReceipts(artifact: Artifact) {
-  return !activeReceipts(artifact).next().done;
+  return !processingItems(artifact).next().done;
 }
 
 export function hasPendingItems(artifact: Artifact) {
-  return items(artifact).some(({ lifecycle }) => !lifecycle.decision);
+  return items(artifact).some(
+    ({ lifecycle: { state } }) =>
+      state.kind === 'queued' || state.kind === 'processing',
+  );
 }
 
-function markAcquired(
-  artifact: Artifact,
-  acquiredBy: string,
-  entries: readonly ItemEntry[],
-) {
-  return updateItems(
-    artifact,
-    entries.filter(({ lifecycle }) => lifecycle.acquiredBy !== acquiredBy),
-    (lifecycle) => ({ ...lifecycle, acquiredBy }),
-  );
+function acquired(
+  lifecycle: ItemLifecycle,
+  acquisition: Acquisition,
+): ItemLifecycle {
+  return {
+    ...lifecycle,
+    acquiredBy: acquisition.attempt,
+    state: { kind: 'processing', acquisition },
+  };
+}
+
+function processingReceipts(artifact: Artifact) {
+  return [
+    ...new Set(
+      items(artifact).flatMap(({ lifecycle: { state } }) =>
+        state.kind === 'processing' ? [state.acquisition.receipt] : [],
+      ),
+    ),
+  ].sort((a, b) => a - b);
+}
+
+function relinquish(
+  lifecycle: ItemLifecycle,
+  replacement: string | undefined,
+  receipts: ReadonlyMap<number, number>,
+): ItemLifecycle {
+  const { state } = lifecycle;
+  if (state.kind === 'blocked') {
+    const { acquisition: _, ...block } = state;
+    return { ...lifecycle, state: block };
+  }
+  if (state.kind !== 'processing') return lifecycle;
+  if (replacement !== undefined) {
+    const receipt = receipts.get(state.acquisition.receipt)!;
+    return acquired(lifecycle, { attempt: replacement, receipt });
+  }
+  return { ...lifecycle, state: { kind: 'queued' } };
 }
 
 export function release(
@@ -175,51 +166,47 @@ export function release(
   { attempt, replacement }: WriteOf<'release'>,
 ) {
   attemptOf(artifact, attempt);
-  if (!replacement) return { ...artifact, attempt: undefined };
-  const receipts = activeReceipts(artifact)
-    .map((receipt, index) => ({
-      ...receipt,
-      id: `${replacement.receipt}-${index}`,
-    }))
-    .toArray();
-  const moved = new Set(receipts.flatMap(({ items }) => items.map(itemKey)));
-  const entries = items(artifact)
-    .filter(({ item }) => moved.has(itemKey(item)))
-    .toArray();
-  return assignAttempt(
-    markAcquired(artifact, replacement.id, entries),
-    replacement.id,
-    receipts,
+  const receipts = new Map(
+    replacement === undefined
+      ? []
+      : processingReceipts(artifact).map((receipt, index) => [
+          receipt,
+          index + 1,
+        ]),
   );
+  const entries = items(artifact)
+    .filter(({ lifecycle }) => acquisitionOf(lifecycle) !== undefined)
+    .toArray();
+  const next = updateItems(artifact, entries, (lifecycle) =>
+    relinquish(lifecycle, replacement, receipts),
+  );
+  return replacement === undefined
+    ? { ...next, attempt: undefined }
+    : assignAttempt(next, replacement, receipts.size);
 }
 
-export function take(artifact: Artifact, id: string, resume: boolean) {
+export function take(artifact: Artifact, resume: boolean) {
   const attempt = artifact.attempt;
   ensure(attempt, 'No active processing attempt', 'STALE_ATTEMPT');
-  const held = heldItems(artifact);
   const queued = items(artifact)
-    .filter(
-      (entry) => !entry.lifecycle.decision && !currentMembership(held, entry),
-    )
+    .filter(({ lifecycle: { state } }) => state.kind === 'queued')
     .take(LIMITS.feedbackPerReceipt)
     .toArray();
   if (!queued.length)
     return {
       artifact,
       attempt: attempt.id,
-      receipt: resume ? activeReceipts(artifact).next().value : undefined,
+      receipt: resume ? processingReceipts(artifact)[0] : undefined,
     };
-  const receipt: Receipt = {
-    id,
-    items: queued.map(({ item, lifecycle }) => ({
-      ...item,
-      round: roundOf(lifecycle),
-    })),
-  };
+  const receipt = attempt.receiptCount + 1;
+  ensure(Number.isSafeInteger(receipt), 'Receipt limit reached');
+  const acquiredItems = updateItems(artifact, queued, (lifecycle) =>
+    acquired(lifecycle, { attempt: attempt.id, receipt }),
+  );
   return {
     artifact: {
-      ...markAcquired(artifact, attempt.id, queued),
-      attempt: { ...attempt, receipts: [...attempt.receipts, receipt] },
+      ...acquiredItems,
+      attempt: { ...attempt, receiptCount: receipt },
     },
     receipt,
     attempt: attempt.id,

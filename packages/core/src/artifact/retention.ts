@@ -1,7 +1,6 @@
 import type { ItemLifecycle } from '@humagent/contracts/schemas';
 
 import { expired } from './items';
-import { pruneReceipts } from './receipts';
 import type { Artifact } from './types';
 
 function pruneItems(
@@ -19,7 +18,7 @@ function pruneItems(
     if (instruction && lifecycle && remove(lifecycle)) {
       removed++;
       instruction =
-        lifecycle.decision?.state === 'withdrawn'
+        lifecycle.state.kind === 'withdrawn'
           ? undefined
           : { text: instruction.text };
     }
@@ -33,7 +32,7 @@ function pruneItems(
   });
   return {
     removed,
-    artifact: removed ? pruneReceipts({ ...artifact, submissions }) : artifact,
+    artifact: removed ? { ...artifact, submissions } : artifact,
   };
 }
 
@@ -44,9 +43,9 @@ export function expire(artifact: Artifact, at: number) {
 export function clean(artifact: Artifact, completedOnly: boolean) {
   return pruneItems(
     artifact,
-    ({ decision }) =>
-      decision?.state === 'completed' ||
+    ({ state }) =>
+      state.kind === 'completed' ||
       (!completedOnly &&
-        (decision?.state === 'failed' || decision?.state === 'withdrawn')),
+        (state.kind === 'failed' || state.kind === 'withdrawn')),
   );
 }

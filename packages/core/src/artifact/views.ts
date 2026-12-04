@@ -1,65 +1,54 @@
 import type { Input } from '@humagent/contracts/operations';
 import type {
+  AcceptedReview,
   AgentState,
   AgentView,
+  DraftReview,
   ItemProjection,
   OwnerView,
   QueryResult,
   Review,
-  SavedReview,
 } from '@humagent/contracts/schemas';
 import { ITEM_STATES } from '@humagent/shared';
 
+import { isWithdrawable, type ItemEntry, liveItems } from './items';
 import {
-  isWithdrawable,
-  type ItemEntry,
-  liveItems,
-  submissionItems,
-} from './items';
-import {
-  currentMembership,
   hasPendingItems,
   hasUnfinishedReceipts,
-  heldItems,
-  type ReceiptMembers,
-  receiptMembers,
+  processingItems,
+  receiptId,
 } from './receipts';
-import type { Artifact, FeedbackDelivery, Receipt, Submission } from './types';
+import type { Artifact, FeedbackDelivery, Submission } from './types';
 
-function itemState(entry: ItemEntry, held: ReceiptMembers) {
-  const { lifecycle } = entry;
-  if (lifecycle.decision) return lifecycle.decision.state;
-  return currentMembership(held, entry) ? 'processing' : 'queued';
-}
-
-function itemView(entry: ItemEntry, held: ReceiptMembers): ItemProjection {
-  const { conversation, decision } = entry.lifecycle;
-  const block = decision?.state === 'blocked' ? decision : undefined;
+function itemView({ lifecycle }: ItemEntry): ItemProjection {
+  const { conversation, state } = lifecycle;
+  const block = state.kind === 'blocked' ? state : undefined;
   const requestedAction = block && {
     block: block.block,
     humanRequired: block.humanRequired,
   };
   return {
-    state: itemState(entry, held),
+    state: state.kind,
     conversation,
-    decidedAt: decision?.at,
-    expiresAt: decision?.state === 'completed' ? decision.expiresAt : undefined,
-    withdrawable: isWithdrawable(entry.lifecycle),
+    decidedAt: 'at' in state ? state.at : undefined,
+    expiresAt: state.kind === 'completed' ? state.expiresAt : undefined,
+    withdrawable: isWithdrawable(lifecycle),
     requestedAction,
   };
 }
 
-function progressOf(entries: readonly ItemEntry[], held: ReceiptMembers) {
+function progressOf(entries: readonly ItemEntry[]) {
   const counts = Object.fromEntries(
     ITEM_STATES.map((state) => [state, 0]),
   ) as Record<(typeof ITEM_STATES)[number], number>;
   let needsAttention = 0;
   let waiting = 0;
-  for (const entry of entries) {
-    counts[itemState(entry, held)]++;
-    const decision = entry.lifecycle.decision;
-    if (decision?.state === 'blocked') {
-      if (decision.humanRequired) needsAttention++;
+  for (const {
+    lifecycle: { state },
+  } of entries) {
+    counts[state.kind]++;
+    if (state.kind === 'blocked') {
+      if (state.humanRequired) needsAttention++;
       else waiting++;
     }
   }
@@ -81,35 +70,25 @@ function detailsOf(artifact: Artifact) {
   };
 }
 
-function reviewContent(
-  saved: SavedReview,
-): Review & Pick<SavedReview, 'draftVersion'> {
-  const {
-    id,
-    tool,
-    targets,
-    changes,
-    summary,
-    context,
-    data,
-    relatedTo,
-    draftVersion,
-  } = saved;
+function agentReview({
+  id,
+  draftVersion,
+  content,
+}: AcceptedReview): Review & Pick<AcceptedReview, 'draftVersion'> {
   return {
     id,
     draftVersion,
-    tool,
-    targets,
-    changes: changes.toSorted((a, b) => a.order - b.order),
-    summary,
-    context,
-    ...(data === undefined ? {} : { data }),
-    ...(relatedTo === undefined ? {} : { relatedTo }),
+    ...content,
+    changes: content.changes.toSorted((a, b) => a.order - b.order),
   };
 }
 
+function ownerDraft({ content, ...envelope }: DraftReview) {
+  return { ...envelope, ...content };
+}
+
 function instructionText({ instruction }: Submission) {
-  if (instruction?.lifecycle?.decision?.state !== 'withdrawn')
+  if (instruction?.lifecycle?.state.kind !== 'withdrawn')
     return instruction?.text;
 }
 
@@ -124,42 +103,33 @@ function captured(submission: Submission) {
   };
 }
 
-function sentSubmissions(
-  entries: readonly ItemEntry[],
-  held: ReturnType<typeof heldItems>,
-) {
+function sentSubmissions(entries: readonly ItemEntry[]) {
   return [...Map.groupBy(entries, ({ submission }) => submission)].map(
     ([submission, group]) => ({
       id: submission.id,
       revision: submission.revision,
       reviewIds: group.flatMap(({ review }) => (review ? [review.id] : [])),
-      progress: progressOf(group, held),
+      progress: progressOf(group),
     }),
   );
 }
 
 export function ownerView(artifact: Artifact, at: number): OwnerView {
   const entries = liveItems(artifact, at).toArray();
-  const held = heldItems(artifact);
   return {
     ...detailsOf(artifact),
-    mode: artifact.mode,
     instructionVersion: artifact.instructionVersion,
-    progress: progressOf(entries, held),
-    submissions: sentSubmissions(entries, held),
-    pending: artifact.drafts,
+    progress: progressOf(entries),
+    submissions: sentSubmissions(entries),
+    pending: artifact.drafts.map(ownerDraft),
     sent: entries.flatMap((entry) => {
       if (!entry.review) return [];
-      const {
-        local: _local,
-        key: _key,
-        lifecycle: _lifecycle,
-        ...review
-      } = entry.review;
+      const { content, lifecycle: _lifecycle, ...envelope } = entry.review;
       return [
         {
-          ...review,
-          ...itemView(entry, held),
+          ...envelope,
+          ...content,
+          ...itemView(entry),
           submission: entry.submission.id,
           instruction: instructionText(entry.submission),
         },
@@ -171,7 +141,7 @@ export function ownerView(artifact: Artifact, at: number): OwnerView {
         : [
             {
               ...captured(entry.submission),
-              ...itemView(entry, held),
+              ...itemView(entry),
             },
           ],
     ),
@@ -190,17 +160,18 @@ export function agentView(
   at: number,
 ): AgentView {
   const entries = liveItems(artifact, at).toArray();
-  const held = heldItems(artifact);
   return {
     ...detailsOf(artifact),
-    pending: artifact.drafts.map(({ id, tool, summary, context }) => ({
-      id,
-      tool,
-      summary,
-      context,
-    })),
-    sent: sentSubmissions(entries, held),
-    progress: progressOf(entries, held),
+    pending: artifact.drafts.map(
+      ({ id, content: { tool, summary, context } }) => ({
+        id,
+        tool,
+        summary,
+        context,
+      }),
+    ),
+    sent: sentSubmissions(entries),
+    progress: progressOf(entries),
     agent: agentState(artifact, waiting),
     ...(artifact.attempt ? { attempt: artifact.attempt.id } : {}),
   };
@@ -208,35 +179,32 @@ export function agentView(
 
 export function deliveryView(
   artifact: Artifact,
-  receipt: Receipt,
+  receipt: number,
   attempt: string,
 ): FeedbackDelivery {
-  const included = receiptMembers(receipt);
-  const feedback = artifact.submissions.flatMap((submission) => {
-    const group = submissionItems(submission)
-      .filter((entry) => currentMembership(included, entry))
-      .toArray();
-    if (!group.length) return [];
+  const groups = Map.groupBy(
+    processingItems(artifact, { receipt, attempt }),
+    ({ submission }) => submission,
+  );
+  const feedback = Array.from(groups, ([submission, group]) => {
     const { submission: id, ...context } = captured(submission);
     const instruction = group.find(({ item }) => item.kind === 'instruction');
-    return [
-      {
-        id,
-        ...context,
-        instructionItem: instruction && itemView(instruction, included),
-        reviews: group.flatMap((entry) =>
-          entry.review
-            ? [{ ...reviewContent(entry.review), ...itemView(entry, included) }]
-            : [],
-        ),
-      },
-    ];
+    return {
+      id,
+      ...context,
+      instructionItem: instruction && itemView(instruction),
+      reviews: group.flatMap((entry) =>
+        entry.review
+          ? [{ ...agentReview(entry.review), ...itemView(entry) }]
+          : [],
+      ),
+    };
   });
   return {
     status: 'feedback',
     source: sourceOf(artifact),
     attempt,
-    receipt: receipt.id,
+    receipt: receiptId(artifact.id, attempt, receipt),
     feedback,
   };
 }
@@ -254,14 +222,13 @@ export function queryView(
 ): QueryResult {
   const limit = Math.max(1, Math.min(100, Number(requested ?? 25)));
   const cursor = Number(start ?? 0);
-  const held = heldItems(artifact);
   const page = liveItems(artifact, at)
     .filter(
       (entry) =>
         (!submission || entry.submission.id === submission) &&
-        (!tool || entry.review?.tool === tool),
+        (!tool || entry.review?.content.tool === tool),
     )
-    .map((entry) => ({ entry, projection: itemView(entry, held) }))
+    .map((entry) => ({ entry, projection: itemView(entry) }))
     .filter(({ projection }) => !state || projection.state === state)
     .drop(cursor)
     .take(limit + 1)
@@ -269,13 +236,13 @@ export function queryView(
   const result = page.slice(0, limit).map(({ entry, projection }) => ({
     ...captured(entry.submission),
     ...(entry.review && {
-      page: entry.review.context.page,
-      revision: entry.review.context.revision,
-      source: entry.review.context.source,
+      page: entry.review.content.context.page,
+      revision: entry.review.content.context.revision,
+      source: entry.review.content.context.source,
     }),
     ...projection,
     item: entry.item,
-    review: entry.review && reviewContent(entry.review),
+    review: entry.review && agentReview(entry.review),
   }));
   return page.length > limit
     ? { items: result, next: String(cursor + limit) }
