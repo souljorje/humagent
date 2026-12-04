@@ -3,18 +3,28 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
+import { JSON_MIME } from '@humagent/contracts/wire';
 import type { Artifact } from '@humagent/core/artifact';
 
 import type { DocumentAssets } from '#local/assets';
 import { ensure } from '#local/errors';
 import { checkSegments } from '#local/paths';
-import { noStore, notFound } from '#local/response';
+import {
+  CONTENT_LENGTH_HEADER,
+  CONTENT_SECURITY_POLICY_HEADER,
+  CSS_MIME,
+  HTML_UTF8,
+  noStore,
+  notFound,
+  SCRIPT_MIME,
+} from '#local/response';
 
 import {
   attachesDocument,
   digest,
   DOCUMENT_LIMIT,
   documentLimitMessage,
+  FETCH_DESTINATION_HEADER,
   inject,
   sourcePolicy,
 } from './documents';
@@ -27,17 +37,18 @@ import {
 } from './sources';
 
 const TOO_LARGE = documentLimitMessage('Asset');
+const JPEG_MIME = 'image/jpeg';
 const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.htm': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
+  '.html': HTML_UTF8,
+  '.htm': HTML_UTF8,
+  '.js': SCRIPT_MIME,
+  '.mjs': SCRIPT_MIME,
+  '.css': CSS_MIME,
+  '.json': JSON_MIME,
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
+  '.jpg': JPEG_MIME,
+  '.jpeg': JPEG_MIME,
   '.webp': 'image/webp',
   '.gif': 'image/gif',
   '.ico': 'image/x-icon',
@@ -100,7 +111,9 @@ async function serveFile(
       : await fs.readFile(file).catch(sourceFileError);
   ensure(!bytes || bytes.length <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE');
   const body =
-    bytes && attachesDocument(req.headers['sec-fetch-dest']) && isHtml(file)
+    bytes &&
+    attachesDocument(req.headers[FETCH_DESTINATION_HEADER]) &&
+    isHtml(file)
       ? inject(
           bytes.toString('utf8'),
           {
@@ -114,10 +127,10 @@ async function serveFile(
   res.writeHead(
     200,
     noStore(type, {
-      'content-security-policy': sourcePolicy(origin, network),
+      [CONTENT_SECURITY_POLICY_HEADER]: sourcePolicy(origin, network),
       ...(body === null
         ? {}
-        : { 'content-length': String(Buffer.byteLength(body)) }),
+        : { [CONTENT_LENGTH_HEADER]: String(Buffer.byteLength(body)) }),
     }),
   );
   res.end(body);

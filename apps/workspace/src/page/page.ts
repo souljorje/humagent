@@ -27,16 +27,17 @@ import {
   pickTarget,
   resolveTargetText,
   type Selection,
+  TARGET_ID_ATTRIBUTE,
 } from './targets';
 
 import css from './page.css?inline';
 
 /** Every resolved text anchor of the drafts, unstyled. Browser tests read it to check anchor resolution. */
 const HIGHLIGHT = 'humagent-draft';
-/** The text of the draft that the owner points at, styled as 0.4.0 highlights its targets. */
+/** The text of the draft that the owner points at. */
 const ACTIVE_HIGHLIGHT = 'humagent-draft-active';
-const CANDIDATES =
-  'h1,h2,h3,h4,p,li,td,th,img,a,button,input,select,textarea,label,[data-humagent-id],[role]';
+const CANDIDATES = `h1,h2,h3,h4,p,li,td,th,img,a,button,input,select,textarea,label,[${TARGET_ID_ATTRIBUTE}],[role]`;
+const PREVIEW_MEASURE = 'humagent:preview';
 // Later dirty passes in one frame wait for the frame callback.
 const MICROTASK_PASSES = 4;
 const PROPOSAL = Symbol();
@@ -160,12 +161,10 @@ function isKeyboardTarget(element: Element) {
 }
 
 function isVisible(element: Element) {
-  return (
-    element.checkVisibility?.({
-      visibilityProperty: true,
-      opacityProperty: true,
-    }) !== false
-  );
+  return element.checkVisibility({
+    visibilityProperty: true,
+    opacityProperty: true,
+  });
 }
 
 function hasVisibleBox(element: Element | null) {
@@ -481,7 +480,6 @@ function draftRanges(state: PageState, review: SavedReview, edited = false) {
 }
 
 function showHighlights(state: PageState) {
-  if (typeof Highlight === 'undefined' || !CSS.highlights) return;
   const all = [...state.pending, ...state.sent].flatMap((review) =>
     draftRanges(state, review),
   );
@@ -490,7 +488,6 @@ function showHighlights(state: PageState) {
 }
 
 function showActiveHighlight(state: PageState) {
-  if (typeof Highlight === 'undefined' || !CSS.highlights) return;
   const { highlighted } = state;
   const review =
     highlighted &&
@@ -647,8 +644,8 @@ function refresh(
   const start = performance.now();
   withSource(state, () => {});
   // Keep timing entries available to observers without retaining them in the page.
-  performance.measure('humagent:preview', { start, end: performance.now() });
-  performance.clearMeasures('humagent:preview');
+  performance.measure(PREVIEW_MEASURE, { start, end: performance.now() });
+  performance.clearMeasures(PREVIEW_MEASURE);
   return true;
 }
 

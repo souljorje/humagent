@@ -13,6 +13,7 @@ import {
   type LiveMessage,
   type LiveSnapshot,
   OPEN_PATH,
+  OWNER_POLICY_CLOSE,
 } from '@humagent/contracts/wire';
 import type { Owner } from '@humagent/core/access';
 import { Hono } from 'hono';
@@ -23,13 +24,21 @@ import { authenticateLive } from '#local/auth';
 import { ensure } from '#local/errors';
 import { closeListener, type Env, listen } from '#local/listener';
 import { checkEntryPath, isReserved, requestPath } from '#local/paths';
-import { fail, failureStatus, noStore, notFound } from '#local/response';
+import {
+  CONTENT_SECURITY_POLICY_HEADER,
+  fail,
+  failureStatus,
+  HTML_UTF8,
+  noStore,
+  notFound,
+} from '#local/response';
 import { version } from '#local/version';
 
 import { JOIN_POLICY, joinDocument } from './documents';
 import type { PageSource } from './sources';
 
 const HEARTBEAT = JSON.stringify({ event: 'heartbeat' } satisfies LiveMessage);
+const EXPECTED_UPGRADE = 'Expected a WebSocket upgrade';
 
 const snapshotMessage = (view: LiveSnapshot) =>
   JSON.stringify({
@@ -111,7 +120,7 @@ function routeUpgrade(
     ensure(
       req.method === 'GET' &&
         req.headers.upgrade?.toLowerCase() === 'websocket',
-      'Expected a WebSocket upgrade',
+      EXPECTED_UPGRADE,
     );
     if (route.split('?')[0] === LIVE_PATH) {
       owner(req, socket, head);
@@ -171,7 +180,7 @@ export async function startPageServer(
     async (c, next) => {
       ensure(
         c.req.header('upgrade')?.toLowerCase() === 'websocket',
-        'Expected a WebSocket upgrade',
+        EXPECTED_UPGRADE,
         'UPGRADE_REQUIRED',
       );
       c.set('actor', authenticateLive(c.req.raw, origin, key, artifact));
@@ -185,7 +194,7 @@ export async function startPageServer(
         }
         const value = snapshot(actor);
         if (!value) {
-          socket.close(1008);
+          socket.close(OWNER_POLICY_CLOSE);
           return;
         }
         sockets.add(socket);
@@ -205,8 +214,8 @@ export async function startPageServer(
     const page = req.query('page');
     const sourcePath = page === undefined ? entryPath : checkEntryPath(page);
     return new Response(joinDocument(sourcePath, join), {
-      headers: noStore('text/html; charset=utf-8', {
-        'content-security-policy': JOIN_POLICY,
+      headers: noStore(HTML_UTF8, {
+        [CONTENT_SECURITY_POLICY_HEADER]: JOIN_POLICY,
         'referrer-policy': 'no-referrer',
       }),
     });

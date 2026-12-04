@@ -5,13 +5,14 @@ import {
 } from '@humagent/contracts/errors';
 import { contract, type Name } from '@humagent/contracts/operations';
 import {
+  CONTENT_TYPE_HEADER,
+  JSON_MIME,
   LIVE_HEARTBEAT_MS,
-  privateHeaders,
   PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
-  protocolHeaders,
   RPC_PATH,
+  rpcResponseHeaders,
 } from '@humagent/contracts/wire';
 import { type Actor, authorize } from '@humagent/core/access';
 import { view } from '@humagent/core/artifacts';
@@ -98,7 +99,7 @@ const router = rpc.router({
 const TOKEN = String.raw`[!#$%&'*+.^_\x60|~0-9a-z-]+`;
 const QUOTED = String.raw`"(?:[\t\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\t\x20-\x7e\x80-\xff])*"`;
 const JSON_MEDIA_TYPE = new RegExp(
-  String.raw`^[ \t]*application/json[ \t]*(?:;[ \t]*(?:${TOKEN}=(?:${TOKEN}|${QUOTED})[ \t]*)?)*$`,
+  String.raw`^[ \t]*${JSON_MIME}[ \t]*(?:;[ \t]*(?:${TOKEN}=(?:${TOKEN}|${QUOTED})[ \t]*)?)*$`,
   'i',
 );
 
@@ -107,7 +108,7 @@ function checkHeaders({ headers }: Request) {
     throw new ORPCError('PROTOCOL_MISMATCH', { message: PROTOCOL_CHANGED });
   const hint = headers.get('standard-server');
   if (
-    !JSON_MEDIA_TYPE.test(headers.get('content-type') ?? '') ||
+    !JSON_MEDIA_TYPE.test(headers.get(CONTENT_TYPE_HEADER) ?? '') ||
     (hint !== null && hint !== 'json')
   )
     throw new ORPCError('CONTENT_TYPE', rpcErrors.CONTENT_TYPE);
@@ -170,11 +171,11 @@ export function registerRpc<E extends Env>(
       context: { ports, request: req.raw },
     });
     if (!result.matched)
-      throw new OperationError<ErrorCode>('NOT_FOUND', 'Not found');
-    for (const [key, value] of Object.entries({
-      ...privateHeaders,
-      ...protocolHeaders,
-    }))
+      throw new OperationError<ErrorCode>(
+        'NOT_FOUND',
+        rpcErrors.NOT_FOUND.message,
+      );
+    for (const [key, value] of Object.entries(rpcResponseHeaders))
       result.response.headers.set(key, value);
     return result.response;
   });

@@ -1,7 +1,7 @@
 import type { Outcome } from '@humagent/contracts/schemas';
 import { LIMITS } from '@humagent/shared';
 
-import { ensure } from '#errors';
+import { ARTIFACT_ENDED, ensure, INACTIVE_ATTEMPT } from '#errors';
 
 import { equalJson } from './reviews';
 import type {
@@ -42,7 +42,7 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
     'Drafts or instruction changed before Send',
     'STALE_DRAFT',
   );
-  ensure(!artifact.ended, 'Artifact has ended', 'ENDED');
+  ensure(!artifact.ended, ARTIFACT_ENDED, 'ENDED');
   const instruction = artifact.instruction.trim()
     ? { text: artifact.instruction }
     : undefined;
@@ -99,11 +99,7 @@ export const hasItems = (item: Membership) =>
   item.reviews.length > 0 || item.instruction;
 
 function attemptOf(artifact: Artifact, id: string) {
-  ensure(
-    artifact.attempt?.id === id,
-    'Processing attempt is no longer active',
-    'STALE_ATTEMPT',
-  );
+  ensure(artifact.attempt?.id === id, INACTIVE_ATTEMPT, 'STALE_ATTEMPT');
   return artifact.attempt;
 }
 

@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto';
 
-import type { JoinBootstrap, OwnerBootstrap } from '@humagent/contracts/wire';
+import {
+  BOOTSTRAP_ID,
+  type JoinBootstrap,
+  JSON_MIME,
+  type OwnerBootstrap,
+} from '@humagent/contracts/wire';
 
 import type { DocumentAssets } from '#local/assets';
 import { version } from '#local/version';
 
 const MIB = 1024 * 1024;
+export const FETCH_DESTINATION_HEADER = 'sec-fetch-dest';
 export const DOCUMENT_LIMIT = 8 * MIB;
 export const documentLimitMessage = (subject: string) =>
   `${subject} exceeds ${DOCUMENT_LIMIT / MIB} MiB`;
@@ -19,7 +25,7 @@ export const attachesDocument = (destination: string | string[] | undefined) =>
 
 function bootstrapScript(bootstrap: JoinBootstrap | OwnerBootstrap) {
   const data = JSON.stringify(bootstrap).replaceAll('<', '\\u003c');
-  return `<script type="application/json" id="__humagent-bootstrap">${data}</script>`;
+  return `<script type="${JSON_MIME}" id="${BOOTSTRAP_ID}">${data}</script>`;
 }
 
 export function joinDocument(sourcePath: string, script: string) {

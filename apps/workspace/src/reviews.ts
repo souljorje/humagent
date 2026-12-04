@@ -15,7 +15,7 @@ import {
   validateFields,
 } from '#workspace/forms/model';
 import { isPageFormAnswers } from '#workspace/forms/page-form';
-import { pluginApi } from '#workspace/page/changes';
+import { INVALID_CHANGE, pluginApi } from '#workspace/page/changes';
 import type {
   ChangeInput,
   ChangeType,
@@ -42,7 +42,7 @@ function validateChange(plugin: Plugin | undefined, change: ChangeInput) {
     : types && Object.hasOwn(types, name)
       ? types[name]
       : undefined;
-  if (!type) throw new Error('Invalid change.');
+  if (!type) throw new Error(INVALID_CHANGE);
   const { value, oldValue } = change;
   const message = type.validate(value, { api: pluginApi });
   if (message !== undefined) throw new Error(message);
@@ -192,7 +192,7 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
         validateDraft(plugin, specs.get(plugin.id), payload, targets),
       );
       if (!hasValidChangeTargets({ changes: payload.changes, targets }))
-        throw new Error('Invalid change.');
+        throw new Error(INVALID_CHANGE);
       for (const change of payload.changes) {
         const validated = validateChange(plugin, change);
         items.push(validated.type.describe(validated.values));

@@ -14,6 +14,13 @@ import {
   textRuns,
 } from './anchors';
 
+export const TARGET_ID_ATTRIBUTE = 'data-humagent-id';
+
+export function targetIdSelector(id: string) {
+  const escaped = CSS.escape(id);
+  return `#${escaped},[${TARGET_ID_ATTRIBUTE}="${escaped}"]`;
+}
+
 const UI_HOST = '[data-humagent-ui]';
 const SELECTOR_TOKEN =
   /\\[\s\S]|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\/\*[\s\S]*?\*\/|(:nth-(?:last-)?(?:child|of-type)\()|(:(?:first|last|only)-(?:child|of-type)(?![\w-]))|[[\]()]/gi;
@@ -105,10 +112,7 @@ export function findTarget(
   const matchesText = (element: Element) =>
     text === undefined || normalizeText(read(element)) === text;
   if (id) {
-    const escaped = CSS.escape(id);
-    const ids = matches(
-      '#' + escaped + ',[data-humagent-id="' + escaped + '"]',
-    );
+    const ids = matches(targetIdSelector(id));
     if (ids?.length === 1 && matchesText(ids[0]!)) return ids[0];
   }
   if (!selector) return;
@@ -182,7 +186,7 @@ function capture(
     ? runs.map((node) => node.data).join('')
     : (element.textContent ?? '');
   const text = normalizeText(raw);
-  const id = element.id || element.getAttribute('data-humagent-id');
+  const id = element.id || element.getAttribute(TARGET_ID_ATTRIBUTE);
   const path = selector(element);
   const { left, top, width, height } = element.getBoundingClientRect();
   const point = (event && clickPoint(event)) ?? {
@@ -226,9 +230,7 @@ function editableText(node: Node | null | undefined): node is Text {
 
 function caretText(event: MouseEvent, element: Element) {
   const { clientX: x, clientY: y } = event;
-  const node =
-    document.caretPositionFromPoint?.(x, y)?.offsetNode ??
-    document.caretRangeFromPoint?.(x, y)?.startContainer;
+  const node = document.caretPositionFromPoint(x, y)?.offsetNode;
   if (!editableText(node) || !element.contains(node)) return;
   const range = document.createRange();
   range.selectNodeContents(node);

@@ -21,7 +21,6 @@ export interface Flag {
   readonly description: string;
   readonly value?: string;
   readonly expected?: string;
-  readonly alias?: string;
 }
 
 export const globalOptions = {
@@ -40,13 +39,11 @@ export const globalOptions = {
   help: {
     name: 'help',
     type: 'boolean',
-    alias: '-h',
     description: 'Show this help.',
   },
   version: {
     name: 'version',
     type: 'boolean',
-    alias: '-v',
     description: 'Show the installed version.',
   },
 } as const satisfies Record<string, Flag>;
@@ -59,11 +56,12 @@ export const noOpen = {
   description: 'Print the private URL without opening it.',
 } as const;
 
-const aliases = new Map(
-  globalFlags.flatMap(({ alias, name }) =>
-    alias ? [[alias, '--' + name] as const] : [],
-  ),
-);
+const LONG_FLAG_PREFIX = '--';
+export const flagArgument = (name: string) => LONG_FLAG_PREFIX + name;
+export const END_OF_OPTIONS = '--';
+export const POSITIONAL_ARGUMENT = 'Positional argument';
+export const SERVER_COMMAND = 'server';
+const LISTED_FLAG = `a flag listed by humagent ${flagArgument(globalOptions.help.name)}`;
 
 export interface Options {
   flags: ReadonlyMap<string, string>;
@@ -79,23 +77,21 @@ export function parse(
   const flags = new Map<string, string>();
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    let arg = args[i]!;
-    if (arg === '--') {
+    const arg = args[i]!;
+    if (arg === END_OF_OPTIONS) {
       positional.push(...args.slice(i + 1));
       break;
     }
-    arg = aliases.get(arg) ?? arg;
     if (!arg.startsWith('-')) {
       positional.push(arg);
       continue;
     }
-    if (!arg.startsWith('--'))
-      invalidArgument('Option', arg, 'a flag listed by humagent --help');
-    const [key = '', ...inline] = arg.slice(2).split('=');
+    if (!arg.startsWith(LONG_FLAG_PREFIX))
+      invalidArgument('Option', arg, LISTED_FLAG);
+    const [key = '', ...inline] = arg.slice(LONG_FLAG_PREFIX.length).split('=');
     const flag = findFlag(key, positional[0]);
-    if (!flag)
-      invalidArgument('Option', arg, 'a flag listed by humagent --help');
-    const name = '--' + key;
+    if (!flag) invalidArgument('Option', arg, LISTED_FLAG);
+    const name = flagArgument(key);
     const value = inline.length ? inline.join('=') : args[i + 1];
     if (flags.has(key))
       invalidArgument(
@@ -107,7 +103,7 @@ export function parse(
       if (inline.length) invalidArgument(name, value, 'a flag without a value');
       flags.set(key, 'true');
     } else {
-      if (value === undefined || value.startsWith('--'))
+      if (value === undefined || value.startsWith(LONG_FLAG_PREFIX))
         invalidArgument(name, value, flag.expected ?? 'a value');
       flags.set(key, value);
       if (!inline.length) i++;
@@ -115,9 +111,9 @@ export function parse(
   }
   if (flags.get(globalOptions.home.name) === '')
     invalidArgument(
-      '--' + globalOptions.home.name,
+      flagArgument(globalOptions.home.name),
       '',
-      'a nonempty directory path',
+      globalOptions.home.expected,
     );
   const directory = path.resolve(
     flags.get(globalOptions.home.name) ??

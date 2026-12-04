@@ -4,7 +4,7 @@ import { rpcErrors } from '@humagent/contracts/errors';
 import { cliFlagName } from '@humagent/contracts/operations';
 import { errorMessage } from '@humagent/shared';
 
-import { globalOptions } from './options';
+import { END_OF_OPTIONS, flagArgument, globalOptions } from './options';
 
 const machineOutput = (json: boolean) => json || !process.stdout.isTTY;
 
@@ -18,7 +18,7 @@ function recoveryCommand(
   flags: readonly string[],
 ) {
   const args = artifact.startsWith('-')
-    ? [...flags, '--', artifact]
+    ? [...flags, END_OF_OPTIONS, artifact]
     : [artifact, ...flags];
   return ['humagent', name, ...args].join(' ');
 }
@@ -34,20 +34,20 @@ async function conflictDetails(
   const { replacement, ...details } = parsed.data;
   const { artifact, attempt } = details;
   const home = [
-    '--' + globalOptions.home.name,
+    flagArgument(globalOptions.home.name),
     shellQuote(await realpath(directory).catch(() => directory)),
   ];
   return {
     ...details,
     transferCommand: recoveryCommand('transfer', artifact, [
-      '--' + cliFlagName('transfer', 'attempt'),
+      flagArgument(cliFlagName('transfer', 'attempt')),
       attempt,
-      '--' + cliFlagName('transfer', 'to'),
+      flagArgument(cliFlagName('transfer', 'to')),
       replacement,
       ...home,
     ]),
     waitCommand: recoveryCommand('wait', artifact, [
-      '--' + cliFlagName('wait', 'attempt'),
+      flagArgument(cliFlagName('wait', 'attempt')),
       replacement,
       ...home,
     ]),

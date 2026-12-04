@@ -1,15 +1,31 @@
 import type { ServerResponse } from 'node:http';
 
 import { errorDefinition, rpcErrors } from '@humagent/contracts/errors';
-import { privateHeaders, protocolHeaders } from '@humagent/contracts/wire';
+import {
+  CONTENT_TYPE_HEADER,
+  JSON_MIME,
+  privateHeaders,
+  rpcResponseHeaders,
+} from '@humagent/contracts/wire';
 
 import { OperationError } from '#local/errors';
 
+export const HTML_MIME = 'text/html';
+export const HTML_UTF8 = `${HTML_MIME}; charset=utf-8`;
+export const CSS_MIME = 'text/css';
+export const SCRIPT_MIME = 'text/javascript';
+export const CONTENT_LENGTH_HEADER = 'content-length';
+export const CONTENT_ENCODING_HEADER = 'content-encoding';
+export const CONTENT_SECURITY_POLICY_HEADER = 'content-security-policy';
+
 export function noStore(type: string, extra: Record<string, string> = {}) {
-  return { 'content-type': type, ...privateHeaders, ...extra };
+  return { [CONTENT_TYPE_HEADER]: type, ...privateHeaders, ...extra };
 }
 
-export const JSON_HEADERS = noStore('application/json', protocolHeaders);
+export const JSON_HEADERS = {
+  [CONTENT_TYPE_HEADER]: JSON_MIME,
+  ...rpcResponseHeaders,
+};
 
 export function failureStatus(error: unknown) {
   return errorDefinition(error instanceof OperationError ? error.code : 'ERROR')
@@ -30,7 +46,7 @@ export function fail(error: unknown) {
 }
 
 export function notFound(): never {
-  throw new OperationError('NOT_FOUND', 'Not found');
+  throw new OperationError('NOT_FOUND', rpcErrors.NOT_FOUND.message);
 }
 
 export function sendFailure(response: ServerResponse, error: unknown) {

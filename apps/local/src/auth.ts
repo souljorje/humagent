@@ -3,11 +3,15 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   LIVE_KEY_PREFIX,
   LIVE_PROTOCOL,
+  LIVE_PROTOCOL_HEADER,
   OWNER_KEY_HEADER,
 } from '@humagent/contracts/wire';
 import type { Actor, Owner } from '@humagent/core/access';
 
 import { ensure } from '#local/errors';
+
+export const INVALID_ORIGIN = 'Invalid origin';
+const UNAUTHORIZED = 'Unauthorized';
 
 function equal(a: string | null, b: string) {
   return (
@@ -27,12 +31,12 @@ export function authenticate(
   access: Access,
 ): Actor {
   const from = request.headers.get('origin');
-  ensure(from === null || from === origin, 'Invalid origin', 'FORBIDDEN');
+  ensure(from === null || from === origin, INVALID_ORIGIN, 'FORBIDDEN');
   const authorized =
     access.role === 'agent'
       ? equal(request.headers.get('authorization'), `Bearer ${access.token}`)
       : equal(request.headers.get(OWNER_KEY_HEADER), access.key);
-  ensure(authorized, 'Unauthorized', 'UNAUTHORIZED');
+  ensure(authorized, UNAUTHORIZED, 'UNAUTHORIZED');
   return access.role === 'agent'
     ? { role: 'agent' }
     : { role: 'owner', artifact: access.artifact, key: access.key };
@@ -44,21 +48,17 @@ export function authenticateLive(
   key: string,
   artifact: string,
 ): Owner {
-  ensure(
-    request.headers.get('origin') === origin,
-    'Invalid origin',
-    'FORBIDDEN',
-  );
+  ensure(request.headers.get('origin') === origin, INVALID_ORIGIN, 'FORBIDDEN');
   const [protocol, credential, ...rest] =
     request.headers
-      .get('sec-websocket-protocol')
+      .get(LIVE_PROTOCOL_HEADER)
       ?.split(',')
       .map((value) => value.trim()) ?? [];
   ensure(
     protocol === LIVE_PROTOCOL &&
       !rest.length &&
       equal(credential ?? null, LIVE_KEY_PREFIX + key),
-    'Unauthorized',
+    UNAUTHORIZED,
     'UNAUTHORIZED',
   );
   return { role: 'owner', artifact, key };

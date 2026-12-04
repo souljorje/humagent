@@ -11,6 +11,7 @@ import {
   LIVE_KEY_PREFIX,
   LIVE_PATH,
   LIVE_PROTOCOL,
+  OWNER_POLICY_CLOSE,
 } from '@humagent/contracts/wire';
 import {
   AGENT_STATES,
@@ -177,7 +178,7 @@ function onMessage(
 
 function onClose(runtime: Runtime, socket: WebSocket, { code }: CloseEvent) {
   if (!retireSocket(runtime, socket)) return;
-  if (code === 1008)
+  if (code === OWNER_POLICY_CLOSE)
     stop(runtime, 'Session access refused. Open the private link again.');
   else reconnect(runtime);
 }

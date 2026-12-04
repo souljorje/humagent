@@ -15,7 +15,7 @@ import {
   pendingItems,
 } from '#artifact';
 import { hasUnfinishedReceipts } from '#artifact/views';
-import { ensure, OperationError } from '#errors';
+import { ensure, INACTIVE_ATTEMPT, OperationError } from '#errors';
 
 import { type Actor, authorize } from './access';
 import { change, getArtifact, persistChange, publish } from './artifacts';
@@ -113,7 +113,7 @@ export async function rebind(
 function checkExplicitAttempt(current: string | undefined, attempt?: string) {
   ensure(
     attempt === undefined || attempt === current,
-    'Processing attempt is no longer active',
+    INACTIVE_ATTEMPT,
     'STALE_ATTEMPT',
   );
 }

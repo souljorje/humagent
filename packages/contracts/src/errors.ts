@@ -1,6 +1,7 @@
 import { DEFAULT_ERROR_CODE, LIMITS } from '@humagent/shared';
 
 import { attemptConflict } from './schemas';
+import { JSON_MIME } from './wire';
 
 function rpcError(status: number, message?: string) {
   return { status, message };
@@ -8,7 +9,7 @@ function rpcError(status: number, message?: string) {
 
 export const rpcErrors = {
   ATTEMPT_CONFLICT: { status: 409, data: attemptConflict },
-  CONTENT_TYPE: rpcError(415, 'Expected application/json'),
+  CONTENT_TYPE: rpcError(415, `Expected ${JSON_MIME}`),
   CORRUPT_ARTIFACT: rpcError(500),
   DRAFT_NOT_FOUND: rpcError(404),
   EMPTY_SEND: rpcError(400),
@@ -23,7 +24,7 @@ export const rpcErrors = {
   INVALID_SELECTION: rpcError(400),
   LIMIT_REACHED: rpcError(413),
   LISTENER_ACTIVE: { status: 409, data: attemptConflict },
-  NOT_FOUND: rpcError(404),
+  NOT_FOUND: { status: 404, message: 'Not found' },
   OPERATION_CONFLICT: rpcError(409),
   PROTOCOL_MISMATCH: rpcError(409),
   SERVER_ACTIVE: rpcError(409),

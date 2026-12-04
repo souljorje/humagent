@@ -3,6 +3,7 @@ import {
   PROTOCOL_CHANGED,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
+  protocolHeaders,
   RPC_PATH,
 } from '@humagent/contracts/wire';
 import { OperationError } from '@humagent/shared';
@@ -19,7 +20,7 @@ export function rpcClient(
     new RPCLink({
       origin,
       url: RPC_PATH,
-      headers: { [PROTOCOL_HEADER]: PROTOCOL_VERSION, ...authorization },
+      headers: { ...protocolHeaders, ...authorization },
       async fetch(url, init) {
         const response = await globalThis.fetch(url, {
           ...init,

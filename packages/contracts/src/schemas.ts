@@ -154,7 +154,6 @@ export type SavedReview = Infer<typeof savedReview>;
 export type AcceptedReview = Infer<typeof acceptedReview>;
 export type Outcome = Infer<typeof outcome>;
 export type OutcomeState = Infer<typeof outcomeState>;
-export type FeedbackMode = Infer<typeof feedbackMode>;
 export type MarkerPosition = Infer<typeof marker>;
 export type { Json, ObjectValue } from '@humagent/shared';
 

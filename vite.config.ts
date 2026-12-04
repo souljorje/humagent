@@ -1,4 +1,5 @@
 /** Build the browser entries and the private Node runtime. */
+import { BROWSER_ENTRY, RESERVED_PATH } from '@humagent/contracts/wire';
 import { dts } from 'rolldown-plugin-dts';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -22,7 +23,7 @@ function browserBoundary(): Plugin {
 const protocolEntry = 'packages/contracts/src/protocol.ts';
 
 export default defineConfig({
-  base: '/__humagent/',
+  base: RESERVED_PATH + '/',
   plugins: [browserBoundary()],
   builder: {},
   oxc: { exclude: [/\.js$/, /\.d\.ts$/] },
@@ -34,11 +35,12 @@ export default defineConfig({
         minify: true,
         outDir: 'dist/client',
         manifest: true,
+        reportCompressedSize: true,
         rolldownOptions: {
           input: {
-            main: '@humagent/workspace/main',
-            join: '@humagent/workspace/join',
-            capture: '@humagent/workspace/capture',
+            [BROWSER_ENTRY.main]: '@humagent/workspace/main',
+            [BROWSER_ENTRY.join]: '@humagent/workspace/join',
+            [BROWSER_ENTRY.capture]: '@humagent/workspace/capture',
           },
         },
       },

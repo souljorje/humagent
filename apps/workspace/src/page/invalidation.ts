@@ -1,6 +1,7 @@
 import type { Target } from '@humagent/contracts/schemas';
 
 import { containsMatch } from './mutations';
+import { TARGET_ID_ATTRIBUTE, targetIdSelector } from './targets';
 
 const GENERATED_PART = /^([a-z][\w-]*)(?:#(.+)|:nth-of-type\(\d+\))?$/i;
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6}) ?|([^\r\n\f]))/gi;
@@ -22,8 +23,7 @@ function generatedId(escaped: string) {
 }
 
 export function watchLocator({ id, selector }: Target): Locator {
-  const idSelector =
-    id && `#${CSS.escape(id)},[data-humagent-id="${CSS.escape(id)}"]`;
+  const idSelector = id && targetIdSelector(id);
   if (!selector) return { id, idSelector };
   // Saved selectors outside the generated grammar can depend on any node.
   let scope: string | undefined;
@@ -55,7 +55,7 @@ function affectsLocator(
   if (broad) return true;
   const element = target instanceof Element ? target : target.parentElement;
   if (type === 'attributes') {
-    if (attributeName !== 'id' && attributeName !== 'data-humagent-id')
+    if (attributeName !== 'id' && attributeName !== TARGET_ID_ATTRIBUTE)
       return false;
     const value =
       element && Element.prototype.getAttribute.call(element, attributeName);
@@ -64,7 +64,7 @@ function affectsLocator(
         [id, scope].some(
           (key) => key && (oldValue === key || value === key),
         )) ||
-      (attributeName === 'data-humagent-id' &&
+      (attributeName === TARGET_ID_ATTRIBUTE &&
         !!id &&
         (oldValue === id || value === id))
     );

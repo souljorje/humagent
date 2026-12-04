@@ -18,7 +18,7 @@ export function summaryText({ title, items, comment }: Summary) {
 }
 
 /**
- * As in 0.4.0: a text change as a word diff, other answers as a list of labels and values, then the comment.
+ * Show a word diff for text changes. List the other answers before the comment.
  * The row heading shows the title.
  */
 export function renderSummary(
@@ -51,6 +51,5 @@ export function renderSummary(
       values.append(term, createElement('dd', { textContent: change(item) }));
     }
   }
-  // As in 0.4.0, the comment follows the changes.
   if (comment) element.append(createElement('p', { textContent: comment }));
 }

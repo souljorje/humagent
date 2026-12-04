@@ -400,7 +400,7 @@
 .review:focus-within {
   background: var(--ha-bg-hover-subtle);
 }
-/* As in 0.4.0, a transparent button covers the row and opens the draft. */
+/* A transparent button covers the row and opens the draft. */
 .review > .tooltip-anchor:has(.review-open) {
   position: absolute;
   inset: 0;

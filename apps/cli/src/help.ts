@@ -1,10 +1,10 @@
-import { version } from '@humagent/local/version';
+import { minimumRuntime, version } from '@humagent/local/version';
 
 import { commands } from './commands';
-import { type Flag, globalFlags } from './options';
+import { type Flag, flagArgument, globalFlags } from './options';
 
-function flagLabel({ alias, name, value }: Flag) {
-  const label = (alias ? alias + ', ' : '') + '--' + name;
+function flagLabel({ name, value }: Flag) {
+  const label = flagArgument(name);
   return value ? `${label} <${value}>` : label;
 }
 
@@ -39,5 +39,5 @@ ${entries.join('\n\n')}
 Options
 ${globals.map(({ label, description }) => '  ' + label.padEnd(width) + description).join('\n')}
 
-Run with Node.js 26+ or Bun 1.4.4+.`;
+Run with Node.js ${minimumRuntime.node}+ or Bun ${minimumRuntime.bun}+.`;
 }

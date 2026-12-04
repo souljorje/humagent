@@ -3,6 +3,10 @@ import * as z from 'zod/mini';
 
 import type { Infer } from './infer';
 
+export const HEALTH_PATH = '/health';
+export const APP_NAME = 'humagent';
+export const MAX_PORT = 65535;
+
 const claim = z.strictObject({
   pid: z.int().check(z.positive()),
 });
@@ -20,13 +24,13 @@ export type DirectoryRecord = Infer<typeof directoryRecord>;
 export type ServerRecord = Infer<typeof server>;
 
 export const health = z.object({
-  app: z.literal('humagent'),
+  app: z.literal(APP_NAME),
   pid: claim.shape.pid,
   version: server.shape.version.check(z.minLength(1)),
 });
 export type Health = Infer<typeof health>;
 
-const port = z.int().check(z.gte(1), z.lte(65535));
+const port = z.int().check(z.gte(1), z.lte(MAX_PORT));
 export const storedPorts = z.pipe(
   z.custom<Readonly<Record<string, unknown>>>(isObjectValue),
   z.transform((input) =>

@@ -5,7 +5,14 @@ import { toJSONSchema } from 'zod/mini';
 
 import { agentRunners } from './agent';
 import { local } from './local';
-import { type Flag, invalidArgument, noOpen, type Options } from './options';
+import {
+  type Flag,
+  flagArgument,
+  invalidArgument,
+  noOpen,
+  type Options,
+  POSITIONAL_ARGUMENT,
+} from './options';
 
 interface Position {
   readonly field: string;
@@ -87,12 +94,12 @@ function agentEntry<K extends AgentName>(name: K): Command {
         const flag = inputs.find(({ field: key }) => key === field);
         if (flag)
           invalidArgument(
-            '--' + flag.name,
+            flagArgument(flag.name),
             options.flags.get(flag.name),
             flag.expected,
           );
         invalidArgument(
-          positional ? `<${positional.field}>` : 'Positional argument',
+          positional ? `<${positional.field}>` : POSITIONAL_ARGUMENT,
           argument,
           positional ? positional.expected : 'no positional argument',
         );

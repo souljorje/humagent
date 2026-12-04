@@ -18,7 +18,7 @@ Works with any harness. Runs locally. Needs no account or API key.
 
 ## Quick start
 
-Requires Node.js 26+, or Bun 1.4.4+.
+Requires Node.js 26+, or Bun 1.4.5+.
 
 ```sh
 npm i -g humagent

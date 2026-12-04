@@ -80,6 +80,8 @@ interface Composer {
   hoveredRow?: string;
 }
 
+const AWAITING_OUTCOME = 'Awaiting outcome';
+const GIVE_FEEDBACK = 'Give feedback';
 const AGENT_LABELS = {
   idle: 'No agent connected',
   connected: 'Agent connected',
@@ -124,7 +126,7 @@ function createRow(view: Composer, id: string): Row {
     className: 'review',
     dataset: { reviewId: id },
   });
-  // As in 0.4.0, a button over the whole row opens the draft. Delete is the only visible control.
+  // A button over the whole row opens the draft.
   const edit = createElement('button', {
     type: 'button',
     className: 'review-open',
@@ -221,7 +223,7 @@ function showResults(view: Composer, snapshot: OwnerView | undefined) {
     `Outcomes (${snapshot.progress.reported}/${snapshot.progress.total})`,
   );
   const items = snapshot.sent.map(({ id, summary, outcome }, index) => {
-    const label = outcome ? OUTCOME_LABELS[outcome.state] : 'Awaiting outcome';
+    const label = outcome ? OUTCOME_LABELS[outcome.state] : AWAITING_OUTCOME;
     const open = button(`${index + 1}. ${summary.title} · ${label}`);
     view.on('click', open, () => view.actions.open(id, open));
     const item = createElement('li', { className: 'result' });
@@ -229,7 +231,7 @@ function showResults(view: Composer, snapshot: OwnerView | undefined) {
     return item;
   });
   for (const { instruction, outcome } of snapshot.instructions) {
-    const label = outcome ? OUTCOME_LABELS[outcome.state] : 'Awaiting outcome';
+    const label = outcome ? OUTCOME_LABELS[outcome.state] : AWAITING_OUTCOME;
     items.push(
       createElement('li', {
         className: 'result',
@@ -302,7 +304,7 @@ export function createComposer(
 
   const controls = createElement('div', { className: 'composer-controls' });
   const toggle = button('', 'comment', 'composer-toggle round-icon');
-  toggle.ariaLabel = 'Give feedback';
+  toggle.ariaLabel = GIVE_FEEDBACK;
   toggle.setAttribute('aria-controls', details.id);
   const toggleDot = dot('toggle-dot');
   const count = createElement('span', {
@@ -424,7 +426,7 @@ export function updateComposer(
   view.details.inert = !open;
   view.details.ariaHidden = String(!open);
   toggle.ariaExpanded = String(open);
-  toggle.dataset.tooltip = open ? 'Stop selecting' : 'Give feedback';
+  toggle.dataset.tooltip = open ? 'Stop selecting' : GIVE_FEEDBACK;
   view.dot.dataset.state = view.toggleDot.dataset.state = agent;
   setText(view.heading, AGENT_LABELS[agent]);
   const live = snapshot?.mode === LIVE;

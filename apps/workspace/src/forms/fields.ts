@@ -3,6 +3,10 @@ import { LIMITS } from '@humagent/shared';
 import type { PluginApi } from '#workspace/plugin-api';
 import { isText } from '#workspace/text';
 
+function invalidValue(label: string) {
+  return `Enter a valid value for ${label}.`;
+}
+
 export const fields: PluginApi['fields'] = {
   text: {
     render(document, value, field) {
@@ -14,7 +18,7 @@ export const fields: PluginApi['fields'] = {
       return { control: input, read: () => input.value };
     },
     validate: (value, { label }) =>
-      isText(value) ? undefined : `Enter a valid value for ${label}.`,
+      isText(value) ? undefined : invalidValue(label),
     describe: (value) => value,
   },
   number(options) {
@@ -38,17 +42,17 @@ export const fields: PluginApi['fields'] = {
       },
       validate(value, { label }) {
         if (value === null) return;
-        const invalid = `Enter a valid value for ${label}.`;
         if (
           typeof value !== 'number' ||
           !Number.isFinite(value) ||
           value < (min ?? -Infinity) ||
           value > (max ?? Infinity)
         )
-          return invalid;
+          return invalidValue(label);
         if (!step) return;
         const steps = (value - (min ?? 0)) / step;
-        if (!(Math.abs(steps - Math.round(steps)) < 1e-7)) return invalid;
+        if (!(Math.abs(steps - Math.round(steps)) < 1e-7))
+          return invalidValue(label);
       },
       describe: (value) => value ?? '',
     };
@@ -76,7 +80,7 @@ export const fields: PluginApi['fields'] = {
     },
     validate(value, { label }) {
       if (value !== null && !choices.some((choice) => choice.value === value))
-        return `Enter a valid value for ${label}.`;
+        return invalidValue(label);
     },
     describe: (value) =>
       choices.find((choice) => choice.value === value)?.label ?? '',

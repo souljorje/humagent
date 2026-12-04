@@ -97,9 +97,7 @@ export interface ChangeValues<Value extends Json = Json> extends ApiContext {
   readonly oldValue?: Json;
 }
 
-export interface ChangeContext<
-  Value extends Json = Json,
-> extends ChangeValues<Value> {
+interface ChangeContext<Value extends Json = Json> extends ChangeValues<Value> {
   readonly element: Element;
   readonly textNode?: Text;
   readonly textNodeIndex?: number;

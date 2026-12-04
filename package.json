@@ -95,6 +95,7 @@
     "vite": "8.4.0"
   },
   "engines": {
+    "bun": ">=1.4.5",
     "node": ">=26"
   },
   "packageManager": "bun@1.4.5"

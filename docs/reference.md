@@ -166,7 +166,8 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 ## Protocol
 
 Protocol 6 uses oRPC 2 over Fetch. The CLI and owner client send POST requests to `/__humagent/rpc/<operation>` with `x-humagent-protocol: 6`.
-The runtime refuses incompatible protocol versions.
+The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
+If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
 The oRPC envelope carries the input or result in `json`. RPC requests have a 256 KiB body limit.
 On an RPC error, `json` contains a stable `code` and a readable `message`.

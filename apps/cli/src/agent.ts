@@ -18,6 +18,7 @@ import { ensure, errorMessage, isArtifactId } from '@humagent/shared';
 
 import { openBrowser } from './browser';
 import {
+  flagArgument,
   globalOptions,
   invalidArgument,
   noOpen,
@@ -167,7 +168,7 @@ export const agentRunners: { [K in AgentName]: Runner<K> } = {
         ...input,
         source: sourceArgument(
           input.source,
-          '--' + cliFlagName('rebind', 'source'),
+          flagArgument(cliFlagName('rebind', 'source')),
         ),
       },
       options,

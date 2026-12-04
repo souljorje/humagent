@@ -6,3 +6,6 @@ import {
 
 export const ensure: typeof assert<ErrorCode> = assert;
 export const OperationError = SharedOperationError<ErrorCode>;
+
+export const ARTIFACT_ENDED = 'Artifact has ended';
+export const INACTIVE_ATTEMPT = 'Processing attempt is no longer active';

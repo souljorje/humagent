@@ -15,6 +15,9 @@ import { writeJson } from '#local/storage';
 
 import { readArtifact } from './record';
 
+const CHANGED_DURING_READ = 'Artifact file changed during read';
+const EXPECTED_DIRECTORY = 'Expected a private artifact directory';
+const INVALID_ARTIFACT_ID = 'Invalid artifact ID';
 const FILE_EXTENSION = '.json';
 const artifactDirectory = (home: string) => path.join(home, 'artifacts');
 const artifactFile = (directory: string, id: string) =>
@@ -54,7 +57,7 @@ function hasDirectory({ directory, cache }: Reader) {
     cache.clear();
     return false;
   }
-  ensure(entry.isDirectory(), 'Expected a private artifact directory');
+  ensure(entry.isDirectory(), EXPECTED_DIRECTORY);
   return true;
 }
 
@@ -87,12 +90,12 @@ function read({ directory, cache }: Reader, id: string) {
     try {
       ensure(
         sameStat(stat, fs.fstatSync(fd, { bigint: true })),
-        'Artifact file changed during read',
+        CHANGED_DURING_READ,
       );
       const json = fs.readFileSync(fd, 'utf8');
       const latest = fileStat(file);
       if (!latest) return;
-      ensure(sameStat(stat, latest), 'Artifact file changed during read');
+      ensure(sameStat(stat, latest), CHANGED_DURING_READ);
       const result = parse(id, file, json);
       cache.set(id, { stat, result });
       return result;
@@ -114,7 +117,7 @@ function unreadable({ id, path, reason }: ArtifactReadError) {
 }
 
 function load(reader: Reader, id: string) {
-  ensure(isArtifactId(id), 'Invalid artifact ID');
+  ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
   const result = hasDirectory(reader) ? read(reader, id) : undefined;
   if (result?.error) throw unreadable(result.error);
   return result?.artifact;
@@ -176,8 +179,8 @@ export function artifactReader(
 
 function save(reader: Reader, artifact: Artifact, previous?: Artifact) {
   const { id } = artifact;
-  ensure(isArtifactId(id), 'Invalid artifact ID');
-  ensure(hasDirectory(reader), 'Expected a private artifact directory');
+  ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
+  ensure(hasDirectory(reader), EXPECTED_DIRECTORY);
   const file = artifactFile(reader.directory, id);
   const stat = writeJson(
     file,
@@ -192,7 +195,7 @@ function save(reader: Reader, artifact: Artifact, previous?: Artifact) {
 
 function remove(reader: Reader, artifact: Artifact) {
   const { id } = artifact;
-  ensure(isArtifactId(id), 'Invalid artifact ID');
+  ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
   if (checkCurrent(reader, id, artifact))
     fs.rmSync(artifactFile(reader.directory, id));
   reader.cache.delete(id);

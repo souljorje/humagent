@@ -69,6 +69,7 @@ import pluginViewCss from './plugin-view.css?inline';
 const MARGIN = 12;
 const GAP = 10;
 const EDITABLE = 'input,textarea,select';
+const COMMENT_PLACEHOLDER = 'Add a comment…';
 
 /** An open tool editor. Its targets are the selection. */
 interface Editor extends DraftEditor {
@@ -885,7 +886,6 @@ function updatePanel(view: Overlay) {
   const editing = 'plugin' in current;
   const blocked = writeBlock(session);
   view.toolbar.hidden = !editing || !selected || !!current.draft;
-  // As in 0.4.0, one target needs no count.
   count.hidden = selected < 2;
   setText(count, `${selected} selected`);
   for (const [id, control] of view.tools) {
@@ -929,7 +929,7 @@ function updatePanel(view: Overlay) {
       plugin.view || current.form ? 'Review comment' : plugin.label;
     field.placeholder = current.inline
       ? 'Add an optional comment…'
-      : 'Add a comment…';
+      : COMMENT_PLACEHOLDER;
     field.hidden = plugin.comment === false;
     field.readOnly =
       !!blocked ||
@@ -1265,7 +1265,7 @@ export function createOverlay(
     tabIndex: -1,
     hidden: true,
   });
-  const field = feedbackInput(LIMITS.comment, 'Add a comment…');
+  const field = feedbackInput(LIMITS.comment, COMMENT_PLACEHOLDER);
   field.dataset.humagentHostControl = '';
   const detail = createElement('p', {
     className: 'review-detail',

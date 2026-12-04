@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { Health } from '@humagent/contracts/local';
+import { APP_NAME, type Health, HEALTH_PATH } from '@humagent/contracts/local';
 import { registerRpc } from '@humagent/server/rpc';
 import { Hono } from 'hono';
 
@@ -12,6 +12,8 @@ import { type Env, listen } from './listener';
 import { claimDirectory } from './record';
 import { closeRuntime, createRuntime, type Runtime } from './runtime';
 import { version } from './version';
+
+export { MAX_PORT } from '@humagent/contracts/local';
 
 interface ServerOptions {
   directory: string;
@@ -28,9 +30,9 @@ export async function createServer(options: ServerOptions) {
     const { runtime: state, ports } = createRuntime(directory, claim);
     runtime = state;
     const app = new Hono<Env>().onError(fail).notFound(notFound);
-    app.get('/health', () =>
+    app.get(HEALTH_PATH, () =>
       Response.json(
-        { app: 'humagent', pid: process.pid, version } satisfies Health,
+        { app: APP_NAME, pid: process.pid, version } satisfies Health,
         { headers: JSON_HEADERS },
       ),
     );

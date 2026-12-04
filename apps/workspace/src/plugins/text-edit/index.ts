@@ -1,3 +1,4 @@
+import { isComposing } from '#workspace/dom';
 import type { DraftInput, Plugin, ViewContext } from '#workspace/plugin-api';
 
 import manifest from './humagent.json';
@@ -57,9 +58,8 @@ function selectionRange() {
 }
 
 function dropRange({ clientX, clientY }: DragEvent) {
-  const point = document.caretPositionFromPoint?.(clientX, clientY);
-  if (!point)
-    return document.caretRangeFromPoint?.(clientX, clientY) ?? undefined;
+  const point = document.caretPositionFromPoint(clientX, clientY);
+  if (!point) return;
   const range = document.createRange();
   range.setStart(point.offsetNode, point.offset);
   range.collapse(true);
@@ -73,7 +73,7 @@ function editorKey(
   save: () => void,
 ) {
   event.stopPropagation();
-  if (event.isComposing || event.keyCode === 229) return;
+  if (isComposing(event)) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     context.cancel();

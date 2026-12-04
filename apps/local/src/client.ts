@@ -1,6 +1,6 @@
 import { createAgentClient } from '@humagent/client';
 /** Discover the control origin and bind its typed agent client. */
-import { health } from '@humagent/contracts/local';
+import { health, HEALTH_PATH } from '@humagent/contracts/local';
 import type { Input } from '@humagent/contracts/operations';
 import { roles } from '@humagent/contracts/roles';
 import { PROTOCOL_HEADER } from '@humagent/contracts/wire';
@@ -13,7 +13,7 @@ export async function connect(directory: string) {
   const record = readRecord(directory);
   if (record?.origin === undefined) return null;
   try {
-    const response = await fetch(new URL('/health', record.origin), {
+    const response = await fetch(new URL(HEALTH_PATH, record.origin), {
       redirect: 'error',
       signal: AbortSignal.timeout(1000),
     });

@@ -1,16 +1,23 @@
 #!/usr/bin/env node
 import { rpcError } from '@humagent/client/reply';
-import { runtimeName, version } from '@humagent/local/version';
+import {
+  minimumRuntime,
+  runtimeSupported,
+  version,
+} from '@humagent/local/version';
 import { ensure } from '@humagent/shared';
 
 import { commands } from './commands';
 import { help } from './help';
 import {
+  END_OF_OPTIONS,
+  flagArgument,
   globalFlags,
   globalOptions,
   invalidArgument,
   type Options,
   parse,
+  POSITIONAL_ARGUMENT,
 } from './options';
 import { output, outputError } from './output';
 
@@ -38,14 +45,14 @@ function resolveCommand(first: string, { flags, positional }: Options) {
   for (const [key, value] of flags)
     if (!allowed.includes(key))
       invalidArgument(
-        '--' + key,
+        flagArgument(key),
         value,
-        `a flag for humagent ${name} (${allowed.map((name) => '--' + name).join(', ')})`,
+        `a flag for humagent ${name} (${allowed.map(flagArgument).join(', ')})`,
       );
 
   if (!position && argument !== undefined)
     invalidArgument(
-      'Positional argument',
+      POSITIONAL_ARGUMENT,
       argument,
       `no positional argument for humagent ${name}`,
     );
@@ -62,16 +69,15 @@ async function run(options: Options) {
     return;
   }
   const [first] = positional;
-  if (!first || first === 'help' || flags.has(globalOptions.help.name)) {
+  if (!first || flags.has(globalOptions.help.name)) {
     console.log(help());
     return;
   }
-  if (runtimeName === 'node')
-    ensure(
-      Number(process.versions.node.split('.')[0]) >= 26,
-      'Use Node.js 26 or later, or run this command with Bun 1.4.4 or later.',
-      'UNSUPPORTED_RUNTIME',
-    );
+  ensure(
+    runtimeSupported,
+    `Use Node.js ${minimumRuntime.node} or later, or run this command with Bun ${minimumRuntime.bun} or later.`,
+    'UNSUPPORTED_RUNTIME',
+  );
 
   const { command, argument } = resolveCommand(first, options);
   await command.run(argument, options);
@@ -89,8 +95,8 @@ async function main(args: readonly string[]) {
     await run(options);
   } catch (error) {
     // A malformed invocation can fail before the parser returns its flags.
-    const end = args.indexOf('--');
-    const jsonFlag = '--' + globalOptions.json.name;
+    const end = args.indexOf(END_OF_OPTIONS);
+    const jsonFlag = flagArgument(globalOptions.json.name);
     const json =
       options?.flags.has(globalOptions.json.name) ??
       (end === -1 ? args : args.slice(0, end)).some(

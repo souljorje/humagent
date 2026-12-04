@@ -8,17 +8,32 @@ import { type Duplex, pipeline } from 'node:stream';
 import { MIMEType } from 'node:util';
 
 import {
+  CACHE_CONTROL_HEADER,
+  CONTENT_TYPE_HEADER,
   LIVE_KEY_PREFIX,
   LIVE_PROTOCOL,
+  LIVE_PROTOCOL_HEADER,
+  NO_STORE,
   OWNER_KEY_HEADER,
 } from '@humagent/contracts/wire';
 
 import { appUrl, tryAppUrl } from '#local/app-url';
 import type { DocumentAssets } from '#local/assets';
+import { INVALID_ORIGIN } from '#local/auth';
 import { ensure, OperationError } from '#local/errors';
-import { sendFailure } from '#local/response';
+import {
+  CONTENT_ENCODING_HEADER,
+  CONTENT_LENGTH_HEADER,
+  HTML_MIME,
+  sendFailure,
+} from '#local/response';
 
-import { attachesDocument, digest, inject } from './documents';
+import {
+  attachesDocument,
+  digest,
+  FETCH_DESTINATION_HEADER,
+  inject,
+} from './documents';
 import type { PageSource } from './sources';
 import { collectDocument } from './upstream';
 
@@ -29,6 +44,8 @@ const CONNECT_TIMEOUT = 2000;
 const ADDRESSES = ['127.0.0.1', '::1'];
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const NO_FULL_BODY = new Set([204, 205, 206, 304]);
+const TRANSFER_ENCODING_HEADER = 'transfer-encoding';
+const SET_COOKIE_HEADER = 'set-cookie';
 const HOP_HEADERS = [
   'connection',
   'keep-alive',
@@ -37,7 +54,7 @@ const HOP_HEADERS = [
   'proxy-connection',
   'te',
   'trailer',
-  'transfer-encoding',
+  TRANSFER_ENCODING_HEADER,
   'upgrade',
 ];
 
@@ -105,7 +122,7 @@ function requestHeaders(
   const { headers } = request;
   const forwarded = forwardHeaders(headers, [
     OWNER_KEY_HEADER,
-    'sec-websocket-protocol',
+    LIVE_PROTOCOL_HEADER,
   ]);
   const bearer = /^Bearer[ \t]+(\S+)$/i.exec(
     headers.authorization?.trim() ?? '',
@@ -137,9 +154,9 @@ const withoutDomain = (cookie: string) =>
 
 function appHeaders(headers: IncomingHttpHeaders) {
   const forwarded = forwardHeaders(headers, []);
-  const cookies = headers['set-cookie'];
+  const cookies = headers[SET_COOKIE_HEADER];
   return cookies
-    ? { ...forwarded, 'set-cookie': cookies.map(withoutDomain) }
+    ? { ...forwarded, [SET_COOKIE_HEADER]: cookies.map(withoutDomain) }
     : forwarded;
 }
 
@@ -182,20 +199,20 @@ async function sendResponse(
     headers.location = redirectLocation(String(headers.location), reply);
   if (reply.inject) {
     const bytes = await collectDocument(response);
-    const type = new MIMEType(response.headers['content-type']!);
+    const type = new MIMEType(response.headers[CONTENT_TYPE_HEADER]!);
     const text = decodeDocument(bytes, type.params.get('charset'));
     const body = inject(
       text,
       { origin: reply.origin, page: reply.page, revision: digest(bytes) },
       assets,
     );
-    delete headers['content-encoding'];
+    delete headers[CONTENT_ENCODING_HEADER];
     delete headers.etag;
     delete headers['last-modified'];
     type.params.set('charset', 'utf-8');
-    headers['content-type'] = type.toString();
-    headers['content-length'] = String(Buffer.byteLength(body));
-    headers['cache-control'] = 'no-store';
+    headers[CONTENT_TYPE_HEADER] = type.toString();
+    headers[CONTENT_LENGTH_HEADER] = String(Buffer.byteLength(body));
+    headers[CACHE_CONTROL_HEADER] = NO_STORE;
     res.writeHead(status, headers);
     res.end(body);
     return;
@@ -220,7 +237,9 @@ function decodeDocument(bytes: Buffer, charset: string | null) {
 }
 
 function mediaType(response: IncomingMessage) {
-  return response.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+  return response.headers[CONTENT_TYPE_HEADER]?.split(';')[0]
+    ?.trim()
+    .toLowerCase();
 }
 
 async function proxyApplication(
@@ -235,17 +254,18 @@ async function proxyApplication(
   const read = req.method === 'GET' || req.method === 'HEAD';
   ensure(
     read || req.headers.origin === undefined || req.headers.origin === origin,
-    'Invalid origin',
+    INVALID_ORIGIN,
     'FORBIDDEN',
   );
   const attach =
-    req.method !== 'HEAD' && attachesDocument(req.headers['sec-fetch-dest']);
+    req.method !== 'HEAD' &&
+    attachesDocument(req.headers[FETCH_DESTINATION_HEADER]);
   const headers: IncomingHttpHeaders = {
     ...requestHeaders(req, origin, application),
     'accept-encoding': 'identity',
   };
-  if (req.headers['transfer-encoding'])
-    headers['transfer-encoding'] = req.headers['transfer-encoding'];
+  const encoding = req.headers[TRANSFER_ENCODING_HEADER];
+  if (encoding) headers[TRANSFER_ENCODING_HEADER] = encoding;
   if (attach && req.method === 'GET') {
     delete headers['if-modified-since'];
     delete headers['if-none-match'];
@@ -273,7 +293,7 @@ async function proxyApplication(
         attach &&
         !redirect &&
         !NO_FULL_BODY.has(status) &&
-        mediaType(response) === 'text/html',
+        mediaType(response) === HTML_MIME,
     };
     sendResponse(res, response, reply, assets).catch((error: unknown) => {
       response.destroy();
@@ -343,9 +363,8 @@ function upgradeApplication(
   socket: Duplex,
   head: Buffer,
 ) {
-  ensure(req.headers.origin === origin, 'Invalid origin', 'FORBIDDEN');
-  const protocols = req.headers['sec-websocket-protocol']
-    ?.split(',')
+  ensure(req.headers.origin === origin, INVALID_ORIGIN, 'FORBIDDEN');
+  const protocols = req.headers[LIVE_PROTOCOL_HEADER]?.split(',')
     .map((value) => value.trim())
     .filter(
       (value) => value !== LIVE_PROTOCOL && !value.startsWith(LIVE_KEY_PREFIX),
@@ -355,7 +374,7 @@ function upgradeApplication(
     connection: 'Upgrade',
     upgrade: 'websocket',
     ...(protocols?.length
-      ? { 'sec-websocket-protocol': protocols.join(', ') }
+      ? { [LIVE_PROTOCOL_HEADER]: protocols.join(', ') }
       : {}),
   };
   const address = addressOf(application);

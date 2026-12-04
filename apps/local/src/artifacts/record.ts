@@ -8,6 +8,8 @@ import { validateJson } from '@humagent/shared';
 import { ensure } from '#local/errors';
 import { object } from '#local/validation';
 
+const INVALID_RECEIPT_MEMBERSHIP = 'Invalid stored receipt membership';
+
 function unique(values: readonly string[]) {
   return new Set(values).size === values.length;
 }
@@ -34,7 +36,7 @@ function validateReferences({
     ensure(
       receipt.items.length &&
         unique(receipt.items.map(({ submission }) => submission)),
-      'Invalid stored receipt membership',
+      INVALID_RECEIPT_MEMBERSHIP,
     );
     for (const item of receipt.items) {
       const submission = bySubmission.get(item.submission);
@@ -46,7 +48,7 @@ function validateReferences({
           (item.reviews.length || item.instruction) &&
           (!item.instruction ||
             (submission.instruction && !submission.instruction.cleared)),
-        'Invalid stored receipt membership',
+        INVALID_RECEIPT_MEMBERSHIP,
       );
     }
   }

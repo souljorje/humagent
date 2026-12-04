@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 
 import { ensure, OperationError } from '#local/errors';
+import { CONTENT_ENCODING_HEADER } from '#local/response';
 
 import { DOCUMENT_LIMIT, documentLimitMessage } from './documents';
 
@@ -22,7 +23,8 @@ export async function collectDocument(response: IncomingMessage) {
     parts.push(bytes);
   }
   const bytes = Buffer.concat(parts, size);
-  const encoding = response.headers['content-encoding']?.trim().toLowerCase();
+  const encoding =
+    response.headers[CONTENT_ENCODING_HEADER]?.trim().toLowerCase();
   if (!encoding || encoding === 'identity') return bytes;
   const decompress = decompressors.get(encoding);
   ensure(decompress, 'Unsupported upstream document encoding', 'UPSTREAM');

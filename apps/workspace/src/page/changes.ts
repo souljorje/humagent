@@ -4,10 +4,13 @@ import { isText } from '#workspace/text';
 
 import { trackWrite } from './mutations';
 
+export const INVALID_CHANGE = 'Invalid change.';
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
 const noop = () => {};
 
 function validateText(value: Json) {
-  if (!isText(value)) return 'Invalid change.';
+  if (!isText(value)) return INVALID_CHANGE;
 }
 
 function describe(label: string, { value, oldValue }: ChangeValues) {
@@ -219,7 +222,7 @@ function writeStyles(element: Element, entries: readonly StyleEntry[]) {
 }
 
 const styleChange: PluginApi['changes']['style'] = {
-  validate: (value) => (isStyle(value) ? undefined : 'Invalid change.'),
+  validate: (value) => (isStyle(value) ? undefined : INVALID_CHANGE),
   describe: (change) => describe('Style', change),
   prepare({ api, element, value }) {
     const entries = [...declarations(value)].map(([name, declaration]) => ({
@@ -305,7 +308,7 @@ function writeAttribute(element: Element, name: string, value: string | null) {
 }
 
 const attributeChange: PluginApi['changes']['attribute'] = {
-  validate: (value) => (isAttribute(value) ? undefined : 'Invalid change.'),
+  validate: (value) => (isAttribute(value) ? undefined : INVALID_CHANGE),
   describe: (change) => describe(change.value.name, change),
   prepare({ api, element, value: { name, value } }) {
     const key = api.keys.attribute(name);
@@ -345,10 +348,7 @@ function inertMarkup(doc: Document, html: string) {
   const template = doc.createElement('template');
   template.innerHTML = html;
   for (const node of template.content.querySelectorAll('*')) {
-    if (
-      node.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
-      !INLINE.has(node.localName)
-    )
+    if (node.namespaceURI !== HTML_NAMESPACE || !INLINE.has(node.localName))
       node.remove();
     else
       for (const name of node.getAttributeNames()) node.removeAttribute(name);
@@ -367,7 +367,7 @@ const htmlChange: PluginApi['changes']['html'] = {
         // Even text inserted in a raw-text element can be active.
         if (
           !winners.has(key) ||
-          element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+          element.namespaceURI !== HTML_NAMESPACE ||
           element.matches(
             'script, style, iframe, object, embed, template, noscript, xmp, plaintext, textarea, title',
           )
@@ -393,7 +393,7 @@ const htmlChange: PluginApi['changes']['html'] = {
 };
 
 const removeChange: PluginApi['changes']['remove'] = {
-  validate: (value) => (value === true ? undefined : 'Invalid change.'),
+  validate: (value) => (value === true ? undefined : INVALID_CHANGE),
   describe: (change) => describe('Remove', change),
   prepare({ api, element }) {
     const hidden = api.keys.attribute('hidden');

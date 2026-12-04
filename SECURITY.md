@@ -34,7 +34,7 @@ Keep session URLs private. Their fragments carry the session key. The join page 
 
 That credential permits drafts, the instruction, Send, and removal of Completed results from that artifact. The client checks every review from the page against the rules of its tool. The server checks only the review envelope and the limits. A client with the session key can therefore save any JSON as review data. The separate control token permits opening and rebinding artifacts, processing work, ending artifacts, and CLI cleanup.
 
-Each artifact has a file under `sessions/` in the data directory. That file includes captured review context, drafts, accepted work, processing attempts, and outcomes. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
+Each artifact has a file under `artifacts/` in the data directory. That file includes captured review context, drafts, accepted work, processing attempts, and outcomes. Humagent does not encrypt them. Page forms save their values as the human types. Keep secrets out of page forms.
 
 Where supported, the data directory uses `0700`. Control and atomic session files use `0600`.
 

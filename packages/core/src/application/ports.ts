@@ -19,7 +19,7 @@ export interface ArtifactStorage {
   remove(artifact: Artifact): void;
 }
 
-export interface Notifications {
+interface Notifications {
   publish(id: string, snapshot: LiveSnapshot): void;
   viewing(id: string): boolean;
   retire(id: string): void;
@@ -70,12 +70,12 @@ export interface Sources {
   open(artifact: Artifact): Promise<OpenPage>;
 }
 
-export interface Ids {
+interface Ids {
   next(): string;
   credential(): string;
 }
 
-export interface RuntimeControl {
+interface RuntimeControl {
   closing(): boolean;
   stop(): void;
 }

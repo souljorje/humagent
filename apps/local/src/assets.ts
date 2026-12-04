@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RESERVED_PATH } from '@humagent/contracts/wire';
+import { BROWSER_ENTRY, RESERVED_PATH } from '@humagent/contracts/wire';
 
 import { ensure } from '#local/errors';
+import { CSS_MIME, SCRIPT_MIME } from '#local/response';
 
 import { version } from './version';
 
@@ -73,20 +74,20 @@ export function loadAssets() {
     );
     assets.set(assetUrl(file), {
       bytes: readFileSync(path.join(CLIENT, file)),
-      type: file.endsWith('.css') ? 'text/css' : 'text/javascript',
+      type: file.endsWith('.css') ? CSS_MIME : SCRIPT_MIME,
     });
   }
-  const main = browserEntry(manifest, 'main');
+  const main = browserEntry(manifest, BROWSER_ENTRY.main);
   return {
     assets,
     page: {
-      capture: browserEntry(manifest, 'capture').script,
+      capture: browserEntry(manifest, BROWSER_ENTRY.capture).script,
       script: main.script,
       styles: [...new Set(sheetsOf(manifest, main.key, new Set()))].map(
         assetUrl,
       ),
     },
-    join: browserEntry(manifest, 'join').script,
+    join: browserEntry(manifest, BROWSER_ENTRY.join).script,
   };
 }
 

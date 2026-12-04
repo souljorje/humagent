@@ -3,28 +3,35 @@ import path from 'node:path';
 
 import { cliFlagName } from '@humagent/contracts/operations';
 import { demoSource, EXAMPLES } from '@humagent/local/assets';
-import { createServer } from '@humagent/local/server';
+import { createServer, MAX_PORT } from '@humagent/local/server';
 import { runtimeName, runtimeVersion, version } from '@humagent/local/version';
 import { commentTool, formTool } from '@humagent/shared';
 import textEdit from '@humagent/workspace/text-edit.json';
 
 import { wait } from './agent';
-import { globalOptions, invalidArgument, type Options } from './options';
+import {
+  flagArgument,
+  globalOptions,
+  invalidArgument,
+  type Options,
+  SERVER_COMMAND,
+} from './options';
 import { output } from './output';
 import { service } from './service';
 
+const PORT_ENV = 'HUMAGENT_PORT';
+const portFlag = {
+  name: 'port',
+  type: 'string',
+  value: 'port',
+  description: 'Loopback port or 0 for a free port.',
+  expected: `an integer from 0 to ${MAX_PORT}`,
+} as const;
+
 export const local = {
-  server: {
+  [SERVER_COMMAND]: {
     description: 'Run the private server in the foreground.',
-    flags: [
-      {
-        name: 'port',
-        type: 'string',
-        value: 'port',
-        description: 'Loopback port or 0 for a free port.',
-        expected: 'an integer from 0 to 65535',
-      },
-    ],
+    flags: [portFlag],
     run: server,
   },
   demo: {
@@ -66,16 +73,20 @@ async function server(
   _argument: string | undefined,
   { flags, directory }: Options,
 ) {
-  const configured = flags.get('port') ?? process.env.HUMAGENT_PORT;
+  const explicit = flags.get(portFlag.name);
+  const configured = explicit ?? process.env[PORT_ENV];
   const port = configured === undefined ? undefined : Number(configured);
   if (
     port !== undefined &&
-    (!configured?.trim() || !Number.isInteger(port) || port < 0 || port > 65535)
+    (!configured?.trim() ||
+      !Number.isInteger(port) ||
+      port < 0 ||
+      port > MAX_PORT)
   )
     invalidArgument(
-      flags.has('port') ? '--port' : 'HUMAGENT_PORT',
+      explicit !== undefined ? flagArgument(portFlag.name) : PORT_ENV,
       configured,
-      'an integer from 0 to 65535',
+      portFlag.expected,
     );
   const runtime = await createServer({ directory, port });
   for (const signal of ['SIGTERM', 'SIGINT'] as const)

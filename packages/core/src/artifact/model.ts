@@ -11,7 +11,7 @@ import {
   ownerContext,
 } from '@humagent/shared';
 
-import { ensure } from '#errors';
+import { ARTIFACT_ENDED, ensure } from '#errors';
 
 import { equalJson, orderChanges, readReview } from './reviews';
 import {
@@ -85,6 +85,9 @@ function commit(artifact: Artifact, at: number): Artifact {
     lastWriteAt: Math.max(artifact.lastWriteAt, at),
   };
 }
+
+const DRAFT_LIMIT_REACHED = 'Draft limit reached';
+const CONFIRMATION_CONFLICT = 'Confirmation ID already names different content';
 
 function draftById(artifact: Artifact, id: string) {
   const review = artifact.drafts.find((draft) => draft.id === id);
@@ -164,7 +167,7 @@ function saveDraft(artifact: Artifact, write: WriteOf<'saveDraft'>): Result {
     ensureNewReview(artifact, write.id);
     ensure(
       drafts.length < LIMITS.pending,
-      'Draft limit reached',
+      DRAFT_LIMIT_REACHED,
       'LIMIT_REACHED',
     );
   }
@@ -240,7 +243,7 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
         equalJson(submitted.intent, intent) &&
         saved &&
         sameConfirmation(saved, review, !!previous),
-      'Confirmation ID already names different content',
+      CONFIRMATION_CONFLICT,
       'OPERATION_CONFLICT',
     );
     return { artifact, reviewId: saved.id, submission: operation };
@@ -259,12 +262,12 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
       repeatedDraft.id === (previous?.id ?? operation) &&
         repeatedDraft.draftVersion === (previous?.version ?? 0) + 1 &&
         sameConfirmation(repeatedDraft, review, !!previous),
-      'Confirmation ID already names different content',
+      CONFIRMATION_CONFLICT,
       'OPERATION_CONFLICT',
     );
     return { artifact, reviewId: repeatedDraft.id };
   }
-  ensure(!artifact.ended, 'Artifact has ended', 'ENDED');
+  ensure(!artifact.ended, ARTIFACT_ENDED, 'ENDED');
   ensure(
     mode === artifact.mode,
     'Feedback mode changed. Check the mode and confirm again.',
@@ -280,7 +283,7 @@ function confirm(artifact: Artifact, write: WriteOf<'confirm'>): Result {
   if (mode === 'collect') {
     ensure(
       draft || artifact.drafts.length < LIMITS.pending,
-      'Draft limit reached',
+      DRAFT_LIMIT_REACHED,
       'LIMIT_REACHED',
     );
     return saveReview(
@@ -396,7 +399,7 @@ function decide(artifact: Artifact, write: Write): Result {
       };
     }
   }
-  ensure(!artifact.ended, 'Artifact has ended', 'ENDED');
+  ensure(!artifact.ended, ARTIFACT_ENDED, 'ENDED');
   switch (write.type) {
     case 'saveDraft':
       return saveDraft(artifact, write);
