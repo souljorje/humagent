@@ -1,4 +1,7 @@
-import { ALREADY_PROCESSED, OPERATION_EXPIRED } from '@humagent/shared';
+import {
+  ALREADY_PROCESSED,
+  OPERATION_EXPIRED,
+} from '@humagent/shared/operation-id';
 import * as z from 'zod/mini';
 
 import type { Infer } from './infer';

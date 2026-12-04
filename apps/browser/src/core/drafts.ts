@@ -1,16 +1,18 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type { OwnerDraft, SentReview } from '@humagent/contracts/owner';
 import {
-  ALREADY_PROCESSED,
   changeInput,
   continueChanges,
   errorMessage,
   isSamePageReply,
-  OPERATION_EXPIRED,
   OperationError,
   ownerContext,
 } from '@humagent/shared';
-import { createOperationId } from '@humagent/shared/operation-id';
+import {
+  ALREADY_PROCESSED,
+  createOperationId,
+  OPERATION_EXPIRED,
+} from '@humagent/shared/operation-id';
 
 import type { Page, SelectionContext } from '#browser/page/page';
 import type { DraftInput, Plugin } from '#browser/plugin-api';

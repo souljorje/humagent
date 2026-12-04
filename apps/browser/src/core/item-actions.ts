@@ -1,8 +1,11 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type { SentReview } from '@humagent/contracts/owner';
 import type { ItemSelector } from '@humagent/contracts/primitives';
-import { isSamePageReply, OPERATION_EXPIRED } from '@humagent/shared';
-import { createOperationId } from '@humagent/shared/operation-id';
+import { isSamePageReply } from '@humagent/shared';
+import {
+  createOperationId,
+  OPERATION_EXPIRED,
+} from '@humagent/shared/operation-id';
 
 import {
   EXPIRED_INTENT,

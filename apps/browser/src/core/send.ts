@@ -1,6 +1,8 @@
 import type { OwnerInput, OwnerOutput } from '@humagent/contracts/capabilities';
-import { OPERATION_EXPIRED } from '@humagent/shared';
-import { createOperationId } from '@humagent/shared/operation-id';
+import {
+  createOperationId,
+  OPERATION_EXPIRED,
+} from '@humagent/shared/operation-id';
 
 import type { Page } from '#browser/page/page';
 import { effect, signal } from '#browser/signal';

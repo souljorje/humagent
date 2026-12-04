@@ -5,9 +5,9 @@ import {
   continueChanges,
   isSamePageReply,
   LIMITS,
-  OPERATION_EXPIRED,
   ownerContext,
 } from '@humagent/shared';
+import { OPERATION_EXPIRED } from '@humagent/shared/operation-id';
 
 import { ensure } from '#errors';
 

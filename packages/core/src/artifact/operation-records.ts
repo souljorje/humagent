@@ -1,16 +1,14 @@
 import type { OwnerOutput } from '@humagent/contracts/capabilities';
 import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
 import type { OperationRecord } from '@humagent/contracts/stored';
+import { changeInput, continueChanges, ownerContext } from '@humagent/shared';
 import {
   ALREADY_PROCESSED,
-  changeInput,
-  continueChanges,
   OPERATION_EXPIRED,
   OPERATION_FUTURE_MS,
   operationExpired,
   operationTime,
-  ownerContext,
-} from '@humagent/shared';
+} from '@humagent/shared/operation-id';
 
 import { ensure } from '#errors';
 

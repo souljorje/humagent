@@ -42,6 +42,8 @@ Change the glossary first when a name changes.
 | feedback | The reviews and instruction the owner sends to the agent. |
 | submission | The immutable reviews and applicable instruction accepted by Send or by Confirm in Live. |
 | review | One piece of feedback, such as a comment, a text edit, or form values. |
+| change | A proposed update to a review target. It can include the value before the update. |
+| review context | The page and revision that a review describes, with its title and viewport when available. |
 | page form | A form in the app's page that the app author marks with `data-humagent-form`. The owner's answers become one draft for each form key, with the tool ID `form`. |
 | summary | The title and optional details a plugin shows for a draft. |
 | comment | The human's text on one review. A review from the Comment tool has only this text. |
@@ -54,6 +56,7 @@ Change the glossary first when a name changes.
 | processing attempt | A durable claim to process one artifact. Only the current attempt ID can resume the claim. |
 | receipt | The exact work delivered to one processing attempt. Its ID contains the artifact ID, attempt ID, and receipt number. |
 | item | One accepted review or one submission's accepted instruction. |
+| item state label | The text the owner sees for an item's state. |
 | Queued | The runtime can deliver the item in the next receipt. |
 | Processing | The current attempt holds the item in a receipt. |
 | Blocked | The agent needs the human to act or an external dependency to finish. |
@@ -79,6 +82,7 @@ Change the glossary first when a name changes.
 | Cancel | Remove an interaction's temporary changes and restore the preceding confirmed preview. |
 | Close | Dispose of a view and its resources. Saved drafts and submissions remain. |
 | styled wrapper | The element that applies plugin styles to plugin-owned content. |
+| feedback mode | The choice between Collect and Live for Confirm. |
 | Collect | The default feedback mode. Confirm saves a draft. Send publishes eligible drafts and the instruction. |
 | Live | The feedback mode in which Confirm publishes one review. Send still publishes page form drafts and the instruction. |
 | revision | The version of the page's HTML. A review belongs to one revision. A stale review belongs to an older one. |

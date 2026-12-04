@@ -29,6 +29,9 @@ The agent uses the main server origin and a control token. The owner uses the se
 | Path | Responsibility |
 | --- | --- |
 | `packages/shared/` | Defines portable constants and pure helpers. |
+| `packages/shared/src/operation-id.ts` | Creates operation IDs and checks their deadlines. |
+| `packages/shared/src/labels.ts` | Defines item and agent states, item state labels, report states, requested action kinds, and feedback modes. |
+| `packages/shared/src/changes.ts` | Builds review context and change input. Checks change targets and keeps before-values for continuing changes. Checks whether a reply refers to the same page. |
 | `packages/contracts/` | Defines stored, review, owner, and agent schemas and RPC errors. |
 | `packages/contracts/src/capabilities.ts` | Defines the owner and agent capabilities and CLI metadata. |
 | `packages/core/src/artifact/` | Applies writes in `transitions.ts` and builds views in `projections.ts`. Defines decisions in `reporting.ts`, `withdrawal.ts`, and `clarification.ts`. |
