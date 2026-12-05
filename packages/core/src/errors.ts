@@ -1,10 +1,10 @@
 import type { ErrorCode } from '@humagent/contracts/errors';
 import {
-  ensure as assert,
+  ensureWithCode,
   OperationError as SharedOperationError,
 } from '@humagent/shared';
 
-export const ensure: typeof assert<ErrorCode> = assert;
+export const ensure: typeof ensureWithCode<ErrorCode> = ensureWithCode;
 export const OperationError = SharedOperationError<ErrorCode>;
 
 export const INACTIVE_CLAIM = 'Agent claim is no longer active';

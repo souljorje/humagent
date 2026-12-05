@@ -3,10 +3,11 @@ import {
   type AgentName,
   capabilities,
 } from '@humagent/contracts/capabilities';
-import { ensure, mapRecord } from '@humagent/shared';
+import { mapRecord } from '@humagent/shared';
 import { toJSONSchema, type ZodMiniType } from 'zod/mini';
 
 import { runAgent } from './agent';
+import { ensure } from './errors';
 import { local } from './local';
 import {
   type Flag,

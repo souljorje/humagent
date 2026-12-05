@@ -7,8 +7,8 @@ import { PROTOCOL_VERSION } from '@humagent/contracts/wire';
 import { connect } from '@humagent/runtime/control-client';
 import { completedRetentionMs } from '@humagent/runtime/settings';
 import { version } from '@humagent/runtime/version';
-import { ensure } from '@humagent/shared';
 
+import { ensure } from './errors';
 import { flagArgument, globalOptions, SERVER_COMMAND } from './options';
 
 /** Check every 100 ms until `check` returns a value, at most `attempts` times. */

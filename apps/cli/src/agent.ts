@@ -18,9 +18,10 @@ import {
   runtimeVersion,
   version,
 } from '@humagent/runtime/version';
-import { ensure, errorMessage, isArtifactId } from '@humagent/shared';
+import { errorMessage, isArtifactId } from '@humagent/shared';
 
 import { openBrowser } from './browser';
+import { ensure } from './errors';
 import {
   flagArgument,
   globalOptions,

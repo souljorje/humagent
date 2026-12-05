@@ -1,7 +1,7 @@
+import { ensure } from '@humagent/core/errors';
 import {
   COMPLETED_RETENTION_SETTING,
   DEFAULT_COMPLETED_RETENTION_SECONDS,
-  ensure,
 } from '@humagent/shared';
 
 export function completedRetentionMs() {

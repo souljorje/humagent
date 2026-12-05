@@ -4,9 +4,9 @@ import {
   runtimeSupported,
   version,
 } from '@humagent/runtime/version';
-import { ensure } from '@humagent/shared';
 
 import { commands } from './commands';
+import { ensure } from './errors';
 import { help } from './help';
 import {
   END_OF_OPTIONS,

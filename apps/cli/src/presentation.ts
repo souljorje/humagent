@@ -3,7 +3,8 @@ import {
   type AgentName,
   capabilities,
 } from '@humagent/contracts/capabilities';
-import { ensure } from '@humagent/shared';
+
+import { ensure } from './errors';
 
 interface CliOptions<Field extends string> {
   readonly positional?: Field;

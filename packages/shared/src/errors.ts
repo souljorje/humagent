@@ -17,7 +17,7 @@ export class OperationError<Code extends string = string> extends Error {
   }
 }
 
-export function ensure<Code extends string>(
+export function ensureWithCode<Code extends string>(
   value: unknown,
   message: string,
   code?: Code,
