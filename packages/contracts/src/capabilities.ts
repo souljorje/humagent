@@ -160,7 +160,7 @@ const agent = {
         }),
       ),
       cursor: z
-        .optional(pageNumber)
+        .optional(reviewId)
         .check(z.meta({ description: 'Next cursor from the previous result' })),
     }),
     queryResult,

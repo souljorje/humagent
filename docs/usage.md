@@ -9,6 +9,8 @@ Support for `currententrychange` and `caretPositionFromPoint()` sets these minim
 
 Start from your agent with `/humagent ./page.html` or `/humagent http://localhost:3000`. The agent opens the page and waits for your feedback.
 
+To open a hash route, use `/humagent http://localhost:3000/#/settings`.
+
 The composer sits in the corner of the page. Its **Give feedback** button shows the agent status as a dot and counts your drafts. The instruction field and **Send** stay next to it.
 
 - **Agent listening** means the agent waits for your feedback.

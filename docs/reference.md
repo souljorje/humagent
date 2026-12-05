@@ -17,6 +17,8 @@ humagent wait ARTIFACT --done RECEIPT --no-wait
 
 `humagent SOURCE` is short for `humagent wait SOURCE`. Pass an HTML file, an HTTP localhost URL, or an artifact ID. The command prints the private URL and claim ID on stderr. The result uses `artifact` for the artifact ID.
 
+When you pass an app URL, Wait opens its path, query, and fragment. The same rule applies to an existing source binding.
+
 Use `--no-open` to open the URL yourself. Use `--no-wait` to open the page without an agent claim. Use `--network` when you first bind trusted HTML that needs external resources.
 
 Wait without `--claim` when the artifact is free. Use `--claim CLAIM` to resume the current claim. Any other explicit ID returns `STALE_CLAIM`. Each Wait acquires up to 100 Queued reviews. When the queue is empty, an explicit Wait can resume a Processing receipt. Check the receipt and review IDs before you repeat a consequential action.
@@ -62,7 +64,9 @@ Release returns Processing reviews to Queued. Transfer moves Processing reviews 
 
 Use Status to read the artifact summary. Use Query to read review detail.
 
-`query` returns up to 25 reviews by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Filter by `queued`, `processing`, `blocked`, `completed`, `failed`, or `withdrawn`. Query uses the same review and submission shapes as delivery. See [Feedback format](#feedback-format).
+`query` returns up to 25 reviews by default. Set `--limit` to request up to 100. Use `--submission`, `--tool`, and `--state` to select work. Filter by `queued`, `processing`, `blocked`, `completed`, `failed`, or `withdrawn`. Query uses the same review and submission shapes as delivery. See [Feedback format](#feedback-format).
+
+When more reviews match, `next` identifies the last returned review. Pass `next` as `--cursor`. Use the same filters. Query resumes after that review in stored order and applies the filters again. If the runtime removes that review, Query returns `INVALID_INPUT` (HTTP 400). Start the query again without a cursor.
 
 ### Demo
 
@@ -123,7 +127,9 @@ humagent server --port N
 | `HUMAGENT_PORT` | Server port, or `0` for a free port |
 | `HUMAGENT_COMPLETED_RETENTION_SECONDS` | Positive whole seconds with a representable deadline. Default 604800 (seven days). |
 
-The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding. App URLs with the same port share one binding across loopback names. The proxy uses the Host from the recorded binding.
+The runtime listens on loopback. After a restart, use the same data directory. Reopen the artifact with `wait ARTIFACT --no-wait`. Reopen a source to use its saved binding.
+
+For app URLs, the source identity is the origin root with `localhost` as the host name. App URLs with the same port share one binding across loopback names, paths, queries, and fragments. Rebind stores the normalized origin root of the new app URL. The proxy uses the Host from the recorded binding.
 
 The runtime reads the retention setting at startup. Autostart uses the environment of the command that starts the runtime. Changes take effect after restart and apply to later completions.
 
@@ -183,7 +189,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 15 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 15`.
+Protocol 16 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 16`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
@@ -204,7 +210,7 @@ Every terminal result has a `status` field. After opening a page with `--no-wait
 After the first event, an error arrives in an SSE error frame with the same error envelope. The HTTP status stays 200.
 The stream sends a keepalive while it waits. Closing the stream removes the listener and preserves the agent claim.
 
-Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v15`.
+Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v16`.
 Watch and View expose drafts in `artifact.drafts` and accepted work in `artifact.reviews`.
 Status exposes accepted submission summaries in `artifacts[].submissions`.
 Report, Respond, Reply, and Withdraw take the ID in `review`. Transfer takes the current ID in `claim` and the replacement in `to`. The Transfer CLI uses `--from` and `--to`.

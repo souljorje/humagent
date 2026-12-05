@@ -14,10 +14,9 @@ function parseAppUrl(value: string) {
     authority && url && !hasControlCharacter(value),
     'Specify an HTTP address on localhost, 127.0.0.1, or [::1] without credentials',
   );
-  const route = value.slice(authority.length).split('#')[0]!;
+  const route = value.slice(authority.length);
   requireEntryPath(route.startsWith('/') ? route : '/' + route);
   const host = url.host;
-  url.hash = '';
   // `localhost` reaches an app on either loopback address.
   url.hostname = 'localhost';
   return { url, host };
@@ -37,7 +36,7 @@ export function appTarget(value: string) {
   const { url, host } = parseAppUrl(value);
   return {
     host,
-    entry: url.pathname + url.search,
+    entry: url.href.slice(url.origin.length),
     source: url.origin + '/',
   };
 }

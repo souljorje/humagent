@@ -178,10 +178,12 @@ const upstreamFailure = (error: unknown, message: string) =>
     ? error
     : new OperationError('UPSTREAM', message);
 
-/** Keep a redirect on the session origin. `requireAppUrl` applies the loopback rule. */
+/** Keep a redirect on the session origin and preserve the app's fragment. */
 function redirectLocation(location: string, { origin, page }: ResponseOptions) {
   const redirect = URL.parse(location, page);
-  const target = redirect ? findAppUrl(redirect.href) : undefined;
+  const target = redirect
+    ? findAppUrl(redirect.href.split('#')[0]!)
+    : undefined;
   ensure(
     redirect && target?.origin === new URL(page).origin,
     'Redirect leaves configured local application',

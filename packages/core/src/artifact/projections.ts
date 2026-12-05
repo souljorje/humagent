@@ -15,6 +15,8 @@ import {
   REVIEW_STATES,
 } from '@humagent/shared';
 
+import { ensure } from '#errors';
+
 import {
   hasPendingReviews,
   hasUnfinishedReceipts,
@@ -23,6 +25,7 @@ import {
 } from './receipts';
 import {
   instructionText,
+  isReviewExpired,
   isReviewWithdrawable,
   retainedReviews,
 } from './review-lifecycle';
@@ -216,7 +219,7 @@ export function queryView(
     tool,
     state,
     limit: requested,
-    cursor: start,
+    cursor,
   }: Omit<AgentInput<'query'>, 'artifact'>,
   at: number,
 ): QueryResult {
@@ -224,21 +227,31 @@ export function queryView(
     1,
     Math.min(LIMITS.queryPage, Number(requested ?? DEFAULT_QUERY_PAGE)),
   );
-  const cursor = Number(start ?? 0);
-  const page = retainedReviews(artifact, at)
+  const position =
+    cursor === undefined
+      ? -1
+      : artifact.reviews.findIndex((review) => review.id === cursor);
+  ensure(
+    cursor === undefined || position !== -1,
+    'The query cursor review is missing. Start the query again without a cursor.',
+    'INVALID_INPUT',
+  );
+  const page = artifact.reviews
+    .values()
+    .drop(position + 1)
     .filter(
       (review) =>
+        !isReviewExpired(review, at) &&
         (!submission || review.submission === submission) &&
         (!tool || review.content.tool === tool) &&
         (!state || review.state.kind === state),
     )
-    .drop(cursor)
     .take(limit + 1)
     .toArray();
   const reviews = page.slice(0, limit);
   return {
     reviews: reviews.map(agentReviewView),
     submissions: submissionContexts(artifact, reviews),
-    ...(page.length > limit ? { next: String(cursor + limit) } : {}),
+    ...(page.length > limit ? { next: reviews.at(-1)!.id } : {}),
   };
 }

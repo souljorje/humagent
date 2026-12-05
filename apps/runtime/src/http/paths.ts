@@ -47,10 +47,24 @@ export function ensureSafeSegments({ route, decoded }: RequestPath) {
 export const isReserved = (path: string) =>
   path === RESERVED_PATH || path.startsWith(RESERVED_PATH + '/');
 
-/** Check a path that the app proxy may open. The fixed host and port confine it. */
+/** Check an app entry before the browser opens it on the session origin. */
 export function requireEntryPath(route: string) {
-  const { decoded } = parsePath(route);
+  const fragmentStart = route.indexOf('#');
+  const { decoded } = parsePath(
+    fragmentStart === -1 ? route : route.slice(0, fragmentStart),
+  );
   ensure(!isReserved(decoded), 'This path is reserved', 'FORBIDDEN');
+  if (fragmentStart !== -1) {
+    const fragment = route.slice(fragmentStart + 1);
+    // Check escape bytes without decoding the fragment as UTF-8.
+    ensure(
+      !hasControlCharacter(fragment) &&
+        !/%(?![\da-f]{2})/i.test(fragment) &&
+        !/%(?:[01][\da-f]|7f)/i.test(fragment),
+      'Invalid URL fragment',
+      'INVALID_PATH',
+    );
+  }
   return route;
 }
 

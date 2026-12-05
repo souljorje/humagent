@@ -7,7 +7,7 @@ export type {
   WatchMessage,
 } from './owner';
 
-export const PROTOCOL_VERSION = '15';
+export const PROTOCOL_VERSION = '16';
 export const PROTOCOL_HEADER = 'x-humagent-protocol';
 export const PROTOCOL_CHANGED =
   'Humagent protocol changed. Restart the runtime and reload the page.';
