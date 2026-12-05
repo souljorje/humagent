@@ -1,0 +1,593 @@
+@import './kit/tooltips.css';
+@import './kit/controls.css';
+@import './kit/inputs.css';
+
+@layer reset {
+  [data-humagent-host-control] {
+    all: initial;
+    color-scheme: dark;
+    direction: ltr;
+    unicode-bidi: normal;
+  }
+}
+
+:host {
+  /* A page can match the host. Important shadow declarations keep it in place. */
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 2147483647 !important;
+  color-scheme: dark !important;
+  direction: ltr !important;
+}
+:host > * {
+  font: var(--ha-font-overlay);
+  color: var(--ha-fg);
+  --ha-agent-idle: var(--ha-amber-400);
+  --ha-agent-listening: var(--ha-green-400);
+  --ha-agent-working: var(--ha-blue-400);
+  --ha-agent-offline: var(--ha-red-400);
+  --ha-bg-marker-active: color-mix(in srgb, var(--ha-smoke) 88%, transparent);
+  --ha-bg-highlight: color-mix(
+    in srgb,
+    var(--ha-accent) calc(10 * 100% / 255),
+    transparent
+  );
+  --ha-bg-keyboard-hint: var(--ha-gray-800);
+}
+:host::backdrop {
+  pointer-events: none;
+}
+.send {
+  transition:
+    background var(--ha-control-duration),
+    opacity 200ms;
+}
+.send[aria-busy='true'] {
+  opacity: 1;
+}
+/* Each new Send icon fades and grows in, so state changes do not jump. */
+.send svg {
+  animation: send-icon 200ms ease-out;
+}
+.send[aria-busy='true'] svg {
+  animation:
+    send-icon 200ms ease-out,
+    spin 800ms linear infinite;
+}
+@keyframes send-icon {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+::selection {
+  background: var(--ha-bg-selection);
+  color: var(--ha-fg-selection);
+}
+.primary {
+  background: var(--ha-bg-primary);
+  box-shadow: var(--ha-shadow-primary);
+  color: var(--ha-fg-primary);
+  flex-shrink: 0;
+}
+.primary:hover {
+  background: var(--ha-bg-primary-hover);
+}
+.composer {
+  font: var(--ha-font-body);
+  --ha-composer-inset: var(--ha-spacing-4);
+  --ha-composer-content-padding: var(--ha-spacing-3-5);
+  --ha-composer-control-padding: var(--ha-panel-padding);
+  --ha-composer-control-gap: var(--ha-spacing-1-5);
+  position: absolute;
+  pointer-events: auto;
+  bottom: calc(
+    max(var(--ha-composer-inset), env(safe-area-inset-bottom)) +
+      var(--page-bottom, 0px)
+  );
+  right: calc(
+    max(var(--ha-composer-inset), env(safe-area-inset-right)) +
+      var(--page-right, 0px)
+  );
+  width: min(
+    460px,
+    calc(100% - var(--ha-composer-inset) * 2 - var(--page-right, 0px))
+  );
+  overflow: clip;
+  border-radius: 24px;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: auto 0fr auto;
+  /* Unused space goes above the details, so the controls stay put while it animates. */
+  align-content: end;
+  transition: grid-template-rows 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.composer[data-open='true'] {
+  grid-template-rows: auto 1fr auto;
+}
+/* Closed, the bar is one button. A notice gives it the full width again. */
+.composer[data-open='false']:not(:has(.notices:not([hidden]))) {
+  width: max-content;
+}
+/* The closed details must not give their size to the composer. */
+.composer[data-open='false']
+  :is(.details, .instruction, .send, .tooltip-anchor:has(.send)) {
+  display: none;
+}
+.notices {
+  padding: 0 var(--ha-composer-content-padding);
+}
+.notices > :first-child:not([hidden]) {
+  margin-top: var(--ha-composer-content-padding);
+}
+.composer-controls {
+  display: flex;
+  align-items: center;
+  padding: var(--ha-composer-control-padding);
+}
+.composer-controls .instruction {
+  flex: 1;
+  margin-inline: var(--ha-composer-control-gap);
+}
+.composer-toggle {
+  position: relative;
+}
+.composer-toggle[aria-expanded='true'] {
+  background: var(--ha-bg-primary);
+  color: var(--ha-fg-primary);
+}
+.toggle-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+.toggle-count {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 16px;
+  padding: 0 var(--ha-spacing-1);
+  border-radius: var(--ha-radius-compact);
+  background: var(--ha-accent);
+  color: var(--ha-fg-bright);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.details {
+  min-height: 0;
+  overflow: clip;
+  opacity: 0;
+  transition: opacity 180ms;
+}
+.composer[data-open='true'] .details {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+}
+.details-content {
+  padding: var(--ha-composer-content-padding) var(--ha-composer-content-padding)
+    0;
+  max-height: min(60dvh, 480px);
+  overflow: auto;
+  scrollbar-color: var(--ha-scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+.connection-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-spacing-2);
+}
+
+.agent-status h2 {
+  font-size: var(--ha-text-label);
+  font-weight: 550;
+  margin: 0;
+}
+.agent-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ha-spacing-1-5);
+}
+.agent-hint {
+  margin: var(--ha-spacing-1-5) 0 0;
+  font-size: var(--ha-text-small);
+  color: var(--ha-fg-muted);
+}
+/* No agent: amber. Connected: green. Working: blue. Offline: red. */
+.agent-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--ha-agent-idle);
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: background 200ms;
+}
+.agent-dot[data-state='listening'] {
+  background: var(--ha-agent-listening);
+}
+.agent-dot[data-state='working'] {
+  background: var(--ha-agent-working);
+}
+.agent-dot[data-state='offline'] {
+  background: var(--ha-agent-offline);
+}
+.pending-count {
+  margin: var(--ha-spacing-2) 0 var(--ha-spacing-1-5);
+  font-size: var(--ha-text-label);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.pending {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.review {
+  --ha-card-padding: var(--ha-spacing-1-5) var(--ha-spacing-2-5);
+  position: relative;
+  isolation: isolate;
+  margin: var(--ha-spacing-1) 0;
+  padding: var(--ha-card-padding);
+  border-radius: var(--ha-radius-card);
+  overflow-wrap: anywhere;
+  transition: background var(--ha-control-duration);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+.panel {
+  position: fixed;
+  z-index: 3;
+  pointer-events: auto;
+  border-radius: 22px;
+  padding: var(--ha-panel-padding);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  scrollbar-color: var(--ha-scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ha-spacing-1);
+  align-items: end;
+  transition:
+    opacity 160ms,
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    display 160ms allow-discrete;
+  width: min(360px, calc(100vw - 24px));
+}
+.composer:has(~ .panel:not([hidden])) .details-content {
+  max-height: min(48dvh, 480px);
+}
+/* A panel without a comment field, such as a text edit, fits its controls. */
+.panel:has(> .feedback-input[hidden]):not(:has(> .plugin-host:not([hidden]))) {
+  width: auto;
+}
+.panel[data-pass-through],
+.panel[data-pass-through] * {
+  pointer-events: none;
+}
+.panel[hidden] {
+  opacity: 0;
+  transform: translateY(5px);
+  pointer-events: none;
+}
+@starting-style {
+  .panel:not([hidden]) {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.marker {
+  position: fixed;
+  pointer-events: auto;
+  width: var(--ha-control-compact-size);
+  min-height: var(--ha-control-compact-size);
+  padding: 0;
+  border-radius: 16px 16px 16px 5px;
+  color: var(--ha-fg-bright);
+  font-size: var(--ha-text-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  z-index: 1;
+  translate: -25% -75%;
+  transition: background var(--ha-control-duration);
+}
+.marker::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.marker:hover,
+.marker[aria-expanded='true'],
+.marker[data-highlighted],
+.marker:focus-visible {
+  --ha-glass-fill: var(--ha-bg-marker-active);
+}
+.selection-box {
+  position: fixed;
+  outline: 2px solid var(--ha-accent);
+  outline-offset: -1px;
+  background: var(--ha-bg-highlight);
+  pointer-events: none;
+}
+.keyboard-hint {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  padding: var(--ha-padding-compact);
+  border-radius: var(--ha-radius-card);
+  background: var(--ha-bg-keyboard-hint);
+  color: var(--ha-fg-status);
+  font-size: var(--ha-text-small);
+}
+
+.agent-dot[data-state='queued'] {
+  background: var(--ha-agent-working);
+}
+.round-icon {
+  width: 42px;
+  min-height: 42px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.compact-icon {
+  width: var(--ha-control-compact-size);
+  min-height: var(--ha-control-compact-size);
+  padding: 0;
+  color: var(--ha-fg-muted);
+}
+.compact-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.tool-letter {
+  font-size: var(--ha-text-label);
+  font-weight: 600;
+  line-height: 1;
+}
+.error {
+  margin: var(--ha-spacing-2) 0;
+  padding: var(--ha-padding-content);
+  border: 1px solid var(--ha-border-emphasis);
+  border-radius: var(--ha-radius-card);
+  background: var(--ha-bg-hover-subtle);
+  font-size: var(--ha-text-label);
+}
+.composer-error,
+.actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ha-spacing-2);
+}
+
+.review[data-editable] {
+  cursor: pointer;
+}
+.review[data-editable]:hover,
+.review:focus-within {
+  background: var(--ha-bg-hover-subtle);
+}
+/* A transparent button covers the row and opens the draft. */
+.review > .tooltip-anchor:has(.review-open) {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: var(--ha-radius-card);
+}
+.review-open {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: var(--ha-radius-card);
+  background: transparent !important;
+}
+/* The content lets presses reach the button below it, except the delete button. */
+.review > :not(.tooltip-anchor) {
+  position: relative;
+  pointer-events: none;
+}
+.review-title .tooltip-anchor {
+  pointer-events: auto;
+}
+.review-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ha-spacing-2);
+  min-height: 24px;
+}
+.review-title strong {
+  flex: 1;
+  font-weight: 550;
+}
+.review-number,
+.review-status {
+  color: var(--ha-fg-muted);
+}
+.review-number {
+  font-variant-numeric: tabular-nums;
+}
+.review p {
+  margin: var(--ha-spacing-1-5) 0;
+  white-space: pre-wrap;
+}
+.review-status {
+  display: block;
+  margin-top: var(--ha-spacing-1);
+}
+.summary-values {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) 2fr;
+  gap: var(--ha-spacing-1) var(--ha-spacing-3);
+  margin: var(--ha-spacing-2) 0;
+  font-size: var(--ha-text-small);
+}
+.summary-values dt {
+  color: var(--ha-fg-muted);
+}
+.summary-values dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review .text-diff {
+  max-height: 100px;
+  overflow: auto;
+  font-size: var(--ha-text-label);
+  line-height: 1.6;
+}
+.text-diff span,
+.text-diff del {
+  color: var(--ha-fg-muted);
+}
+.text-diff ins {
+  border-radius: 3px;
+  background: var(--ha-bg-hover);
+  text-decoration: none;
+  box-decoration-break: clone;
+}
+.text-diff del + ins {
+  margin-inline-start: 0.25em;
+}
+.toolbar,
+.panel > .error {
+  grid-column: 1 / -1;
+}
+.panel > .plugin-host {
+  grid-column: 1 / -1;
+}
+.toolbar,
+.pill-actions {
+  display: flex;
+  gap: var(--ha-spacing-1);
+  align-items: center;
+}
+.toolbar {
+  flex-wrap: wrap;
+  padding-inline: var(--ha-spacing-1);
+}
+.selection-count {
+  margin-inline-start: auto;
+  padding-inline-end: var(--ha-spacing-1);
+  font-size: var(--ha-text-small);
+  color: var(--ha-fg-muted);
+}
+.panel:not(
+    [data-draft],
+    [data-readonly],
+    [data-inline],
+    :has(.plugin-host:not([hidden]))
+  )
+  .pill-close:not(:focus-visible) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.panel[data-inline] {
+  width: min(410px, calc(100% - 24px));
+}
+.panel[data-readonly] {
+  color: var(--ha-fg-muted);
+}
+.review-detail {
+  margin: var(--ha-spacing-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.marker[data-sent='true'] {
+  color: var(--ha-blue-400);
+}
+.panel.shake {
+  animation: shake 200ms ease-in-out;
+}
+@keyframes shake {
+  25%,
+  75% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+/* After the base rules, so that narrow screens override them. */
+@media (max-width: 480px) {
+  .composer {
+    --ha-composer-inset: var(--ha-spacing-2);
+    --ha-composer-control-padding: var(--ha-spacing-1-5);
+    --ha-composer-control-gap: var(--ha-spacing-0-75);
+    width: calc(100% - var(--ha-composer-inset) * 2 - var(--page-right, 0px));
+    border-radius: 20px;
+  }
+  .round-icon {
+    width: 36px;
+    min-height: 40px;
+  }
+}
+
+.pill-save[data-text='false'] {
+  width: var(--ha-button-height);
+  min-height: var(--ha-button-height);
+}
+.pill-save[data-text='true'] {
+  min-width: 64px;
+  width: auto;
+  padding: var(--ha-padding-compact);
+  border-radius: var(--ha-radius-button);
+  white-space: normal;
+}
+.composer:has(~ .panel:not([hidden])) {
+  max-height: max(42px, calc(100dvh - 72px));
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.results .result {
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.result button {
+  text-align: left;
+  white-space: normal;
+}
+
+.marker[data-outcome]:not([data-outcome=''])::after {
+  position: absolute;
+  left: calc(100% + 4px);
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: var(--ha-smoke);
+  color: var(--ha-fg-bright);
+  content: attr(data-outcome);
+  font-size: var(--ha-text-small);
+  white-space: nowrap;
+  pointer-events: none;
+}

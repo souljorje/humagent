@@ -1,0 +1,23 @@
+{
+  "name": "@humagent/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./protocol": "./src/protocol.ts",
+    "./wire": "./src/wire.ts",
+    "./capabilities": "./src/capabilities.ts",
+    "./errors": "./src/errors.ts",
+    "./runtime-discovery": "./src/runtime-discovery.ts",
+    "./stored": "./src/stored.ts",
+    "./review": "./src/review.ts",
+    "./owner": "./src/owner.ts",
+    "./agent": "./src/agent.ts",
+    "./primitives": "./src/primitives.ts"
+  },
+  "dependencies": {
+    "@humagent/shared": "workspace:*",
+    "@orpc/contract": "2.0.0-beta.54",
+    "zod": "4.6.7"
+  }
+}

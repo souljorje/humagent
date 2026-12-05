@@ -5,13 +5,19 @@
     "moduleResolution": "bundler",
     "strict": true,
     "moduleDetection": "force",
-    "types": ["node", "vite/client"],
+    "types": ["node"],
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
-    "paths": {
-      "@/*": ["./src/*"]
-    }
+    "resolveJsonModule": true,
+    "lib": ["ESNext"]
   },
-  "include": ["src"]
+  "include": [
+    "apps/cli/src",
+    "apps/runtime/src",
+    "packages/contracts/src",
+    "packages/core/src",
+    "packages/shared/src",
+    "examples/vite.config.ts"
+  ]
 }

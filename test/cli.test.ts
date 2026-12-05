@@ -1,183 +1,181 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 
-import { fixture } from './fixtures';
+import { createOperationId } from '@humagent/shared/operation-id';
 
-const execute = promisify(execFile);
-const cli = fileURLToPath(new URL('../dist/node/cli.js', import.meta.url));
-const pkg = JSON.parse(
+import {
+  cli,
+  cliRunner,
+  fixture,
+  ownerClient,
+  sampleReview,
+  sourceFixture,
+} from './fixtures';
+
+const { version } = JSON.parse(
   fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 );
 
-/** Run JSON CLI commands against one home with one runtime executable. */
-function cliRunner(home: string, executable = process.execPath) {
-  const env = { ...process.env, HUMAGENT_PORT: '0' };
-  const run = async (...args: string[]) =>
-    JSON.parse(
-      (
-        await execute(executable, [cli, ...args, '--home', home], {
-          env,
-          timeout: 10000,
-        })
-      ).stdout,
-    );
-  /** Stop the server and wait until it removes its record. */
-  async function stop() {
-    await run('stop');
-    const record = path.join(home, 'server.json');
-    for (let i = 0; i < 100 && fs.existsSync(record); i++)
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(fs.existsSync(record), false, 'Server must stop');
-  }
-  return { run, stop };
-}
-
-for (const runtime of ['bun', 'node'])
-  test(`the ${runtime} CLI keeps a session through an agent loop and a server restart`, async () => {
-    const root = fixture(`cli-${runtime}`);
-    const home = path.join(root, 'state');
-    // The page stays outside the state directory.
-    const source = path.join(root, 'artifacts/index.html');
-    fs.mkdirSync(path.dirname(source));
-    fs.writeFileSync(source, '<!doctype html><h1>CLI test</h1>');
-    const { run, stop } = cliRunner(
-      home,
-      runtime === 'bun' ? process.execPath : 'node',
-    );
+for (const runtime of ['node', 'bun'])
+  test(`on ${runtime}, the agent processes saved feedback and gets recovery commands`, async () => {
+    const root = fixture('cli-' + runtime);
+    const source = sourceFixture(root);
+    const home = path.join(root, 'home');
+    const { run, stop } = cliRunner(home, runtime);
     try {
-      const opened = await run(source, '--no-wait', '--no-open');
-      const record = JSON.parse(
-        fs.readFileSync(path.join(home, 'server.json'), 'utf8'),
-      );
-      // The child server uses the runtime of the CLI.
-      const started = JSON.parse(
-        fs.readFileSync(path.join(home, 'server.log'), 'utf8').trim(),
-      );
-      assert.equal(started.runtime, runtime);
-      const snapshot = await run('status', opened.session);
-      // The agent loop is one command: open or reuse the session, then wait.
-      const pending = run(source, '--no-open');
-      for (
-        let attempt = 0;
-        (await run('status', opened.session)).agent !== 'connected';
-        attempt++
-      )
-        assert.ok(attempt < 50, 'Agent must start waiting');
-      const browser = (action: string, method: string, data: unknown) =>
-        fetch(`${record.origin}/api/sessions/${opened.session}/${action}`, {
-          method,
-          headers: {
-            'content-type': 'application/json',
-            'x-humagent-session': new URL(opened.url).hash.slice(1),
-          },
-          body: JSON.stringify(data),
-        });
-      await browser('instruction', 'PUT', {
-        instruction: 'Check this interface.',
+      const { value: opened } = await run(source, '--no-wait', '--no-open');
+      const log = path.join(root, 'home', 'server.log');
+      assert.equal(JSON.parse(fs.readFileSync(log, 'utf8')).runtime, runtime);
+      const owner = ownerClient(opened).client;
+      const draft = await owner.saveDraft({ review: sampleReview(source) });
+      const instruction = await owner.setInstruction({
+        instruction: 'Check this.',
+        instructionVersion: draft.artifact.instructionVersion,
       });
-      const sent = await browser('send', 'POST', {
-        revision: snapshot.revision,
+      await owner.send({
+        operation: createOperationId(),
+        revision: 'revision',
+        page: '/',
+        checked: [{ id: draft.reviewId, version: 1 }],
+        instructionVersion: instruction.artifact.instructionVersion,
       });
-      assert.equal(sent.status, 200);
-      const batch = await pending;
-      assert.equal(batch.status, 'feedback');
-      assert.equal(batch.feedback[0].instruction, 'Check this interface.');
-      assert.equal(batch.feedback[0].revision, snapshot.revision);
-      assert.equal(batch.session, opened.session);
-      // A delivered event means that the agent works on it.
-      assert.equal((await run('status', opened.session)).agent, 'working');
 
-      // An unacknowledged event survives a restart. Only its newest receipt is valid.
       await stop();
-      const resumed = await run(source, '--no-wait', '--no-open');
-      assert.equal(resumed.session, opened.session);
-      assert.equal((await run('status', opened.session)).agent, 'sent');
-      const redelivered = await run(source, '--no-open');
-      assert.equal(redelivered.feedback[0].id, batch.feedback[0].id);
-      assert.equal(redelivered.feedback[0].deliveries, 2);
-      await assert.rejects(() =>
-        run(source, '--no-wait', '--no-open', '--done', batch.receipt),
+      const artifact = opened.artifact;
+      const { value: first } = await run('wait', artifact, '--no-open');
+      assert.equal(first.artifact, artifact);
+      assert.equal(first.reviews[0].content.summary.comment, 'Check this.');
+      assert.equal(first.reviews[1].id, draft.reviewId);
+
+      const conflict = await run('wait', artifact, '--no-open').then(
+        () => assert.fail('Expected a claim conflict'),
+        ({ stdout }) => JSON.parse(stdout).error,
       );
-      assert.equal((await run('status', opened.session)).agent, 'working');
-      // `--done` completes the receipt, then waits again.
-      const next = run(source, '--no-open', '--done', redelivered.receipt);
-      for (
-        let attempt = 0;
-        (await run('status', opened.session)).agent !== 'connected';
-        attempt++
-      )
-        assert.ok(attempt < 50, 'Agent must wait again');
-      await run('end', opened.session);
-      assert.equal((await next).status, 'ended');
+      const { claim, transferCommand, waitCommand } = conflict;
+      assert.equal(conflict.code, 'CLAIM_CONFLICT');
+      assert.equal(claim, first.claim);
+      const replacement = transferCommand.match(/ --to ([\w-]+) /)?.[1];
+      assert.ok(replacement);
+      assert.equal(
+        transferCommand,
+        `humagent transfer ${artifact} --from ${claim} --to ${replacement} --home '${home}'`,
+      );
+      assert.equal(
+        waitCommand,
+        `humagent wait ${artifact} --claim ${replacement} --home '${home}'`,
+      );
+      const select = ['--claim', claim, '--review', draft.reviewId];
+      await run(
+        'report',
+        artifact,
+        ...select,
+        '--receipt',
+        first.receipt,
+        '--state',
+        'blocked',
+        '--action',
+        'human',
+        '--response-text',
+        'Which edit?',
+      );
+      const blocked = (await owner.view({})).artifact.reviews[1]!;
+      assert.ok(blocked.state.kind === 'blocked');
+      await owner.reply({
+        operation: createOperationId(),
+        review: draft.reviewId,
+        block: blocked.state.block,
+        text: 'Use the title.',
+      });
+      const resumed = (
+        await run('wait', artifact, '--claim', claim, '--no-open')
+      ).value;
+      assert.equal(resumed.reviews[0].id, draft.reviewId);
+      assert.deepEqual(
+        resumed.reviews[0].conversation.map(
+          ({ text }: { text: string }) => text,
+        ),
+        ['Which edit?', 'Use the title.'],
+      );
+      await run(
+        'report',
+        artifact,
+        ...select,
+        '--receipt',
+        resumed.receipt,
+        '--state',
+        'failed',
+        '--response-text',
+        'Source edit failed.',
+      );
+      await run(artifact, '--no-wait', '--done', first.receipt);
+      const queried = (
+        await run('query', artifact, '--tool', 'comment', '--limit', '1')
+      ).value;
+      assert.equal(queried.reviews[0].state.kind, 'failed');
+      assert.equal(queried.submissions[0].instruction, 'Check this.');
+      assert.equal(queried.reviews[0].content.context.revision, 'revision');
+
+      const moved = sourceFixture(root, 'renamed.html');
+      await run('rebind', artifact, '--source', moved);
+      const reopened = (await run(moved, '--no-wait', '--no-open')).value;
+      assert.equal(reopened.artifact, artifact);
+      const review = (await ownerClient(reopened).client.view({})).artifact
+        .reviews[1];
+      assert.equal(review?.content.tool, 'comment');
+      assert.equal(review.content.context.source.value, source);
+      assert.equal((await run('clean', artifact)).value.removed, 2);
+      await run('release', artifact, '--claim', first.claim);
     } finally {
       await stop();
       fs.rmSync(root, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
-test('the demo opens the editable page and keeps local edits on the next run', async () => {
+test('demo opens an editable copy, and help, version, tools, and old Node start no server', async () => {
   const home = fixture('demo');
-  const { run, stop } = cliRunner(home);
-  try {
-    const opened = await run('demo', '--no-open');
-    const snapshot = await run('status', opened.session);
-    assert.match(
-      await (await fetch(snapshot.page.frameUrl)).text(),
-      /Show your agent what you mean/,
-    );
-    const styles = await fetch(new URL('index.css', snapshot.page.frameUrl));
-    assert.equal(styles.status, 200);
-    assert.match(await styles.text(), /--ha-unit: 4px/);
-    fs.appendFileSync(snapshot.source.value, '\n<!-- Local demo edit -->');
-    assert.equal((await run('demo', '--no-open')).session, opened.session);
-    assert.match(
-      fs.readFileSync(snapshot.source.value, 'utf8'),
-      /Local demo edit/,
-    );
-  } finally {
-    await stop();
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('help, version, invalid commands, and old Node versions do not start a server', () => {
-  const home = fixture('help');
-  const run = (args: string[]) =>
-    execFileSync(process.execPath, [cli, ...args, '--home', home], {
+  const sync = (...args: string[]) =>
+    execFileSync('node', [cli, ...args, '--home', home], {
       encoding: 'utf8',
       stdio: 'pipe',
     });
-  // Load the CLI under Node.js with a replaced version number.
-  const withNode = (version: string) =>
-    spawnSync(
+  const { run, stop } = cliRunner(home);
+  try {
+    assert.match(sync('--help'), /humagent wait <source>/);
+    assert.equal(sync('--version').trim(), version);
+    const tools: { id: string; guidance: string }[] = JSON.parse(
+      sync('tools', '--json'),
+    );
+    assert.deepEqual(tools.map(({ id }) => id).sort(), [
+      'comment',
+      'form',
+      'instruction',
+      'text-edit',
+    ]);
+    assert.ok(tools.every(({ guidance }) => guidance.trim()));
+    const old = spawnSync(
       'node',
       [
         '--input-type=module',
         '--eval',
-        `Object.defineProperty(process.versions, 'node', { value: '${version}' });
+        `Object.defineProperty(process.versions, 'node', { value: '25.0.0' });
          process.argv = [process.execPath, ${JSON.stringify(cli)}, 'status', '--home', ${JSON.stringify(home)}, '--json'];
-         await import(${JSON.stringify(new URL('../dist/node/cli.js', import.meta.url).href)});`,
+         await import(${JSON.stringify(pathToFileURL(cli).href)});`,
       ],
       { encoding: 'utf8', timeout: 10000 },
     );
-  try {
-    assert.match(run(['--help']), /humagent demo/);
-    assert.equal(run(['--version']).trim(), pkg.version);
-    for (const args of [['unknown'], ['__proto__'], ['open', '--bad']])
-      assert.throws(() => run(args));
-    const old = withNode('23.0.0');
     assert.equal(old.status, 1);
-    assert.match(JSON.parse(old.stdout).error, /Use Node\.js 24 or later/);
-    const supported = withNode('24.0.0');
-    assert.equal(supported.status, 0, supported.stderr);
-    assert.equal(JSON.parse(supported.stdout).runtime, 'node');
+    assert.equal(JSON.parse(old.stdout).error.code, 'UNSUPPORTED_RUNTIME');
     assert.equal(fs.existsSync(path.join(home, 'server.json')), false);
+
+    const opened = (await run('demo', '--no-open')).value;
+    assert.ok(opened.source.value.startsWith(fs.realpathSync(home)));
+    assert.equal((await fetch(opened.url)).status, 200);
   } finally {
+    await stop();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

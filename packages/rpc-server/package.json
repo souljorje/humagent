@@ -1,0 +1,16 @@
+{
+  "name": "@humagent/rpc-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rpc": "./src/rpc.ts"
+  },
+  "dependencies": {
+    "@humagent/contracts": "workspace:*",
+    "@humagent/core": "workspace:*",
+    "@humagent/shared": "workspace:*",
+    "@orpc/server": "2.0.0-beta.54",
+    "hono": "4.13.22"
+  }
+}

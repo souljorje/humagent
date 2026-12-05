@@ -1,0 +1,16 @@
+::highlight(humagent-draft-active) {
+  background-color: #f6c95566;
+}
+[data-humagent-inline] {
+  display: inline !important;
+  white-space: inherit !important;
+  outline: none !important;
+  cursor: text !important;
+  min-width: 1ch !important;
+}
+[data-humagent-inline][data-humagent-empty] {
+  display: inline-block !important;
+}
+[data-humagent-inline][contenteditable='false'] {
+  cursor: progress !important;
+}
