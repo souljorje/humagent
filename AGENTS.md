@@ -47,6 +47,7 @@ Follow the [architecture principles](docs/principles.md). Read them before you c
 ## Names
 
 Use the [glossary](docs/GLOSSARY.md). Change the glossary first when a name changes.
+Use one meaning per word in code and documents. See [Names](docs/development.md#names).
 
 ## Documentation
 

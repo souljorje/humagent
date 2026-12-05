@@ -75,6 +75,30 @@ Select elements in one way:
 
 Import across packages through a declared export. Use `./` inside a directory. Use a private `#` import across directories when the package defines one. Omit TypeScript extensions in source imports.
 
+## Names
+
+Use the full glossary term in a standalone function or type name, such as `requireAgentClaim` or `StoredReview`. See the [glossary](GLOSSARY.md).
+A field can use a short name when its owner supplies the context, as in `artifact.claim`.
+Use one meaning per word in code and documents.
+Limit noun stacks to three words in each new or renamed identifier.
+
+- A `find…` function returns a value or `undefined`. It never throws.
+- A `require…` function returns the required value or throws an error.
+- An `ensure…` function throws an error when its condition fails. It returns no value.
+- Start a predicate name with `is` or `has`. A predicate returns a boolean.
+- Keep the action verb in a command name when the command returns a success flag.
+
+Use core's `ensure` in core and the runtime. It accepts the contract's `ErrorCode`.
+Use the CLI's `ensure` in the CLI. It accepts `ErrorCode` and the CLI's own codes.
+Only core's and the CLI's error modules import `ensureWithCode`.
+
+Use `attempt()` for synchronous calls to libraries or platform APIs when the runtime or CLI branches on failure.
+It returns a read-only tuple with the error first.
+It returns `[null, value]` on success and `[error, undefined]` on failure.
+It returns a thrown `Error` unchanged.
+For other thrown values, it creates an `Error` with the original value as its cause.
+Keep `try/finally` for cleanup.
+
 ## Add a plugin
 
 A built-in plugin lives in `apps/browser/src/plugins/<id>/index.ts`. Its object satisfies the `Plugin` type from `#browser/plugin-api`. The browser passes the runtime API to `fields`, `view`, `validate`, and `summary`.
