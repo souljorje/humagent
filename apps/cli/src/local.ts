@@ -10,7 +10,7 @@ import {
   runtimeVersion,
   version,
 } from '@humagent/runtime/version';
-import { commentTool, formTool } from '@humagent/shared';
+import { commentTool, formTool, instructionTool } from '@humagent/shared';
 
 import { wait } from './agent';
 import {
@@ -51,7 +51,7 @@ export const local = {
 } as const;
 
 /** The enabled tools: the core Comment and page forms, then the built-in plugins. */
-const TOOLS = [commentTool, formTool, textEdit];
+const TOOLS = [commentTool, formTool, instructionTool, textEdit];
 
 async function tools(_argument: string | undefined, { flags }: Options) {
   const text = TOOLS.map(

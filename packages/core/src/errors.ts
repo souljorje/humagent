@@ -7,4 +7,4 @@ import {
 export const ensure: typeof assert<ErrorCode> = assert;
 export const OperationError = SharedOperationError<ErrorCode>;
 
-export const INACTIVE_ATTEMPT = 'Processing attempt is no longer active';
+export const INACTIVE_CLAIM = 'Agent claim is no longer active';

@@ -4,14 +4,20 @@ import { ownerSnapshot } from '#application/artifacts/queries';
 import { change } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
 import { deliver } from '#application/processing/acquisition';
-import { type Artifact, lookupConfirmation as lookup } from '#artifact';
+import {
+  type Artifact,
+  ensureOperationTime,
+  findConfirmation as find,
+} from '#artifact';
 
-export function lookupConfirmation(
+export function findConfirmation(
   ports: ApplicationPorts,
   artifact: Artifact,
-  { operation }: OwnerInput<'lookupConfirmation'>,
+  { operation }: OwnerInput<'findConfirmation'>,
 ) {
-  return lookup(artifact, operation, ports.now());
+  const at = ports.now();
+  ensureOperationTime(operation, at);
+  return find(artifact, operation, at);
 }
 
 export function confirm(

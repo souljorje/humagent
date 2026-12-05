@@ -1,7 +1,12 @@
 import type { OwnerOutput } from '@humagent/contracts/capabilities';
 import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
 import type { OperationRecord } from '@humagent/contracts/stored';
-import { changeInput, continueChanges, ownerContext } from '@humagent/shared';
+import {
+  changeInput,
+  continueChanges,
+  instructionTool,
+  ownerContext,
+} from '@humagent/shared';
 import {
   OPERATION_EXPIRED,
   OPERATION_FUTURE_MS,
@@ -11,7 +16,7 @@ import {
 
 import { ensure } from '#errors';
 
-import { retainedItems } from './items';
+import { retainedReviews } from './review-lifecycle';
 import { equalJson } from './reviews';
 import type { Artifact, OperationWrite, WriteOf } from './types';
 
@@ -59,24 +64,27 @@ function sameConfirmation(
   );
 }
 
+export function ensureOperationTime(operation: string, at: number) {
+  ensure(
+    operationTime(operation) <= at + OPERATION_FUTURE_MS,
+    'Operation ID is too far in the future',
+  );
+}
+
 export function priorOperation(
   artifact: Artifact,
   operation: string,
   at: number,
 ) {
-  ensure(
-    operationTime(operation) <= at + OPERATION_FUTURE_MS,
-    'Operation ID is too far in the future',
-  );
   if (operationExpired(operation, at)) return OPERATION_EXPIRED;
   return artifact.operations.find(({ id }) => id === operation);
 }
 
-export function lookupConfirmation(
+export function findConfirmation(
   artifact: Artifact,
   operation: string,
   at: number,
-): OwnerOutput<'lookupConfirmation'> {
+): OwnerOutput<'findConfirmation'> {
   const record = priorOperation(artifact, operation, at);
   if (record === OPERATION_EXPIRED) return { status: record };
   if (record?.kind !== 'confirm' || record.intent !== 'publish')
@@ -100,12 +108,15 @@ export function matchesReplay<W extends OperationWrite>(
   record: OperationRecord,
   write: W,
 ): record is RecordFor<W> {
-  const retained = retainedItems(artifact, write.at);
+  const retained = retainedReviews(artifact, write.at);
   switch (record.kind) {
     case 'send': {
       const { submission } = record;
       const accepted = artifact.submissions.find(({ id }) => id === submission);
-      if (!accepted || !retained.some((item) => item.submission === submission))
+      if (
+        !accepted ||
+        !retained.some((review) => review.submission === submission)
+      )
         return false;
       ensure(
         write.type === 'send' &&
@@ -128,13 +139,12 @@ export function matchesReplay<W extends OperationWrite>(
         intent === 'save-draft' ? artifact.drafts.find(matches) : undefined;
       const review =
         draft ??
-        retained
-          .filter((item) => item.kind === 'review')
-          .find(
-            (item) =>
-              (intent === 'save-draft' || item.submission === record.id) &&
-              matches(item),
-          );
+        retained.find(
+          (review) =>
+            review.content.tool !== instructionTool.id &&
+            (intent === 'save-draft' || review.submission === record.id) &&
+            matches(review),
+        );
       if (!review) return false;
       ensure(
         write.type === 'confirm' &&
@@ -148,15 +158,15 @@ export function matchesReplay<W extends OperationWrite>(
       return true;
     }
     case 'reply': {
-      const { item, block } = record;
-      const accepted = retained.find(({ id }) => id === item);
+      const { review, block } = record;
+      const accepted = retained.find(({ id }) => id === review);
       const detail = accepted?.conversation.find(
         (entry) => entry.kind === 'clarification' && entry.block === block,
       );
       if (!detail) return false;
       ensure(
         write.type === 'reply' &&
-          write.item === item &&
+          write.review === review &&
           write.block === block &&
           write.text === detail.text,
         CONFLICT,

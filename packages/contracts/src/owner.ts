@@ -4,43 +4,37 @@ import {
 } from '@humagent/shared/operation-id';
 import * as z from 'zod/mini';
 
+import { projectedReview } from './accepted-review';
 import type { Infer } from './infer';
-import { projectedInstruction, projectedReview } from './item';
 import {
   agentState,
   artifactView,
   blockToken,
   count,
   draftVersion,
-  itemId,
   operationId,
   progress,
+  reviewId,
   submissionSummary,
 } from './primitives';
 import { draftOnly, marker, reviewContent, reviewEnvelope } from './review';
 
-const ownerReview = z.safeExtend(reviewContent, reviewEnvelope);
-const ownerDraft = z.safeExtend(ownerReview, draftOnly);
+const ownerDraft = z.safeExtend(reviewContent, {
+  ...reviewEnvelope,
+  ...draftOnly,
+});
 
-const ownerItem = z.discriminatedUnion('kind', [
-  z.strictObject({
-    ...projectedReview.shape,
-    marker: z.optional(marker),
-    withdrawable: z.boolean(),
-  }),
-  z.strictObject({
-    ...projectedInstruction.shape,
-    withdrawable: z.boolean(),
-  }),
-]);
-export type OwnerItem = Infer<typeof ownerItem>;
-export type OwnerReviewItem = Extract<OwnerItem, { kind: 'review' }>;
+const ownerReview = z.extend(projectedReview, {
+  marker: z.optional(marker),
+  withdrawable: z.boolean(),
+});
+export type OwnerReview = Infer<typeof ownerReview>;
 
 const ownerViewObject = z.extend(artifactView, {
   instructionVersion: count,
   progress,
   submissions: z.array(submissionSummary),
-  items: z.array(ownerItem),
+  reviews: z.array(ownerReview),
   pending: z.array(ownerDraft),
 });
 export interface OwnerView extends Infer<typeof ownerViewObject> {}
@@ -83,7 +77,7 @@ export const confirmReply: z.ZodMiniType<ConfirmReply> = z.union([
   processed,
   expired,
 ]);
-const confirmationLookupObject = z.discriminatedUnion('status', [
+const confirmationResultObject = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('accepted'),
     submission: operationId,
@@ -92,9 +86,9 @@ const confirmationLookupObject = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unknown') }),
   z.object({ status: z.literal(OPERATION_EXPIRED) }),
 ]);
-export const confirmationLookup: z.ZodMiniType<
-  Infer<typeof confirmationLookupObject>
-> = confirmationLookupObject;
+export const confirmationResult: z.ZodMiniType<
+  Infer<typeof confirmationResultObject>
+> = confirmationResultObject;
 const sendAcknowledged = z.extend(ownerSnapshotObject, {
   ...acknowledged,
   submission: operationId,
@@ -108,7 +102,7 @@ export const sendReply: z.ZodMiniType<SendReply> = z.union([
 ]);
 const replyAcknowledged = z.extend(ownerSnapshotObject, {
   ...acknowledged,
-  item: itemId,
+  review: reviewId,
   block: blockToken,
 });
 interface ReplyAcknowledged extends Infer<typeof replyAcknowledged> {}

@@ -251,9 +251,9 @@
         <pre aria-label="Simplified example feedback"><code>{
   "status": "feedback",
   "artifact": "artifact-id",
-  "attempt": "1-attempt-id",
+  "claim": "1-claim-id",
   "source": { "kind": "file", "value": "/project/page.html" },
-  "receipt": "artifact-id:1-attempt-id:1",
+  "receipt": "artifact-id:1-claim-id:1",
   "submissions": [
     {
       "id": "019a236a-c000-7000-8000-000000000000",
@@ -262,18 +262,27 @@
       "source": { "kind": "file", "value": "/project/page.html", "network": false }
     }
   ],
-  "items": [
+  "reviews": [
     {
       "id": "instruction-id",
-      "kind": "instruction",
       "submission": "019a236a-c000-7000-8000-000000000000",
-      "content": { "text": "Keep the tone friendly." },
+      "draftVersion": 1,
+      "content": {
+        "tool": "instruction",
+        "summary": { "title": "Instruction", "items": [], "comment": "Keep the tone friendly." },
+        "targets": [],
+        "changes": [],
+        "context": {
+          "page": "/project/page.html",
+          "revision": "page-revision",
+          "source": { "kind": "file", "value": "/project/page.html", "network": false }
+        }
+      },
       "state": { "kind": "processing" },
       "conversation": []
     },
     {
       "id": "comment-id",
-      "kind": "review",
       "submission": "019a236a-c000-7000-8000-000000000000",
       "draftVersion": 1,
       "content": {
@@ -296,7 +305,6 @@
     },
     {
       "id": "edit-id",
-      "kind": "review",
       "submission": "019a236a-c000-7000-8000-000000000000",
       "draftVersion": 1,
       "content": {
@@ -325,7 +333,6 @@
     },
     {
       "id": "form-id",
-      "kind": "review",
       "submission": "019a236a-c000-7000-8000-000000000000",
       "draftVersion": 1,
       "content": {

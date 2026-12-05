@@ -1,6 +1,6 @@
 # Architecture
 
-Humagent adds a feedback layer to a local page. The owner sends feedback from the page. The agent applies the feedback to the source and reports item states.
+Humagent adds a feedback layer to a local page. The owner sends feedback from the page. The agent applies the feedback to the source and reports review states.
 
 ## Runtime
 
@@ -30,7 +30,7 @@ The control origin mounts the agent router and checks the control token. Each se
 | --- | --- |
 | `packages/shared/` | Defines portable constants and pure helpers. |
 | `packages/shared/src/operation-id.ts` | Creates operation IDs and checks their deadlines. |
-| `packages/shared/src/labels.ts` | Defines item and agent states, item state labels, report states, requested action kinds, and feedback modes. |
+| `packages/shared/src/labels.ts` | Defines review and agent states, review state labels, report states, requested action kinds, and feedback modes. |
 | `packages/shared/src/changes.ts` | Builds review context and change input. Checks change targets and keeps before-values for continuing changes. Checks whether a reply refers to the same page. |
 | `packages/contracts/` | Defines stored, review, owner, and agent schemas and RPC errors. |
 | `packages/contracts/src/capabilities.ts` | Defines the capability table with input and output schemas, descriptions, and error declarations. |
@@ -67,30 +67,32 @@ Give each capability one contract entry with its input schema, output schema, de
 
 ## Artifact
 
-The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, accepted items, the processing attempt, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time. The store checks the expected version before it saves a record. A new artifact requires an unused ID.
+The artifact is the consistency boundary. One file holds its source binding, drafts, instruction, submissions, accepted reviews, the agent claim, and operation records. Each write decides its change with `apply` and saves the whole file. Writes to one artifact run one at a time. The store checks the expected version before it saves a record. A new artifact requires an unused ID.
 
 The artifact owns these invariants:
 
 - The artifact ID stays the same when the source binding changes. A running app is one artifact across its routes.
 - The runtime keeps the artifact record through retention and cleanup. A person can delete its file to forget the artifact.
-- Accepted items live in `artifact.items`. The store checks that item IDs are unique and that each submission names its items.
-- The item array defines acquisition order. Send puts the instruction first, followed by reviews in draft order.
+- Accepted reviews live in `artifact.reviews`. The store checks that review IDs are unique and that each submission names its reviews in `reviewIds`.
+- The review array defines acquisition order. Send puts the instruction first, followed by reviews in draft order.
 - The submission ID identifies the acceptance operation. A submission records the page, revision, source, and intent.
-- Accepted content stays fixed. Items keep their state, conversation, and most recent acquiring attempt.
+- Accepted content stays fixed. Reviews keep their state, conversation, and most recent acquiring claim.
 - A draft edit or removal requires the current draft ID and version. Creating a keyed draft requires an unused key in its tool and source scope. An instruction edit requires the current instruction version.
-- At most one processing attempt is current. Its counter identifies each receipt it issued. Each Processing item identifies its current acquisition.
-- Completed, Failed, and Withdrawn are final. A Blocked item continues after the owner replies to a human action, or after the current attempt reports an external block again.
-- Withdrawal and acquisition decide against the same stored item. An item that a receipt acquired cannot be withdrawn.
+- At most one agent claim is current. Its counter identifies each receipt it issued. Each Processing review identifies its current acquisition.
+- Completed, Failed, and Withdrawn are final. A Blocked review continues after the owner replies to a human action, or after the current claim reports an external block again.
+- Withdrawal and acquisition decide against the same stored review. A review that a receipt acquired cannot be withdrawn.
 - Each accepted Send, Confirm, and Reply has one operation record in the same write. A repeated operation ID never creates new work.
-- Completion sets the expiry deadline once. Expiry removes Completed items only.
-- If removal leaves a review, the submission retains the applicable instruction text. The text moves from the removed item to the submission.
-- A withdrawn instruction supplies no context. Removing the last item removes the submission.
+- Completion sets the expiry deadline once. Expiry removes Completed reviews only.
+- If removal leaves a review, the submission retains the applicable instruction text. The text moves from the removed review to the submission.
+- A withdrawn instruction supplies no context. Removing the last review removes the submission.
 
-These invariants need one atomic decision across drafts, items, the processing attempt, and operation records. Withdrawal and acquisition share one decision boundary. Reply and the next delivery also share it. Split the artifact only when parts get independent lifecycles, or when a measurement shows write contention. Keep each invariant inside one decision after a split.
+These invariants need one atomic decision across drafts, reviews, the agent claim, and operation records. Withdrawal and acquisition share one decision boundary. Reply and the next delivery also share it. Split the artifact only when parts get independent lifecycles, or when a measurement shows write contention. Keep each invariant inside one decision after a split.
 
 ## Feedback lifecycle
 
-Each review stores its tool, targets, changes, summary, context, data, and relation in one content value. The runtime supplies the source binding and change order. Acceptance keeps the review ID, draft version, and marker. Send allocates an ID for the instruction item. Only drafts store the key and local editor input.
+Each review stores its tool, targets, changes, summary, context, data, and relation in one content value. The runtime supplies the source binding and change order. Acceptance keeps the review ID, draft version, and marker. Only drafts store the key and local editor input.
+
+Send allocates a review ID for the instruction and sets its version to 1. It captures the Send context and stores the text in `summary.comment`. The instruction has no targets, changes, or marker. Only Send can create a review with the reserved `instruction` tool ID.
 
 An external block can keep its current acquisition for a report. A human block requires a reply. Final states keep the decision time, and Completed also keeps its deadline.
 
@@ -103,23 +105,23 @@ Every capability except Stop also declares `NOT_FOUND` and `CORRUPT_ARTIFACT`.
 | Confirm | Owner | Captured interaction and a current draft reference if editing | Queue one review in Live or save a draft in Collect. | `DRAFT_NOT_FOUND`, `STALE_DRAFT`, `OPERATION_CONFLICT`, `LIMIT_REACHED` |
 | Save draft | Owner | No keyed draft in scope, or a current draft reference | Save a draft. | `STALE_DRAFT`, `OPERATION_CONFLICT`, `LIMIT_REACHED` |
 | Remove draft, set instruction | Owner | Current draft reference or instruction version | Remove the draft or save the instruction. | `STALE_DRAFT` |
-| Wait | Agent | Free artifact or current attempt | Acquire up to 100 Queued items in order. An explicit same-attempt wait resumes the oldest unfinished receipt when the queue is empty. | `ATTEMPT_CONFLICT`, `LISTENER_ACTIVE`, `STALE_ATTEMPT`, `STALE_RECEIPT`, `INVALID_PATH`, `INTERRUPTED` |
-| Withdraw | Owner | Queued item with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `ITEM_NOT_FOUND` |
-| Respond | Agent | Current attempt holds or held the item, or the item has an external block | Append a timed response. The item keeps its state. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `ITEM_NOT_FOUND` |
-| Report | Agent | Current attempt and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_ATTEMPT`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `ITEM_NOT_FOUND` |
-| Wait with `--done` | Agent | Receipt issued to the current attempt for this artifact | Complete only Processing items under that receipt. Acknowledge an issued receipt with no Processing items. | Same as Wait |
-| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same item. Wake a registered wait. | `STALE_ACTION`, `ITEM_NOT_FOUND`, `OPERATION_CONFLICT` |
-| Release, transfer | Agent | Current attempt | Release requeues Processing items. Transfer puts them in fresh receipts under the replacement attempt. Both fence old receipts. | `STALE_ATTEMPT` |
+| Wait | Agent | Free artifact or current claim | Acquire up to 100 Queued reviews in order. An explicit wait with the current claim resumes the oldest unfinished receipt when the queue is empty. | `CLAIM_CONFLICT`, `LISTENER_ACTIVE`, `STALE_CLAIM`, `STALE_RECEIPT`, `INVALID_PATH`, `INTERRUPTED` |
+| Withdraw | Owner | Queued review with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `REVIEW_NOT_FOUND` |
+| Respond | Agent | Current claim holds or held the review, or the review has an external block | Append a timed response. The review keeps its state. | `STALE_CLAIM`, `STALE_RECEIPT`, `REVIEW_NOT_FOUND` |
+| Report | Agent | Current claim and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_CLAIM`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `REVIEW_NOT_FOUND` |
+| Wait with `--done` | Agent | Receipt issued to the current claim for this artifact | Complete only Processing reviews under that receipt. Acknowledge an issued receipt with no Processing reviews. | Same as Wait |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same review. Wake a registered wait. | `STALE_ACTION`, `REVIEW_NOT_FOUND`, `OPERATION_CONFLICT` |
+| Release, transfer | Agent | Current claim | Release requeues Processing reviews. Transfer puts them in fresh receipts under the replacement claim. Both fence old receipts. | `STALE_CLAIM` |
 | Rebind | Agent | Saved artifact and valid source | Change the artifact's source binding. | `INVALID_PATH` |
-| View, status, query | Owner or agent | Access for the requested view | Project item state and hide expired detail. | — |
-| Clear completed, clean | Owner or agent | Completed items or terminal items, respectively | Remove eligible detail. Preserve applicable instructions and artifact identity. | — |
-| Look up Live Confirm | Owner | Access to the artifact | Return `accepted` with the submission and review IDs, `unknown` if no Live Confirm matches, or `expired`. | — |
+| View, status, query | Owner or agent | Access for the requested view | Project review state and hide expired detail. | — |
+| Clear completed, clean | Owner or agent | Completed reviews or terminal reviews, respectively | Remove eligible detail. Preserve applicable instructions and artifact identity. | — |
+| `findConfirmation` | Owner | Access to the artifact | Return `accepted` with the submission and review IDs, `unknown` if no Live Confirm matches, or `expired`. | — |
 | Stop | Agent | Access to the runtime | Stop the runtime and retain saved artifacts. | — |
 
 The runtime expires Completed detail at its retention deadline. Replay of Send, Confirm, or Reply returns `replayed` with its acknowledgment when retained detail matches.
 Missing, superseded, or expired detail returns `already-processed`. Changed retained detail returns `OPERATION_CONFLICT`.
 
-**Operation deadline.** A UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The deadline is the ID timestamp plus seven days, inclusive. After the deadline, a write, replay, or lookup returns `expired`. Each accepted operation stores its acceptance time and a reference to its detail. Committed writes and startup and periodic maintenance prune operation records after their deadlines. Completed-item retention does not change the operation deadline.
+**Operation deadline.** A UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The deadline is the ID timestamp plus seven days, inclusive. After the deadline, a write, replay, or lookup returns `expired`. Each accepted operation stores its acceptance time and a reference to its detail. Committed writes and startup and periodic maintenance prune operation records after their deadlines. Retention of Completed reviews does not change the operation deadline.
 
 See [retention and cleanup](reference.md#server-and-storage).
 
@@ -137,7 +139,7 @@ After an uncertain Live Confirm, the next Confirm checks the operation record wi
 - Collect updates the same draft for a continuing interaction. Each continuing change keeps its original before-value.
 - Live accepts one review in one durable write. An agent can acquire it later.
 - An interaction that continues after acceptance links its next review to the accepted review.
-- Page forms save drafts in both modes. Send accepts those drafts and the instruction.
+- Page forms save drafts in both modes. Send accepts eligible drafts and the instruction together in both modes.
 
 ## Boundaries
 

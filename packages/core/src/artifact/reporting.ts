@@ -1,16 +1,16 @@
-import type { ItemLifecycle } from '@humagent/contracts/stored';
+import type { ReviewLifecycle } from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
-import { requireItem, updateItems } from './items';
 import {
   acquisitionOf,
-  attemptOf,
-  processingItems,
+  processingReviews,
   receiptOf,
+  requireAgentClaim,
   sameAcquisition,
 } from './receipts';
+import { requireReview, updateReviews } from './review-lifecycle';
 import type { Artifact, WriteOf } from './types';
 import { text } from './validate';
 
@@ -24,11 +24,11 @@ function completion({ at, retentionMs }: WriteOf<'complete' | 'report'>) {
 }
 
 export function complete(artifact: Artifact, write: WriteOf<'complete'>) {
-  if (write.attempt !== undefined) attemptOf(artifact, write.attempt);
+  if (write.claim !== undefined) requireAgentClaim(artifact, write.claim);
   const acquisition = receiptOf(artifact, write.receipt);
-  return updateItems(
+  return updateReviews(
     artifact,
-    processingItems(artifact, acquisition).map(({ id }) => id),
+    processingReviews(artifact, acquisition).map(({ id }) => id),
     (lifecycle) => ({
       ...lifecycle,
       state: completion(write),
@@ -37,27 +37,27 @@ export function complete(artifact: Artifact, write: WriteOf<'complete'>) {
 }
 
 function responseEntry(
-  { responseId, attempt, at }: WriteOf<'report' | 'respond'>,
+  { responseId, claim, at }: WriteOf<'report' | 'respond'>,
   responseText: string,
 ) {
   return {
     kind: 'response' as const,
     id: responseId,
-    attempt,
+    claim,
     at,
     text: text(responseText, 'Response text', LIMITS.comment),
   };
 }
 
 export function respond(artifact: Artifact, write: WriteOf<'respond'>) {
-  attemptOf(artifact, write.attempt);
-  const entry = requireItem(artifact, write.item, write.at);
+  requireAgentClaim(artifact, write.claim);
+  const entry = requireReview(artifact, write.review, write.at);
   ensure(
-    entry.acquiredBy === write.attempt || externalBlock(entry),
-    'Attempt has not acquired this item and it has no external block',
+    entry.acquiredBy === write.claim || externalBlock(entry),
+    'Agent claim has not acquired this review and it has no external block',
     'STALE_RECEIPT',
   );
-  return updateItems(artifact, [entry.id], (lifecycle) => ({
+  return updateReviews(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     conversation: [
       ...lifecycle.conversation,
@@ -66,13 +66,13 @@ export function respond(artifact: Artifact, write: WriteOf<'respond'>) {
   }));
 }
 
-function externalBlock({ state }: ItemLifecycle) {
+function externalBlock({ state }: ReviewLifecycle) {
   return state.kind === 'blocked' && !state.humanRequired;
 }
 
 export function report(artifact: Artifact, write: WriteOf<'report'>) {
-  attemptOf(artifact, write.attempt);
-  const entry = requireItem(artifact, write.item, write.at);
+  requireAgentClaim(artifact, write.claim);
+  const entry = requireReview(artifact, write.review, write.at);
   const { conversation, state: current } = entry;
   const { state, action, at, responseText } = write;
   ensure(
@@ -100,7 +100,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
     current.kind === 'queued' ||
       current.kind === 'processing' ||
       current.kind === 'blocked',
-    'Item already has a different final decision',
+    'Review already has a different final decision',
     'FINAL_CONFLICT',
   );
   const receipt =
@@ -111,7 +111,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
   if (receipt)
     ensure(
       current.kind !== 'blocked' || !current.humanRequired,
-      'The human must reply before this item can resume',
+      'The human must reply before this review can resume',
       'STALE_ACTION',
     );
   ensure(
@@ -131,7 +131,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
       : state === 'completed'
         ? completion(write)
         : { kind: state, at };
-  return updateItems(artifact, [entry.id], (lifecycle) => ({
+  return updateReviews(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     conversation: response ? [...conversation, response] : conversation,
     state: next,

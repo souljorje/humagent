@@ -1,5 +1,5 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
-import type { OwnerReviewItem } from '@humagent/contracts/owner';
+import type { OwnerReview } from '@humagent/contracts/owner';
 import { isSamePageReply } from '@humagent/shared';
 import {
   createOperationId,
@@ -13,10 +13,10 @@ import {
   writeBlock,
 } from './session';
 
-export type ReplyTarget = Pick<OwnerInput<'reply'>, 'item' | 'block'>;
+export type ReplyTarget = Pick<OwnerInput<'reply'>, 'review' | 'block'>;
 
 export function reviewReplyAction(
-  review: OwnerReviewItem | undefined,
+  review: OwnerReview | undefined,
   page: string,
 ) {
   if (!review) return;
@@ -24,7 +24,7 @@ export function reviewReplyAction(
     return {
       kind: 'reply' as const,
       target: {
-        item: review.id,
+        review: review.id,
         block: review.state.block,
       },
     };
@@ -37,19 +37,26 @@ interface ReplyEditor {
 }
 
 function findItem(session: OwnerSession, id: string) {
-  return session.snapshot()?.artifact.items.find((item) => item.id === id);
+  return session
+    .snapshot()
+    ?.artifact.reviews.find((review) => review.id === id);
 }
 
 export async function reply(
   session: OwnerSession,
   editor: ReplyEditor,
-  { item, block }: ReplyTarget,
+  { review, block }: ReplyTarget,
   text: string,
   current: () => boolean,
 ) {
   const earlier = editor.replyIntent;
   const retry = earlier?.text === text ? earlier : undefined;
-  const input = retry ?? { item, block, text, operation: createOperationId() };
+  const input = retry ?? {
+    review,
+    block,
+    text,
+    operation: createOperationId(),
+  };
   const result = await session.reply(
     input,
     (intent) => {
@@ -58,7 +65,7 @@ export async function reply(
     () => {
       if (!current()) throw new Error('The reply editor is closed.');
       if (retry) return;
-      const action = findItem(session, item)?.state;
+      const action = findItem(session, review)?.state;
       if (
         action?.kind !== 'blocked' ||
         !action.humanRequired ||
@@ -72,20 +79,20 @@ export async function reply(
 
 export function withdrawAction(session: OwnerSession) {
   const pending = new Set<string>();
-  return async (item: string) => {
+  return async (review: string) => {
     if (
-      pending.has(item) ||
+      pending.has(review) ||
       writeBlock(session) ||
-      !findItem(session, item)?.withdrawable
+      !findItem(session, review)?.withdrawable
     )
       return;
-    pending.add(item);
+    pending.add(review);
     try {
-      await session.withdraw({ item });
+      await session.withdraw({ review });
     } catch (cause) {
       showWriteError(session, cause);
     } finally {
-      pending.delete(item);
+      pending.delete(review);
     }
   };
 }

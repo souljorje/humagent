@@ -1,4 +1,4 @@
-import type { OwnerDraft, OwnerReviewItem } from '@humagent/contracts/owner';
+import type { OwnerDraft, OwnerReview } from '@humagent/contracts/owner';
 import type {
   Change,
   ChangeInput,
@@ -116,7 +116,7 @@ interface PageState {
   /** The draft version of each draft whose preview failed. It stays without preview until it changes. */
   readonly broken: Map<string, number>;
   pending: readonly OwnerDraft[];
-  sent: readonly OwnerReviewItem[];
+  sent: readonly OwnerReview[];
   page: string;
   elements: ReadonlySet<Element>;
   locators: readonly ReturnType<typeof watchLocator>[];
@@ -649,7 +649,7 @@ function sameReviews(
 function refresh(
   state: PageState,
   pending: readonly OwnerDraft[],
-  sent: readonly OwnerReviewItem[],
+  sent: readonly OwnerReview[],
 ) {
   readPageMutations();
   if (
@@ -679,7 +679,7 @@ function select(state: PageState, selection: SelectionContext | undefined) {
 function inspectPage(
   state: PageState,
   pending: readonly OwnerDraft[],
-  sent: readonly OwnerReviewItem[],
+  sent: readonly OwnerReview[],
   selection: SelectionContext | undefined,
   measure: boolean,
 ) {
@@ -1064,13 +1064,13 @@ export function createPage(
     route,
     inspect: (
       pending: readonly OwnerDraft[],
-      sent: readonly OwnerReviewItem[],
+      sent: readonly OwnerReview[],
       selection: SelectionContext | undefined,
       measure: boolean,
     ) => inspectPage(state, pending, sent, selection, measure),
     elements: (selection: SelectionContext | undefined) =>
       selectedElements(state, selection),
-    lookup(drafts: readonly OwnerDraft[], sent: readonly OwnerReviewItem[]) {
+    lookup(drafts: readonly OwnerDraft[], sent: readonly OwnerReview[]) {
       if (refresh(state, drafts, sent)) schedule();
       return resolutionReport(state);
     },
@@ -1083,13 +1083,13 @@ export function createPage(
     selections(
       draft: OwnerDraft,
       pending: readonly OwnerDraft[],
-      sent: readonly OwnerReviewItem[],
+      sent: readonly OwnerReview[],
       text: boolean,
     ) {
       if (refresh(state, pending, sent)) schedule();
       return savedSelections(state, draft, text);
     },
-    relatedSelections(review: OwnerReviewItem) {
+    relatedSelections(review: OwnerReview) {
       return withSource(state, () => {
         const selections = savedSelections(state, review, false);
         const captured = selections?.flatMap(({ element }) => {

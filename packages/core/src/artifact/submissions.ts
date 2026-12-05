@@ -1,21 +1,20 @@
-import type { DraftReview, StoredItem } from '@humagent/contracts/stored';
-import { LIMITS } from '@humagent/shared';
+import type { DraftReview, StoredReview } from '@humagent/contracts/stored';
+import { instructionTool, LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
-import { NEW_ITEM } from './items';
 import { sendIntent } from './operation-records';
+import { NEW_REVIEW } from './review-lifecycle';
 import type { Artifact, Submission, WriteOf } from './types';
 import { text } from './validate';
 
 export function acceptedReview(
   submission: string,
   { id, draftVersion, content, marker }: DraftReview,
-): StoredItem {
+): StoredReview {
   return {
-    ...NEW_ITEM,
+    ...NEW_REVIEW,
     id,
-    kind: 'review',
     submission,
     draftVersion,
     content,
@@ -23,11 +22,11 @@ export function acceptedReview(
   };
 }
 
-export function ensureNewItem(artifact: Artifact, id: string) {
+export function ensureUnusedReviewId(artifact: Artifact, id: string) {
   ensure(
     !artifact.drafts.some((draft) => draft.id === id) &&
-      !artifact.items.some((item) => item.id === id),
-    'Item ID already exists',
+      !artifact.reviews.some((review) => review.id === id),
+    'Review ID already exists',
     'OPERATION_CONFLICT',
   );
 }
@@ -44,37 +43,47 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
     'Select each draft once',
     'INVALID_SELECTION',
   );
-  const reviews = artifact.drafts.filter(
+  const drafts = artifact.drafts.filter(
     ({ id, draftVersion }) => versions.get(id) === draftVersion,
   );
   ensure(
-    reviews.length === checked.length &&
+    drafts.length === checked.length &&
       instructionVersion === artifact.instructionVersion,
     'Drafts or instruction changed before Send',
     'STALE_DRAFT',
   );
-  const items: StoredItem[] = [];
+  const reviews: StoredReview[] = [];
   if (artifact.instruction.trim()) {
     ensure(
       instructionId && instructionId !== operation,
       'Expected a distinct instruction ID',
     );
     text(instructionId, 'Instruction ID', LIMITS.key);
-    ensureNewItem(artifact, instructionId);
-    items.push({
-      ...NEW_ITEM,
-      id: instructionId,
-      kind: 'instruction',
-      submission: operation,
-      content: { text: artifact.instruction },
-    });
+    ensureUnusedReviewId(artifact, instructionId);
+    reviews.push(
+      acceptedReview(operation, {
+        id: instructionId,
+        draftVersion: 1,
+        content: {
+          tool: instructionTool.id,
+          summary: {
+            title: instructionTool.label,
+            items: [],
+            comment: artifact.instruction,
+          },
+          context: { page, revision, source: artifact.source },
+          targets: [],
+          changes: [],
+        },
+      }),
+    );
   }
   ensure(
-    reviews.length || items.length,
+    drafts.length || reviews.length,
     'Select a draft or add an instruction',
     'EMPTY_SEND',
   );
-  items.push(...reviews.map((review) => acceptedReview(operation, review)));
+  reviews.push(...drafts.map((draft) => acceptedReview(operation, draft)));
   return appendSubmission(
     {
       ...artifact,
@@ -83,24 +92,24 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
       instructionVersion: artifact.instructionVersion + 1,
     },
     { id: operation, revision, page, intent, source: artifact.source },
-    items,
+    reviews,
   );
 }
 
 export function appendSubmission(
   artifact: Artifact,
-  context: Omit<Submission, 'itemIds'>,
-  items: readonly StoredItem[],
+  context: Omit<Submission, 'reviewIds'>,
+  reviews: readonly StoredReview[],
 ): Artifact {
   ensure(
     artifact.submissions.length < LIMITS.feedback,
     'Submission limit reached',
     'LIMIT_REACHED',
   );
-  const submission = { ...context, itemIds: items.map(({ id }) => id) };
+  const submission = { ...context, reviewIds: reviews.map(({ id }) => id) };
   return {
     ...artifact,
-    items: [...artifact.items, ...items],
+    reviews: [...artifact.reviews, ...reviews],
     submissions: [...artifact.submissions, submission],
   };
 }

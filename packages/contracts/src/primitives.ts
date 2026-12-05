@@ -1,9 +1,9 @@
 import {
   AGENT_STATES,
   isArtifactId,
-  ITEM_STATES,
   type Json,
   LIMITS,
+  REVIEW_STATES,
 } from '@humagent/shared';
 import * as z from 'zod/mini';
 
@@ -26,14 +26,16 @@ export const identifier = z
   .string()
   .check(z.refine(isArtifactId, 'Invalid identifier'));
 
-export const itemState = z.enum(ITEM_STATES);
+export const reviewState = z.enum(REVIEW_STATES);
 export const operationId = z.uuidv7().check(z.toLowerCase());
 export const count = z.int().check(z.nonnegative());
-export const itemId = z.string().check(z.minLength(1), z.maxLength(LIMITS.key));
+export const reviewId = z
+  .string()
+  .check(z.minLength(1), z.maxLength(LIMITS.key));
 const response = z.strictObject({
   kind: z.literal('response'),
   id: identifier,
-  attempt: z.string(),
+  claim: z.string(),
   at: z.int(),
   text: z.string(),
 });
@@ -53,7 +55,7 @@ export const requestedAction = z.strictObject({
 });
 export const at = z.int();
 
-export type ItemState = Infer<typeof itemState>;
+export type ReviewState = Infer<typeof reviewState>;
 
 export const confirmIntent = z.enum(['save-draft', 'publish']);
 export const draftVersion = z.strictObject({
@@ -103,7 +105,7 @@ export const progress: z.ZodMiniType<Progress> = progressObject;
 
 export const submissionSummary = z.object({
   id: z.string(),
-  itemIds: z.readonly(z.array(itemId)),
+  reviewIds: z.readonly(z.array(reviewId)),
   revision: z.string(),
   progress,
 });

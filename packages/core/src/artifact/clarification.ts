@@ -3,13 +3,13 @@ import { LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
-import { requireItem, updateItems } from './items';
+import { requireReview, updateReviews } from './review-lifecycle';
 import type { Artifact, WriteOf } from './types';
 import { text } from './validate';
 
 export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
-  const { item, block, at } = write;
-  const entry = requireItem(artifact, item, at);
+  const { review, block, at } = write;
+  const entry = requireReview(artifact, review, at);
   const { state: current } = entry;
   ensure(
     current.kind === 'blocked' &&
@@ -24,7 +24,7 @@ export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
     at,
     text: text(write.text, 'Clarification', LIMITS.comment),
   };
-  return updateItems(artifact, [entry.id], (lifecycle) => ({
+  return updateReviews(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     state: { kind: 'queued' },
     conversation: [...lifecycle.conversation, clarification],

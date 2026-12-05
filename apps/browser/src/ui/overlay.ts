@@ -1,6 +1,11 @@
 import type { OwnerDraft } from '@humagent/contracts/owner';
 import type { Context, MarkerPosition } from '@humagent/contracts/review';
-import { errorMessage, formTool, ITEM_LABELS, LIMITS } from '@humagent/shared';
+import {
+  errorMessage,
+  formTool,
+  LIMITS,
+  REVIEW_LABELS,
+} from '@humagent/shared';
 
 import { comment } from '#browser/comment';
 import {
@@ -747,7 +752,7 @@ function updateMarkers(
     const sent = index >= pendingCount;
     marker.dataset.sent = String(sent);
     const outcomeLabel =
-      'state' in review ? ITEM_LABELS[review.state.kind] : '';
+      'state' in review ? REVIEW_LABELS[review.state.kind] : '';
     marker.dataset.outcome = outcomeLabel;
     const label = `Review ${index + 1}: ${toolLabel(view, tool)}${outcomeLabel ? ' · ' + outcomeLabel : ''}`;
     marker.ariaDescription = summaryText(summary);
@@ -916,7 +921,7 @@ function updatePanel(view: Overlay) {
     field.hidden = true;
     save.hidden = true;
     const label =
-      'state' in review ? ITEM_LABELS[review.state.kind] : undefined;
+      'state' in review ? REVIEW_LABELS[review.state.kind] : undefined;
     const response = 'state' in review ? displayedResponse(review) : undefined;
     setText(
       detail,

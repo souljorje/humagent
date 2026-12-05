@@ -1,27 +1,31 @@
-import type { Acquisition, ItemLifecycle } from '@humagent/contracts/stored';
+import type {
+  Acquisition,
+  AgentClaim,
+  ReviewLifecycle,
+} from '@humagent/contracts/stored';
 import { LIMITS } from '@humagent/shared';
 
-import { ensure, INACTIVE_ATTEMPT } from '#errors';
+import { ensure, INACTIVE_CLAIM } from '#errors';
 
-import { updateItems } from './items';
+import { updateReviews } from './review-lifecycle';
 import type { Artifact, WriteOf } from './types';
 
-export function attemptOf(artifact: Artifact, id: string) {
-  ensure(artifact.attempt?.id === id, INACTIVE_ATTEMPT, 'STALE_ATTEMPT');
-  return artifact.attempt;
+export function requireAgentClaim(artifact: Artifact, id: string): AgentClaim {
+  ensure(artifact.claim?.id === id, INACTIVE_CLAIM, 'STALE_CLAIM');
+  return artifact.claim;
 }
 
 function nextGeneration(artifact: Artifact) {
-  const generation = artifact.attemptGeneration + 1;
-  ensure(Number.isSafeInteger(generation), 'Processing attempt limit reached');
+  const generation = artifact.claimGeneration + 1;
+  ensure(Number.isSafeInteger(generation), 'Agent claim limit reached');
   return generation;
 }
 
-export function nextAttemptId(artifact: Artifact, nonce: string) {
+export function nextAgentClaimId(artifact: Artifact, nonce: string) {
   return `${nextGeneration(artifact)}-${nonce}`;
 }
 
-function assignAttempt(
+function assignAgentClaim(
   artifact: Artifact,
   id: string,
   receiptCount = 0,
@@ -30,69 +34,69 @@ function assignAttempt(
   const prefix = `${generation}-`;
   ensure(
     id.startsWith(prefix) && id.length > prefix.length,
-    `New attempt ID ${JSON.stringify(id)} must start with ${prefix} and include a suffix`,
-    'STALE_ATTEMPT',
+    `New claim ID ${JSON.stringify(id)} must start with ${prefix} and include a suffix`,
+    'STALE_CLAIM',
   );
   return {
     ...artifact,
-    attemptGeneration: generation,
-    attempt: { id, receiptCount },
+    claimGeneration: generation,
+    claim: { id, receiptCount },
   };
 }
 
 export function claim(artifact: Artifact, id: string) {
-  if (!artifact.attempt) return assignAttempt(artifact, id);
-  attemptOf(artifact, id);
+  if (!artifact.claim) return assignAgentClaim(artifact, id);
+  requireAgentClaim(artifact, id);
   return artifact;
 }
 
-export function receiptId(artifact: string, attempt: string, number: number) {
-  return `${artifact}:${attempt}:${number}`;
+export function receiptId(artifact: string, claim: string, number: number) {
+  return `${artifact}:${claim}:${number}`;
 }
 
 export function receiptOf(artifact: Artifact, id: string) {
-  const { attempt } = artifact;
+  const { claim } = artifact;
   const number = Number(id.slice(id.lastIndexOf(':') + 1));
   ensure(
-    attempt &&
-      issued(number, attempt.receiptCount) &&
-      id === receiptId(artifact.id, attempt.id, number),
+    claim &&
+      issued(number, claim.receiptCount) &&
+      id === receiptId(artifact.id, claim.id, number),
     'Receipt is unknown or superseded for this artifact',
     'STALE_RECEIPT',
   );
-  return { attempt: attempt.id, receipt: number };
+  return { claim: claim.id, receipt: number };
 }
 
 function issued(number: number, count: number) {
   return Number.isSafeInteger(number) && number > 0 && number <= count;
 }
 
-export function acquisitionOf({ state }: ItemLifecycle) {
+export function acquisitionOf({ state }: ReviewLifecycle) {
   if (state.kind === 'processing' || state.kind === 'blocked')
     return state.acquisition;
 }
 
 export function sameAcquisition(
   current: Acquisition | undefined,
-  { attempt, receipt }: Acquisition,
+  { claim, receipt }: Acquisition,
 ) {
-  return current?.attempt === attempt && current.receipt === receipt;
+  return current?.claim === claim && current.receipt === receipt;
 }
 
 export function validReceiptReferences(artifact: Artifact) {
-  const { attempt } = artifact;
+  const { claim } = artifact;
   const counts = new Map<number, number>();
-  for (const item of artifact.items) {
-    const acquisition = acquisitionOf(item);
+  for (const review of artifact.reviews) {
+    const acquisition = acquisitionOf(review);
     if (!acquisition) continue;
-    const { state, acquiredBy } = item;
+    const { state, acquiredBy } = review;
     const { receipt } = acquisition;
     const size = (counts.get(receipt) ?? 0) + 1;
     if (
-      !attempt ||
-      acquisition.attempt !== attempt.id ||
-      acquiredBy !== attempt.id ||
-      !issued(receipt, attempt.receiptCount) ||
+      !claim ||
+      acquisition.claim !== claim.id ||
+      acquiredBy !== claim.id ||
+      !issued(receipt, claim.receiptCount) ||
       size > LIMITS.feedbackPerReceipt ||
       (state.kind === 'blocked' && state.humanRequired)
     )
@@ -102,8 +106,11 @@ export function validReceiptReferences(artifact: Artifact) {
   return true;
 }
 
-export function processingItems(artifact: Artifact, acquisition?: Acquisition) {
-  return artifact.items
+export function processingReviews(
+  artifact: Artifact,
+  acquisition?: Acquisition,
+) {
+  return artifact.reviews
     .values()
     .filter(
       ({ state }) =>
@@ -114,11 +121,11 @@ export function processingItems(artifact: Artifact, acquisition?: Acquisition) {
 }
 
 export function hasUnfinishedReceipts(artifact: Artifact) {
-  return !processingItems(artifact).next().done;
+  return !processingReviews(artifact).next().done;
 }
 
-export function hasPendingItems(artifact: Artifact) {
-  return artifact.items
+export function hasPendingReviews(artifact: Artifact) {
+  return artifact.reviews
     .values()
     .some(
       ({ state }) => state.kind === 'queued' || state.kind === 'processing',
@@ -126,12 +133,12 @@ export function hasPendingItems(artifact: Artifact) {
 }
 
 function acquired(
-  lifecycle: ItemLifecycle,
+  lifecycle: ReviewLifecycle,
   acquisition: Acquisition,
-): ItemLifecycle {
+): ReviewLifecycle {
   return {
     ...lifecycle,
-    acquiredBy: acquisition.attempt,
+    acquiredBy: acquisition.claim,
     state: { kind: 'processing', acquisition },
   };
 }
@@ -139,7 +146,7 @@ function acquired(
 function processingReceipts(artifact: Artifact) {
   return [
     ...new Set(
-      artifact.items
+      artifact.reviews
         .values()
         .flatMap(({ state }) =>
           state.kind === 'processing' ? [state.acquisition.receipt] : [],
@@ -149,10 +156,10 @@ function processingReceipts(artifact: Artifact) {
 }
 
 function relinquish(
-  lifecycle: ItemLifecycle,
+  lifecycle: ReviewLifecycle,
   replacement: string | undefined,
   receipts: ReadonlyMap<number, number>,
-): ItemLifecycle {
+): ReviewLifecycle {
   const { state } = lifecycle;
   if (state.kind === 'blocked') {
     const { acquisition: _, ...block } = state;
@@ -161,16 +168,16 @@ function relinquish(
   if (state.kind !== 'processing') return lifecycle;
   if (replacement !== undefined) {
     const receipt = receipts.get(state.acquisition.receipt)!;
-    return acquired(lifecycle, { attempt: replacement, receipt });
+    return acquired(lifecycle, { claim: replacement, receipt });
   }
   return { ...lifecycle, state: { kind: 'queued' } };
 }
 
 export function release(
   artifact: Artifact,
-  { attempt, replacement }: WriteOf<'release'>,
+  { claim, replacement }: WriteOf<'release'>,
 ) {
-  attemptOf(artifact, attempt);
+  requireAgentClaim(artifact, claim);
   const receipts = new Map(
     replacement === undefined
       ? []
@@ -179,22 +186,22 @@ export function release(
           index + 1,
         ]),
   );
-  const ids = artifact.items
+  const ids = artifact.reviews
     .values()
-    .filter((item) => acquisitionOf(item) !== undefined)
+    .filter((review) => acquisitionOf(review) !== undefined)
     .map(({ id }) => id);
-  const next = updateItems(artifact, ids, (lifecycle) =>
+  const next = updateReviews(artifact, ids, (lifecycle) =>
     relinquish(lifecycle, replacement, receipts),
   );
   return replacement === undefined
-    ? { ...next, attempt: undefined }
-    : assignAttempt(next, replacement, receipts.size);
+    ? { ...next, claim: undefined }
+    : assignAgentClaim(next, replacement, receipts.size);
 }
 
 export function take(artifact: Artifact, resume: boolean) {
-  const attempt = artifact.attempt;
-  ensure(attempt, 'No active processing attempt', 'STALE_ATTEMPT');
-  const queued = artifact.items
+  const claim = artifact.claim;
+  ensure(claim, 'No active agent claim', 'STALE_CLAIM');
+  const queued = artifact.reviews
     .values()
     .filter(({ state }) => state.kind === 'queued')
     .take(LIMITS.feedbackPerReceipt)
@@ -202,22 +209,22 @@ export function take(artifact: Artifact, resume: boolean) {
   if (!queued.length)
     return {
       artifact,
-      attempt: attempt.id,
+      claim: claim.id,
       receipt: resume ? processingReceipts(artifact)[0] : undefined,
     };
-  const receipt = attempt.receiptCount + 1;
+  const receipt = claim.receiptCount + 1;
   ensure(Number.isSafeInteger(receipt), 'Receipt limit reached');
-  const acquiredItems = updateItems(
+  const acquiredReviews = updateReviews(
     artifact,
     queued.map(({ id }) => id),
-    (lifecycle) => acquired(lifecycle, { attempt: attempt.id, receipt }),
+    (lifecycle) => acquired(lifecycle, { claim: claim.id, receipt }),
   );
   return {
     artifact: {
-      ...acquiredItems,
-      attempt: { ...attempt, receiptCount: receipt },
+      ...acquiredReviews,
+      claim: { ...claim, receiptCount: receipt },
     },
     receipt,
-    attempt: attempt.id,
+    claim: claim.id,
   };
 }

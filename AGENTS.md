@@ -23,7 +23,7 @@ Follow the [architecture principles](docs/principles.md). Read them before you c
 - Keep the transport free of review kinds.
 - The server stores `data` as JSON. It checks the envelope and the limits only.
 - Include the target and the revision in each interaction. Never reassign stale input.
-- Keep active work, expire Completed items under the retention setting, and retain Failed and Withdrawn items until explicit cleanup.
+- Keep active work. Expire Completed reviews under the retention setting. Retain Failed and Withdrawn reviews until explicit cleanup.
 - Never serialize a running application's DOM into source. Never send Humagent credentials to an app.
 - Follow the agent's existing permissions for consequential actions.
 

@@ -1,6 +1,6 @@
 import { DEFAULT_ERROR_CODE, LIMITS } from '@humagent/shared';
 
-import { attemptConflict } from './agent';
+import { agentClaimConflict } from './agent';
 import { JSON_MIME, PROTOCOL_CHANGED } from './wire';
 
 function rpcError(status: number, message?: string) {
@@ -8,7 +8,7 @@ function rpcError(status: number, message?: string) {
 }
 
 const errorDefinitions = {
-  ATTEMPT_CONFLICT: { status: 409, data: attemptConflict },
+  CLAIM_CONFLICT: { status: 409, data: agentClaimConflict },
   CONTENT_TYPE: rpcError(415, `Expected ${JSON_MIME}`),
   CORRUPT_ARTIFACT: rpcError(500),
   DRAFT_NOT_FOUND: rpcError(404),
@@ -22,16 +22,16 @@ const errorDefinitions = {
   INVALID_PATH: rpcError(400),
   INVALID_SELECTION: rpcError(400),
   LIMIT_REACHED: rpcError(413),
-  ITEM_NOT_FOUND: rpcError(404),
+  REVIEW_NOT_FOUND: rpcError(404),
   FINAL_CONFLICT: rpcError(409),
   NOT_WITHDRAWABLE: rpcError(409),
-  LISTENER_ACTIVE: { status: 409, data: attemptConflict },
+  LISTENER_ACTIVE: { status: 409, data: agentClaimConflict },
   NOT_FOUND: { status: 404, message: 'Not found' },
   OPERATION_CONFLICT: rpcError(409),
   PROTOCOL_MISMATCH: rpcError(409, PROTOCOL_CHANGED),
   SERVER_ACTIVE: rpcError(409),
   STALE_ACTION: rpcError(409),
-  STALE_ATTEMPT: rpcError(409),
+  STALE_CLAIM: rpcError(409),
   STALE_DRAFT: rpcError(409),
   STALE_RECEIPT: rpcError(409),
   TOO_LARGE: rpcError(413, `Body exceeds ${LIMITS.rpcBody / 1024} KiB`),

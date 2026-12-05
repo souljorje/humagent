@@ -274,9 +274,9 @@ test('the app proxy stays on the bound app and keeps Humagent credentials from i
 test('receipts fence processing and complete only their named work', async () => {
   const { source, session, client } = await openOwner('receipts.html');
   const artifact = session.artifact;
-  const take = async (attempt?: string) => {
+  const take = async (claim?: string) => {
     const last = (
-      await Array.fromAsync(await agent.wait({ source, attempt }))
+      await Array.fromAsync(await agent.wait({ source, claim }))
     ).at(-1);
     assert.ok(last?.event === 'result' && last.result.status === 'feedback');
     return last.result;
@@ -304,7 +304,7 @@ test('receipts fence processing and complete only their named work', async () =>
   const accepted = await client.send(input);
   const first = await take();
   assert.deepEqual(
-    first.items.map(({ kind }) => kind),
+    first.reviews.map(({ content }) => content.tool),
     ['instruction'],
   );
   const second = await client.send(await sendInput('Second'));
@@ -318,24 +318,24 @@ test('receipts fence processing and complete only their named work', async () =>
     refused('OPERATION_CONFLICT'),
   );
   await complete(first.receipt);
-  const current = await take(first.attempt);
-  assert.equal(current.items[0]?.submission, second.submission);
+  const current = await take(first.claim);
+  assert.equal(current.reviews[0]?.submission, second.submission);
 
   const to = '2-replacement';
-  await agent.transfer({ artifact, attempt: first.attempt, to });
+  await agent.transfer({ artifact, claim: first.claim, to });
   await assert.rejects(complete(current.receipt), refused('STALE_RECEIPT'));
   await assert.rejects(
     agent.report({
       artifact,
-      attempt: first.attempt,
+      claim: first.claim,
       receipt: current.receipt,
-      item: current.items[0]!.id,
+      review: current.reviews[0]!.id,
       state: 'failed',
     }),
-    refused('STALE_ATTEMPT'),
+    refused('STALE_CLAIM'),
   );
   const replacement = await take(to);
-  assert.equal(replacement.items[0]?.submission, second.submission);
+  assert.equal(replacement.reviews[0]?.submission, second.submission);
   await complete(replacement.receipt);
   assert.equal((await client.view({})).artifact.progress.completed, 2);
 });

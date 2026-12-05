@@ -68,7 +68,7 @@ function sourceArgument(value: string, name: string, allowArtifact = false) {
 }
 
 function openedText(opened: OpenedArtifact) {
-  return `Open this private URL in your browser:\n${opened.url}\n\nArtifact: ${opened.artifact}${opened.attempt ? '\nProcessing attempt: ' + opened.attempt : ''}\nSource: ${opened.source.value}\n\n${opened.note}`;
+  return `Open this private URL in your browser:\n${opened.url}\n\nArtifact: ${opened.artifact}${opened.claim ? '\nAgent claim: ' + opened.claim : ''}\nSource: ${opened.source.value}\n\n${opened.note}`;
 }
 
 function announce(
@@ -90,7 +90,7 @@ export async function wait(
   const request = await safe(client.wait(input));
   if (!request.isSuccess) {
     const error = request.definedError;
-    if (error?.code !== 'ATTEMPT_CONFLICT' && error?.code !== 'LISTENER_ACTIVE')
+    if (error?.code !== 'CLAIM_CONFLICT' && error?.code !== 'LISTENER_ACTIVE')
       throw request.error;
     await outputWaitConflict(
       error,

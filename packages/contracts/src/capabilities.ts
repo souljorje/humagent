@@ -24,7 +24,7 @@ import { artifactErrors, requestErrors, rpcErrors } from './errors';
 import type { ReadonlyData } from './infer';
 import {
   clarificationReply,
-  confirmationLookup,
+  confirmationResult,
   confirmReply,
   ownerSnapshot,
   reviewReply,
@@ -38,16 +38,15 @@ import {
   draftVersion,
   identifier,
   instructionVersion,
-  itemId,
-  itemState,
   operationId,
+  reviewId,
+  reviewState,
 } from './primitives';
 import { marker, reviewInput } from './review';
 
 const nonempty = () => z.string().check(z.minLength(1));
 const artifact = () => identifier.check(z.meta({ description: 'Artifact ID' }));
-const attempt = () =>
-  identifier.check(z.meta({ description: 'Processing attempt ID' }));
+const claim = () => identifier.check(z.meta({ description: 'Agent claim ID' }));
 const pageNumber = z.string().check(z.regex(/^\d{1,9}$/));
 const network = z
   .optional(z.boolean())
@@ -71,8 +70,8 @@ const waitEventSchema: Schema<WaitEvent, WaitEvent> = {
   '~standard': { version, vendor, validate },
 };
 
-const selectedItem = itemId.check(
-  z.meta({ title: 'id', description: 'Item ID' }),
+const selectedReview = reviewId.check(
+  z.meta({ title: 'id', description: 'Review ID' }),
 );
 const responseText = nonempty().check(
   z.meta({ description: 'Response text for the owner' }),
@@ -86,7 +85,7 @@ const agent = {
           description: 'HTML file, HTTP localhost app, or artifact ID',
         }),
       ),
-      attempt: z.optional(attempt()),
+      claim: z.optional(claim()),
       done: z.optional(nonempty()).check(
         z.meta({
           title: 'receipt',
@@ -107,9 +106,9 @@ const agent = {
       ...artifactErrors,
       INVALID_PATH: rpcErrors.INVALID_PATH,
       INTERRUPTED: rpcErrors.INTERRUPTED,
-      STALE_ATTEMPT: rpcErrors.STALE_ATTEMPT,
+      STALE_CLAIM: rpcErrors.STALE_CLAIM,
       STALE_RECEIPT: rpcErrors.STALE_RECEIPT,
-      ATTEMPT_CONFLICT: rpcErrors.ATTEMPT_CONFLICT,
+      CLAIM_CONFLICT: rpcErrors.CLAIM_CONFLICT,
       LISTENER_ACTIVE: rpcErrors.LISTENER_ACTIVE,
     },
   ),
@@ -124,7 +123,7 @@ const agent = {
   clean: capability(
     z.strictObject({ artifact: z.optional(artifact()) }),
     cleanResult,
-    'Remove terminal items.',
+    'Remove terminal reviews.',
     { ...requestErrors, ...artifactErrors },
   ),
   query: capability(
@@ -137,8 +136,8 @@ const agent = {
         .optional(identifier)
         .check(z.meta({ description: 'Filter by tool ID' })),
       state: z
-        .optional(itemState)
-        .check(z.meta({ description: 'Filter by item state' })),
+        .optional(reviewState)
+        .check(z.meta({ description: 'Filter by review state' })),
       limit: z
         .optional(pageNumber)
         .check(
@@ -155,11 +154,11 @@ const agent = {
   report: capability(
     z.strictObject({
       artifact: artifact(),
-      attempt: attempt(),
+      claim: claim(),
       receipt: z
         .optional(nonempty())
         .check(z.meta({ description: 'Current receipt ID' })),
-      item: selectedItem,
+      review: selectedReview,
       state: reportState.check(z.meta({ description: 'Decision to report' })),
       responseText: z
         .optional(responseText)
@@ -171,12 +170,12 @@ const agent = {
       ),
     }),
     agentView,
-    'Report a decision for one item.',
+    'Report a decision for one review.',
     {
       ...requestErrors,
       ...artifactErrors,
-      ITEM_NOT_FOUND: rpcErrors.ITEM_NOT_FOUND,
-      STALE_ATTEMPT: rpcErrors.STALE_ATTEMPT,
+      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
+      STALE_CLAIM: rpcErrors.STALE_CLAIM,
       STALE_RECEIPT: rpcErrors.STALE_RECEIPT,
       STALE_ACTION: rpcErrors.STALE_ACTION,
       FINAL_CONFLICT: rpcErrors.FINAL_CONFLICT,
@@ -185,28 +184,28 @@ const agent = {
   respond: capability(
     z.strictObject({
       artifact: artifact(),
-      attempt: attempt(),
-      item: selectedItem,
+      claim: claim(),
+      review: selectedReview,
       responseText,
     }),
     agentView,
-    'Append a text response to an acquired item.',
+    'Append a text response to an acquired review.',
     {
       ...requestErrors,
       ...artifactErrors,
-      ITEM_NOT_FOUND: rpcErrors.ITEM_NOT_FOUND,
-      STALE_ATTEMPT: rpcErrors.STALE_ATTEMPT,
+      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
+      STALE_CLAIM: rpcErrors.STALE_CLAIM,
       STALE_RECEIPT: rpcErrors.STALE_RECEIPT,
     },
   ),
   release: capability(
-    z.strictObject({ artifact: artifact(), attempt: attempt() }),
+    z.strictObject({ artifact: artifact(), claim: claim() }),
     agentView,
-    'Release a processing attempt and return unfinished work to the queue.',
+    'Release an agent claim and return unfinished work to the queue.',
     {
       ...requestErrors,
       ...artifactErrors,
-      STALE_ATTEMPT: rpcErrors.STALE_ATTEMPT,
+      STALE_CLAIM: rpcErrors.STALE_CLAIM,
     },
   ),
   rebind: capability(
@@ -228,17 +227,17 @@ const agent = {
   transfer: capability(
     z.strictObject({
       artifact: artifact(),
-      attempt: attempt(),
+      claim: claim(),
       to: identifier.check(
-        z.meta({ description: 'Replacement attempt ID from the conflict' }),
+        z.meta({ description: 'Replacement claim ID from the conflict' }),
       ),
     }),
     agentView,
-    'Transfer unfinished work to a new processing attempt.',
+    'Transfer unfinished work to a new agent claim.',
     {
       ...requestErrors,
       ...artifactErrors,
-      STALE_ATTEMPT: rpcErrors.STALE_ATTEMPT,
+      STALE_CLAIM: rpcErrors.STALE_CLAIM,
     },
   ),
   stop: capability(
@@ -286,9 +285,9 @@ const owner = {
       LIMIT_REACHED: rpcErrors.LIMIT_REACHED,
     },
   ),
-  lookupConfirmation: capability(
+  findConfirmation: capability(
     z.strictObject({ operation: operationId }),
-    confirmationLookup,
+    confirmationResult,
     'Read the acceptance reference for a Live Confirm.',
     { ...requestErrors, ...artifactErrors },
   ),
@@ -327,29 +326,29 @@ const owner = {
     },
   ),
   withdraw: capability(
-    z.strictObject({ item: itemId }),
+    z.strictObject({ review: reviewId }),
     ownerSnapshot,
-    'Withdraw a queued item before its first acquisition.',
+    'Withdraw a queued review before its first acquisition.',
     {
       ...requestErrors,
       ...artifactErrors,
-      ITEM_NOT_FOUND: rpcErrors.ITEM_NOT_FOUND,
+      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
       NOT_WITHDRAWABLE: rpcErrors.NOT_WITHDRAWABLE,
     },
   ),
   reply: capability(
     z.strictObject({
       operation: operationId,
-      item: itemId,
+      review: reviewId,
       block: blockToken,
       text: nonempty(),
     }),
     clarificationReply,
-    'Answer a human requested action and queue the same item.',
+    'Answer a human requested action and queue the same review.',
     {
       ...requestErrors,
       ...artifactErrors,
-      ITEM_NOT_FOUND: rpcErrors.ITEM_NOT_FOUND,
+      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
       STALE_ACTION: rpcErrors.STALE_ACTION,
       OPERATION_CONFLICT: rpcErrors.OPERATION_CONFLICT,
     },
@@ -357,7 +356,7 @@ const owner = {
   clearCompleted: capability(
     z.strictObject({}),
     ownerSnapshot,
-    'Clear Completed items from this artifact.',
+    'Clear Completed reviews from this artifact.',
     { ...requestErrors, ...artifactErrors },
   ),
   view: capability(

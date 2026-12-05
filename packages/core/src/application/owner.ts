@@ -8,10 +8,7 @@ import {
   watchSnapshot,
 } from '#application/artifacts/queries';
 import { reply } from '#application/feedback/clarification';
-import {
-  confirm,
-  lookupConfirmation,
-} from '#application/feedback/confirmation';
+import { confirm, findConfirmation } from '#application/feedback/confirmation';
 import {
   removeDraft,
   saveDraft,
@@ -45,7 +42,7 @@ function scoped<I, O>(
 export const owner = {
   saveDraft: scoped(saveDraft),
   confirm: scoped(confirm),
-  lookupConfirmation: scoped(lookupConfirmation),
+  findConfirmation: scoped(findConfirmation),
   removeDraft: scoped(removeDraft),
   setInstruction: scoped(setInstruction),
   send: scoped(send),

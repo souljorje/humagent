@@ -202,7 +202,7 @@ async function reconcileLive(
   earlier: OwnerInput<'confirm'>,
   view: EditorInput,
 ) {
-  const reply = await session.lookupConfirmation(earlier.operation);
+  const reply = await session.findConfirmation(earlier.operation);
   if (view.active() !== editor) throw new Error(TARGET_UNAVAILABLE);
   editor.confirmation = undefined;
   if (reply.status === OPERATION_EXPIRED) throw new Error(EXPIRED_INTENT);

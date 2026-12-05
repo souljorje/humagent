@@ -82,7 +82,7 @@ A built-in plugin lives in `apps/browser/src/plugins/<id>/index.ts`. Its object 
 - `apps/browser/src/main.ts` registers the built-in plugins.
 - Text Edit provides a trigger and an inline editor. Its `humagent.json` holds the ID, label, and guidance for the plugin and CLI.
 - The guidance says all that an agent needs to read and apply the reviews of the tool.
-- The tool IDs `comment` and `form` belong to the core: the Comment tool and page forms.
+- The tool IDs `comment`, `form`, and `instruction` belong to the core.
 - Each tool ID and each trigger belongs to one tool. The client refuses a second one.
 - A view and a custom field get an `AbortSignal`. It aborts when the view closes. Pass it to `fetch` and `addEventListener`.
 - Use `preview(changes)`, `confirm(input)`, `cancel()`, and `close()` for [plugin interactions](architecture.md#plugin-interactions).

@@ -4,27 +4,21 @@ import {
   acceptance,
   at,
   conversation,
+  draftVersion,
   identifier,
-  itemId,
   operationId,
   requestedAction,
+  reviewId,
   sourceBinding,
 } from './primitives';
-import { reviewId, wireReviewContent } from './review';
+import { wireReviewContent } from './review';
 
-export const itemEnvelope = {
-  id: itemId,
+export const acceptedReviewFields = {
+  id: reviewId,
+  draftVersion: draftVersion.shape.version,
   submission: operationId,
   conversation,
 };
-export const reviewItemFields = {
-  kind: z.literal('review'),
-  draftVersion: reviewId.draftVersion,
-};
-export const instructionItemFields = { kind: z.literal('instruction') };
-export const instructionContent = z.strictObject({
-  text: z.string().check(z.minLength(1)),
-});
 
 const processing = z.strictObject({ kind: z.literal('processing') });
 const blocked = z.strictObject({
@@ -40,7 +34,7 @@ const stableStates = [
 ] as const;
 
 export const acquisition = z.strictObject({
-  attempt: identifier,
+  claim: identifier,
   receipt: z.int().check(z.positive()),
 });
 export const storedState = z.discriminatedUnion('kind', [
@@ -54,16 +48,10 @@ const projectedState = z.discriminatedUnion('kind', [
   processing,
   blocked,
 ]);
-const projectedEnvelope = { ...itemEnvelope, state: projectedState };
 export const projectedReview = z.strictObject({
-  ...projectedEnvelope,
-  ...reviewItemFields,
+  ...acceptedReviewFields,
+  state: projectedState,
   content: wireReviewContent,
-});
-export const projectedInstruction = z.strictObject({
-  ...projectedEnvelope,
-  ...instructionItemFields,
-  content: z.partial(instructionContent),
 });
 
 export const submissionFields = {
@@ -71,4 +59,5 @@ export const submissionFields = {
   page: acceptance.shape.page,
   revision: acceptance.shape.revision,
   source: sourceBinding,
+  instruction: z.optional(z.string().check(z.minLength(1))),
 };

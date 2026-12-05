@@ -3,6 +3,7 @@ import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
 import type { DraftReview } from '@humagent/contracts/stored';
 import {
   continueChanges,
+  instructionTool,
   isSamePageReply,
   LIMITS,
   ownerContext,
@@ -15,8 +16,8 @@ import {
 import { ensure } from '#errors';
 
 import { reply } from './clarification';
-import { retainedItems } from './items';
 import {
+  ensureOperationTime,
   matchesReplay,
   priorOperation,
   pruneOperations,
@@ -27,12 +28,13 @@ import { deliveryView } from './projections';
 import { claim, release, take } from './receipts';
 import { complete, report, respond } from './reporting';
 import { clean, expire } from './retention';
+import { retainedReviews } from './review-lifecycle';
 import { equalJson, orderChanges, readReview } from './reviews';
 import {
   accept,
   acceptedReview,
   appendSubmission,
-  ensureNewItem,
+  ensureUnusedReviewId,
 } from './submissions';
 import type {
   Artifact,
@@ -68,10 +70,10 @@ export function createArtifact({
     drafts: [],
     instruction: '',
     instructionVersion: 0,
-    items: [],
+    reviews: [],
     submissions: [],
     operations: [],
-    attemptGeneration: 0,
+    claimGeneration: 0,
     changeOrder: 0,
   };
 }
@@ -113,7 +115,7 @@ function saveReview(
   previous?: DraftReview,
 ) {
   const drafts = previous
-    ? artifact.drafts.map((item) => (item === previous ? saved : item))
+    ? artifact.drafts.map((review) => (review === previous ? saved : review))
     : [...artifact.drafts, saved];
   return { ...artifact, drafts };
 }
@@ -124,9 +126,10 @@ function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
     context: { ...input.context, source: artifact.source },
   });
   if (review.relatedTo !== undefined) {
-    const original = retainedItems(artifact, at)
-      .filter((item) => item.kind === 'review')
-      .find((item) => item.id === review.relatedTo);
+    const original = retainedReviews(artifact, at).find(
+      ({ id, content }) =>
+        id === review.relatedTo && content.tool !== instructionTool.id,
+    );
     ensure(
       isSamePageReply(original?.content, review.context.page),
       'Related review must refer to an accepted review on the same page',
@@ -158,7 +161,7 @@ function saveDraft(
     ensure(review.targets.length, 'A marker requires a target');
   if (!previous) {
     text(write.id, 'Review ID', LIMITS.key);
-    ensureNewItem(artifact, write.id);
+    ensureUnusedReviewId(artifact, write.id);
     ensure(
       drafts.length < LIMITS.pending,
       DRAFT_LIMIT_REACHED,
@@ -200,7 +203,7 @@ function confirm(
       ? editReview(draft, review, previous.version)
       : captureReview(artifact, review, at);
   const id = draft?.id ?? operation;
-  if (!draft) ensureNewItem(artifact, id);
+  if (!draft) ensureUnusedReviewId(artifact, id);
   if (intent === 'save-draft')
     ensure(
       draft || artifact.drafts.length < LIMITS.pending,
@@ -234,7 +237,7 @@ function confirm(
     {
       ...next,
       drafts: draft
-        ? artifact.drafts.filter((item) => item !== draft)
+        ? artifact.drafts.filter((review) => review !== draft)
         : artifact.drafts,
     },
     {
@@ -289,6 +292,7 @@ function repeatSafe<W extends OperationWrite, O>(
   acknowledge: (artifact: Artifact, record: RecordFor<W>) => O,
 ): Transition<W, O | ProcessedOperation> {
   return (artifact, write) => {
+    ensureOperationTime(write.operation, write.at);
     const prior = priorOperation(artifact, write.operation, write.at);
     if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
     if (!prior) return run(artifact, write);
@@ -337,17 +341,17 @@ function acceptReply(
   artifact: Artifact,
   write: WriteOf<'reply'>,
 ): OutcomeOf<'reply'> {
-  const { operation: id, at, item, block } = write;
+  const { operation: id, at, review, block } = write;
   return {
     status: 'accepted',
     artifact: recordOperation(reply(artifact, write), {
       kind: 'reply',
       id,
       at,
-      item,
+      review,
       block,
     }),
-    item,
+    review,
     block,
   };
 }
@@ -377,14 +381,14 @@ const transitions: Transitions = {
   },
   confirm: { run: repeatSafe(confirm, confirmReplay) },
   reply: {
-    run: repeatSafe(acceptReply, (artifact, { item, block }) => ({
+    run: repeatSafe(acceptReply, (artifact, { review, block }) => ({
       status: 'replayed',
       artifact,
-      item,
+      review,
       block,
     })),
   },
-  claim: { run: (artifact, write) => updated(claim(artifact, write.attempt)) },
+  claim: { run: (artifact, write) => updated(claim(artifact, write.claim)) },
   take: {
     run(artifact, write) {
       const next = take(artifact, write.resume);
@@ -392,7 +396,7 @@ const transitions: Transitions = {
         ? {
             status: 'delivery',
             artifact: next.artifact,
-            delivery: deliveryView(next.artifact, next.receipt, next.attempt),
+            delivery: deliveryView(next.artifact, next.receipt, next.claim),
           }
         : { status: 'waiting', artifact: next.artifact };
     },
@@ -468,5 +472,10 @@ export function apply(
   at: number,
 ): OutcomeOf<Write['type']> {
   ensure(Number.isSafeInteger(at), 'Invalid write time');
+  if (request.type === 'saveDraft' || request.type === 'confirm')
+    ensure(
+      request.review.tool !== instructionTool.id,
+      'Only Send can accept an instruction',
+    );
   return decide(artifact, { ...request, at });
 }

@@ -47,13 +47,13 @@ A page form keeps one draft that follows its fields. The **Give feedback** butto
 
 The open composer lists your pending drafts and the agent status. Errors appear above the composer, also while it is closed. Hover a draft to highlight its target. Text edits appear as an inline diff. Form drafts show their answers.
 
-Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Sent items show their state. The detail view shows response text. A text preview stays while its review is Queued or Processing on the same revision.
+Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Sent reviews show their state. The detail view shows response text. A text preview stays while its review is Queued or Processing on the same revision.
 
 Open a review that needs your response. Choose **Reply** and type your clarification in the Comment editor. Confirm to return the same review to the agent's queue.
 
 For other sent reviews, choose **Reply with review** to add a linked Comment when the page can find its targets.
 
-Choose **Withdraw** when it appears in the review details or on the instruction row. The agent cannot acquire a Withdrawn item. Choose **Clear completed** to remove Completed items early. See [retention and cleanup](reference.md#server-and-storage).
+Choose **Withdraw** when it appears in the review details or on the instruction row. The agent cannot acquire a Withdrawn review. Choose **Clear completed** to remove Completed reviews early. See [retention and cleanup](reference.md#server-and-storage).
 
 ## Refresh and recovery
 

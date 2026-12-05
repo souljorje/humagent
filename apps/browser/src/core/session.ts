@@ -88,7 +88,7 @@ function watchMessage(value: unknown): WatchMessage | undefined {
       typeof message.artifact?.id === 'string' &&
       typeof message.artifact.instruction === 'string' &&
       Array.isArray(message.artifact.pending) &&
-      Array.isArray(message.artifact.items)
+      Array.isArray(message.artifact.reviews)
     )
       return message;
   } catch {
@@ -436,10 +436,10 @@ export function ownerSession(
     retry: () => retryNow(ownerConnection),
     view: () =>
       write(ownerConnection, (options) => safe(client.view({}, options))),
-    lookupConfirmation: async (operation: string) =>
+    findConfirmation: async (operation: string) =>
       replyValue(
         await performRequest(ownerConnection, (options) =>
-          safe(client.lookupConfirmation({ operation }, options)),
+          safe(client.findConfirmation({ operation }, options)),
         ),
       ),
     saveDraft: (input: () => OwnerInput<'saveDraft'>, current: () => boolean) =>

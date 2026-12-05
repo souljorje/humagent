@@ -12,7 +12,7 @@ const machineOutput = (json: boolean) => json || !process.stdout.isTTY;
 
 type WaitConflict = Extract<
   InferClientError<Client['wait']>,
-  { code: 'ATTEMPT_CONFLICT' | 'LISTENER_ACTIVE' }
+  { code: 'CLAIM_CONFLICT' | 'LISTENER_ACTIVE' }
 >;
 
 function shellQuote(value: string) {
@@ -35,7 +35,7 @@ async function conflictDetails(
   directory: string,
 ) {
   // The conflict schema restricts each ID to shell-safe identifier characters.
-  const { artifact, attempt } = details;
+  const { artifact, claim } = details;
   const home = [
     flagArgument(globalOptions.home.name),
     shellQuote(await realpath(directory).catch(() => directory)),
@@ -43,14 +43,14 @@ async function conflictDetails(
   return {
     ...details,
     transferCommand: recoveryCommand('transfer', artifact, [
-      flagArgument(cliFlagName('transfer', 'attempt')),
-      attempt,
+      flagArgument(cliFlagName('transfer', 'claim')),
+      claim,
       flagArgument(cliFlagName('transfer', 'to')),
       replacement,
       ...home,
     ]),
     waitCommand: recoveryCommand('wait', artifact, [
-      flagArgument(cliFlagName('wait', 'attempt')),
+      flagArgument(cliFlagName('wait', 'claim')),
       replacement,
       ...home,
     ]),

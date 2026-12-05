@@ -1,10 +1,10 @@
 export { apply, createArtifact } from './transitions';
-export { lookupConfirmation } from './operation-records';
+export { ensureOperationTime, findConfirmation } from './operation-records';
 export type { Artifact, WriteRequest } from './types';
 export { agentView, ownerView, queryView } from './projections';
 export {
-  hasPendingItems,
+  hasPendingReviews,
   hasUnfinishedReceipts,
-  nextAttemptId,
+  nextAgentClaimId,
   validReceiptReferences,
 } from './receipts';

@@ -48,27 +48,27 @@ for (const runtime of ['node', 'bun'])
       const artifact = opened.artifact;
       const { value: first } = await run('wait', artifact, '--no-open');
       assert.equal(first.artifact, artifact);
-      assert.equal(first.items[0].content.text, 'Check this.');
-      assert.equal(first.items[1].id, draft.reviewId);
+      assert.equal(first.reviews[0].content.summary.comment, 'Check this.');
+      assert.equal(first.reviews[1].id, draft.reviewId);
 
       const conflict = await run('wait', artifact, '--no-open').then(
-        () => assert.fail('Expected an attempt conflict'),
+        () => assert.fail('Expected a claim conflict'),
         ({ stdout }) => JSON.parse(stdout).error,
       );
-      const { attempt, transferCommand, waitCommand } = conflict;
-      assert.equal(conflict.code, 'ATTEMPT_CONFLICT');
-      assert.equal(attempt, first.attempt);
+      const { claim, transferCommand, waitCommand } = conflict;
+      assert.equal(conflict.code, 'CLAIM_CONFLICT');
+      assert.equal(claim, first.claim);
       const replacement = transferCommand.match(/ --to ([\w-]+) /)?.[1];
       assert.ok(replacement);
       assert.equal(
         transferCommand,
-        `humagent transfer ${artifact} --from ${attempt} --to ${replacement} --home '${home}'`,
+        `humagent transfer ${artifact} --from ${claim} --to ${replacement} --home '${home}'`,
       );
       assert.equal(
         waitCommand,
-        `humagent wait ${artifact} --attempt ${replacement} --home '${home}'`,
+        `humagent wait ${artifact} --claim ${replacement} --home '${home}'`,
       );
-      const select = ['--attempt', attempt, '--item', draft.reviewId];
+      const select = ['--claim', claim, '--review', draft.reviewId];
       await run(
         'report',
         artifact,
@@ -82,20 +82,22 @@ for (const runtime of ['node', 'bun'])
         '--response-text',
         'Which edit?',
       );
-      const blocked = (await owner.view({})).artifact.items[1]!;
+      const blocked = (await owner.view({})).artifact.reviews[1]!;
       assert.ok(blocked.state.kind === 'blocked');
       await owner.reply({
         operation: createOperationId(),
-        item: draft.reviewId,
+        review: draft.reviewId,
         block: blocked.state.block,
         text: 'Use the title.',
       });
       const resumed = (
-        await run('wait', artifact, '--attempt', attempt, '--no-open')
+        await run('wait', artifact, '--claim', claim, '--no-open')
       ).value;
-      assert.equal(resumed.items[0].id, draft.reviewId);
+      assert.equal(resumed.reviews[0].id, draft.reviewId);
       assert.deepEqual(
-        resumed.items[0].conversation.map(({ text }: { text: string }) => text),
+        resumed.reviews[0].conversation.map(
+          ({ text }: { text: string }) => text,
+        ),
         ['Which edit?', 'Use the title.'],
       );
       await run(
@@ -113,20 +115,20 @@ for (const runtime of ['node', 'bun'])
       const queried = (
         await run('query', artifact, '--tool', 'comment', '--limit', '1')
       ).value;
-      assert.equal(queried.items[0].state.kind, 'failed');
+      assert.equal(queried.reviews[0].state.kind, 'failed');
       assert.equal(queried.submissions[0].instruction, 'Check this.');
-      assert.equal(queried.items[0].content.context.revision, 'revision');
+      assert.equal(queried.reviews[0].content.context.revision, 'revision');
 
       const moved = sourceFixture(root, 'renamed.html');
       await run('rebind', artifact, '--source', moved);
       const reopened = (await run(moved, '--no-wait', '--no-open')).value;
       assert.equal(reopened.artifact, artifact);
-      const item = (await ownerClient(reopened).client.view({})).artifact
-        .items[1];
-      assert.ok(item?.kind === 'review');
-      assert.equal(item.content.context.source.value, source);
+      const review = (await ownerClient(reopened).client.view({})).artifact
+        .reviews[1];
+      assert.equal(review?.content.tool, 'comment');
+      assert.equal(review.content.context.source.value, source);
       assert.equal((await run('clean', artifact)).value.removed, 2);
-      await run('release', artifact, '--attempt', first.attempt);
+      await run('release', artifact, '--claim', first.claim);
     } finally {
       await stop();
       fs.rmSync(root, { recursive: true, force: true });
@@ -150,6 +152,7 @@ test('demo opens an editable copy, and help, version, tools, and old Node start 
     assert.deepEqual(tools.map(({ id }) => id).sort(), [
       'comment',
       'form',
+      'instruction',
       'text-edit',
     ]);
     assert.ok(tools.every(({ guidance }) => guidance.trim()));

@@ -1,5 +1,10 @@
 import type { OwnerDraft, OwnerView } from '@humagent/contracts/owner';
-import { FEEDBACK_MODES, ITEM_LABELS, LIMITS } from '@humagent/shared';
+import {
+  FEEDBACK_MODES,
+  instructionTool,
+  LIMITS,
+  REVIEW_LABELS,
+} from '@humagent/shared';
 
 import type { DraftAvailability, SendFlowView } from '#browser/core/send';
 import {
@@ -230,7 +235,7 @@ function showResults(
   setText(view.progress, `Outcomes (${total - queued - processing}/${total})`);
   const items = reviewItems(snapshot).map(
     ({ id, content: { summary }, state }, index) => {
-      const label = ITEM_LABELS[state.kind];
+      const label = REVIEW_LABELS[state.kind];
       const open = button(`${index + 1}. ${summary.title} · ${label}`);
       view.on('click', open, () => view.actions.open(id, open));
       const item = createElement('li', { className: 'result' });
@@ -238,15 +243,15 @@ function showResults(
       return item;
     },
   );
-  for (const entry of snapshot.items) {
-    if (entry.kind !== 'instruction') continue;
+  for (const entry of snapshot.reviews) {
     const { id, content, state } = entry;
-    const label = ITEM_LABELS[state.kind];
+    if (content.tool !== instructionTool.id) continue;
+    const label = REVIEW_LABELS[state.kind];
     const row = createElement('li', {
       className: 'result',
       textContent: [
-        `Instruction · ${label}`,
-        content.text,
+        `${content.summary.title} · ${label}`,
+        content.summary.comment,
         displayedResponse(entry),
       ]
         .filter(Boolean)

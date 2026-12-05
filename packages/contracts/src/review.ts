@@ -83,15 +83,12 @@ export const reviewInput = reviewFields(checkedJson);
 export const reviewContent = boundContent(reviewInput).check(
   z.refine(hasValidChangeTargets),
 );
-export const reviewId = {
-  id: draftVersion.shape.id,
-  draftVersion: draftVersion.shape.version,
-};
 export const wireReviewContent = boundContent(reviewFields(jsonValue)).check(
   z.refine(hasValidChangeTargets),
 );
 export const reviewEnvelope = {
-  ...reviewId,
+  id: draftVersion.shape.id,
+  draftVersion: draftVersion.shape.version,
   marker: z.optional(marker),
 };
 export const draftOnly = {

@@ -62,15 +62,18 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
   await sendButton(page).click();
 
   const delivery = delivered(await (await humagent.wait(source))());
-  expect(
-    delivery.items.find((item) => item.kind === 'instruction')?.content.text,
-  ).toBe('Apply these together.');
-  const reviews = Object.fromEntries(
-    delivery.items.flatMap((item) =>
-      item.kind === 'review' ? [[item.content.tool, item]] : [],
-    ),
+  expect(delivery.reviews[0].content.summary.comment).toBe(
+    'Apply these together.',
   );
-  expect(Object.keys(reviews).sort()).toEqual(['comment', 'form', 'text-edit']);
+  const reviews = Object.fromEntries(
+    delivery.reviews.map((review) => [review.content.tool, review]),
+  );
+  expect(Object.keys(reviews).sort()).toEqual([
+    'comment',
+    'form',
+    'instruction',
+    'text-edit',
+  ]);
   expect(reviews.comment.content.summary.comment).toBe('Make these match.');
   expect(reviews.comment.content.targets.map(({ text }) => text)).toEqual([
     'Ship your next idea faster.',
@@ -85,17 +88,17 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
     notes: 'Latest note',
   });
 
-  const report = (item: string, state: string, response: string) =>
+  const report = (review: string, state: string, response: string) =>
     humagent
       .run(
         'report',
         opened.artifact,
-        '--attempt',
-        delivery.attempt,
+        '--claim',
+        delivery.claim,
         '--receipt',
         delivery.receipt,
-        '--item',
-        item,
+        '--review',
+        review,
         '--state',
         state,
         '--response-text',
@@ -126,9 +129,9 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
   await expect(reply).toBeHidden();
 
   await expect(results.getByRole('button', { name: /Blocked/ })).toHaveCount(0);
-  const receive = await humagent.wait(source, '--attempt', delivery.attempt);
+  const receive = await humagent.wait(source, '--claim', delivery.claim);
   const next = delivered(await receive());
-  expect(next.items[0]).toMatchObject({
+  expect(next.reviews[0]).toMatchObject({
     id: reviews['text-edit'].id,
     conversation: [
       { kind: 'response', text: 'Which wording?' },
@@ -143,10 +146,10 @@ test('one Send delivers a comment on two elements, a text edit, form answers, an
   await sendButton(page).click();
   const related = delivered(
     await (
-      await humagent.wait(source, '--attempt', delivery.attempt)
+      await humagent.wait(source, '--claim', delivery.claim)
     )(),
   );
-  expect(related.items[0]?.content).toMatchObject({
+  expect(related.reviews[0]?.content).toMatchObject({
     relatedTo: reviews.comment.id,
     targets: [{ id: 'mock-headline' }, { text: cta }],
   });
@@ -189,21 +192,18 @@ test('Live mode survives reload and restart, while forms and instructions wait f
   await openComposer(page);
   const live = delivered(await (await humagent.wait(opened.artifact))());
   expect(live.submissions[0].instruction).toBeUndefined();
-  expect(live.items.map(({ content }) => content)).toMatchObject([
+  expect(live.reviews.map(({ content }) => content)).toMatchObject([
     { tool: 'text-edit' },
   ]);
 
   const receive = await humagent.wait(opened.artifact, '--done', live.receipt);
   await sendButton(page).click();
-  const { items } = delivered(await receive());
-  expect(items.find((item) => item.kind === 'instruction')?.content.text).toBe(
-    'Use these answers.',
-  );
-  expect(
-    items.some(
-      (item) => item.kind === 'review' && item.content.tool === 'form',
-    ),
-  ).toBe(true);
+  const { reviews } = delivered(await receive());
+  expect(reviews.map(({ content }) => content)).toMatchObject([
+    { tool: 'instruction', summary: { comment: 'Use these answers.' } },
+    { tool: 'comment', summary: { comment: 'Keep this draft.' } },
+    { tool: 'form' },
+  ]);
 
   await humagent.stop();
   await humagent.open(['demo']);
@@ -244,9 +244,7 @@ test('a source change reloads the page after an open editor closes, a draft whos
   await sendButton(page).click();
   const delivery = delivered(await receive());
   expect(
-    delivery.items.flatMap((item) =>
-      item.kind === 'review' ? [item.content.summary.comment] : [],
-    ),
+    delivery.reviews.map((review) => review.content.summary.comment),
   ).toEqual(['This element stays.']);
   await expect(gone.getByText('Not found on this page')).toBeVisible();
 });
@@ -269,7 +267,7 @@ test('a draft on a local app, served through the proxy, reaches the agent', asyn
     await comment(page, 'Rename the app.', '#app-title');
     const receive = await humagent.wait(source);
     await sendButton(page).click();
-    const [review] = delivered(await receive()).items;
+    const [review] = delivered(await receive()).reviews;
     expect(review.content).toMatchObject({
       context: { page: source.replace('127.0.0.1', 'localhost') },
       summary: { comment: 'Rename the app.' },

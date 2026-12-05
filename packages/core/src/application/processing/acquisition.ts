@@ -1,5 +1,5 @@
 import type {
-  AttemptConflict,
+  AgentClaimConflict,
   OpenedArtifact,
   WaitResult,
 } from '@humagent/contracts/agent';
@@ -20,8 +20,12 @@ import type {
   Waiter,
   WaitSignal,
 } from '#application/ports';
-import { type Artifact, hasUnfinishedReceipts, nextAttemptId } from '#artifact';
-import { ensure, INACTIVE_ATTEMPT, OperationError } from '#errors';
+import {
+  type Artifact,
+  hasUnfinishedReceipts,
+  nextAgentClaimId,
+} from '#artifact';
+import { ensure, INACTIVE_CLAIM, OperationError } from '#errors';
 
 export interface Wait {
   readonly opened?: OpenedArtifact;
@@ -66,35 +70,35 @@ function completeReceipt(
   }).artifact;
 }
 
-function checkExplicitAttempt(current: string | undefined, attempt?: string) {
+function checkExplicitClaim(current: string | undefined, claim?: string) {
   ensure(
-    attempt === undefined || attempt === current,
-    INACTIVE_ATTEMPT,
-    'STALE_ATTEMPT',
+    claim === undefined || claim === current,
+    INACTIVE_CLAIM,
+    'STALE_CLAIM',
   );
 }
 
 function checkWait(
   ports: ApplicationPorts,
   artifact: Artifact,
-  attempt?: string,
+  claim?: string,
 ) {
-  const current = artifact.attempt?.id;
-  checkExplicitAttempt(current, attempt);
+  const current = artifact.claim?.id;
+  checkExplicitClaim(current, claim);
   if (!current) return;
   const waiting = !!ports.waiters.current(artifact.id);
-  if (attempt && !waiting) return;
-  const replacement = nextAttemptId(artifact, ports.ids.next());
-  const data: AttemptConflict = {
+  if (claim && !waiting) return;
+  const replacement = nextAgentClaimId(artifact, ports.ids.next());
+  const data: AgentClaimConflict = {
     artifact: artifact.id,
-    attempt: current,
+    claim: current,
     unfinishedReceipts: hasUnfinishedReceipts(artifact),
     waiting,
     replacement,
   };
   throw new OperationError(
-    attempt ? 'LISTENER_ACTIVE' : 'ATTEMPT_CONFLICT',
-    `Processing attempt ${current} owns artifact ${artifact.id}. ` +
+    claim ? 'LISTENER_ACTIVE' : 'CLAIM_CONFLICT',
+    `Agent claim ${current} owns artifact ${artifact.id}. ` +
       `Unfinished receipts: ${data.unfinishedReceipts}. Active wait: ${waiting}.`,
     data,
   );
@@ -122,16 +126,16 @@ function afterOpen(
 async function openOnly(
   ports: ApplicationPorts,
   artifact: Artifact,
-  attempt: string | undefined,
+  claim: string | undefined,
   signal: WaitSignal,
   target?: SourceTarget,
 ): Promise<Wait> {
-  checkExplicitAttempt(artifact.attempt?.id, attempt);
+  checkExplicitClaim(artifact.claim?.id, claim);
   const page = await ports.pages.open(artifact);
   const current = afterOpen(ports, artifact, signal);
   if (!current)
     return resultOf({ status: 'interrupted', artifact: artifact.id });
-  checkExplicitAttempt(current.attempt?.id, attempt);
+  checkExplicitClaim(current.claim?.id, claim);
   const opened = page.opened(target?.entry);
   return { opened, result: Promise.resolve({ ...opened, status: 'opened' }) };
 }
@@ -145,15 +149,15 @@ function interrupt(ports: ApplicationPorts, id: string, waiter: Waiter) {
 function startListening(
   ports: ApplicationPorts,
   artifact: Artifact,
-  attempt: string | undefined,
+  claim: string | undefined,
   signal: WaitSignal,
   opened?: OpenedArtifact,
 ): Wait {
   const { id } = artifact;
-  const activeAttempt = attempt ?? nextAttemptId(artifact, ports.ids.next());
+  const activeClaim = claim ?? nextAgentClaimId(artifact, ports.ids.next());
   const { artifact: current } = change(ports, artifact, {
     type: 'claim',
-    attempt: activeAttempt,
+    claim: activeClaim,
   });
   const waiter = ports.waiters.reserve(id, signal, (waiting) =>
     interrupt(ports, id, waiting),
@@ -161,7 +165,7 @@ function startListening(
   publish(ports, current);
   deliver(ports, current, true);
   return {
-    opened: opened && { ...opened, attempt: activeAttempt },
+    opened: opened && { ...opened, claim: activeClaim },
     result: waiter.result,
   };
 }
@@ -169,21 +173,20 @@ function startListening(
 async function listen(
   ports: ApplicationPorts,
   artifact: Artifact,
-  input: Pick<AgentInput<'wait'>, 'attempt' | 'done'>,
+  input: Pick<AgentInput<'wait'>, 'claim' | 'done'>,
   signal: WaitSignal,
   target?: SourceTarget,
 ): Promise<Wait> {
-  const attempt =
-    input.attempt ?? (input.done ? artifact.attempt?.id : undefined);
-  if (!input.done) checkWait(ports, artifact, attempt);
+  const claim = input.claim ?? (input.done ? artifact.claim?.id : undefined);
+  if (!input.done) checkWait(ports, artifact, claim);
 
   const page = await ports.pages.open(artifact);
   const latest = afterOpen(ports, artifact, signal);
   if (!latest)
     return resultOf({ status: 'interrupted', artifact: artifact.id });
-  checkWait(ports, latest, attempt);
+  checkWait(ports, latest, claim);
   const opened = page.opened(target?.entry);
-  return startListening(ports, latest, attempt, signal, opened);
+  return startListening(ports, latest, claim, signal, opened);
 }
 
 function waitForArtifact(
@@ -194,19 +197,19 @@ function waitForArtifact(
   target?: SourceTarget,
 ) {
   if (!active(ports, signal)) {
-    if (!target) checkExplicitAttempt(artifact.attempt?.id, input.attempt);
+    if (!target) checkExplicitClaim(artifact.claim?.id, input.claim);
     return resultOf({ status: 'interrupted', artifact: artifact.id });
   }
   const current = input.done
     ? completeReceipt(ports, artifact, {
         receipt: input.done,
-        attempt: input.attempt,
+        claim: input.claim,
       })
     : artifact;
   if (!input.openOnly) return listen(ports, current, input, signal, target);
   if (input.done)
     return resultOf({ status: 'completed', artifact: current.id });
-  return openOnly(ports, current, input.attempt, signal, target);
+  return openOnly(ports, current, input.claim, signal, target);
 }
 
 export async function wait(
@@ -229,7 +232,7 @@ export async function wait(
     ensure(active(ports, signal), 'Wait was interrupted', 'INTERRUPTED');
     artifact = ports.storage.findBySource(binding.source);
     if (!artifact) {
-      checkExplicitAttempt(undefined, input.attempt);
+      checkExplicitClaim(undefined, input.claim);
       ensure(
         !input.done,
         'Receipt is unknown for this source',

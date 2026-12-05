@@ -19,7 +19,7 @@ const presentation = {
   respond: { positional: 'artifact' },
   release: { positional: 'artifact' },
   rebind: { positional: 'artifact' },
-  transfer: { positional: 'artifact', rename: { attempt: 'from' } },
+  transfer: { positional: 'artifact', rename: { claim: 'from' } },
   stop: {},
 } satisfies {
   [K in AgentName]: CliOptions<Extract<keyof AgentInput<K>, string>>;

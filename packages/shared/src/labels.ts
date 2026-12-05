@@ -1,4 +1,4 @@
-export const ITEM_LABELS = {
+export const REVIEW_LABELS = {
   queued: 'Queued',
   processing: 'Processing',
   blocked: 'Blocked',
@@ -7,9 +7,9 @@ export const ITEM_LABELS = {
   withdrawn: 'Withdrawn',
 } as const;
 
-export const ITEM_STATES = Object.keys(
-  ITEM_LABELS,
-) as (keyof typeof ITEM_LABELS)[];
+export const REVIEW_STATES = Object.keys(
+  REVIEW_LABELS,
+) as (keyof typeof REVIEW_LABELS)[];
 export const REPORT_STATES = ['completed', 'failed', 'blocked'] as const;
 export const ACTIONS = ['human', 'external'] as const;
 

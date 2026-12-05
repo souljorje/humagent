@@ -1,26 +1,30 @@
-import type { StoredItem } from '@humagent/contracts/stored';
+import type { StoredReview } from '@humagent/contracts/stored';
 
-import { expired } from './items';
+import { expired, instructionText } from './review-lifecycle';
 import type { Artifact } from './types';
 
-function pruneItems(artifact: Artifact, remove: (item: StoredItem) => boolean) {
-  const removed = artifact.items.filter(remove);
+function pruneReviews(
+  artifact: Artifact,
+  remove: (review: StoredReview) => boolean,
+) {
+  const removed = artifact.reviews.filter(remove);
   if (!removed.length) return { artifact, removed: 0 };
   const ids = new Set(removed.map(({ id }) => id));
   const instructions = new Map<string, string>();
-  for (const item of removed)
-    if (item.kind === 'instruction' && item.state.kind !== 'withdrawn')
-      instructions.set(item.submission, item.content.text);
+  for (const review of removed) {
+    const text = instructionText(review);
+    if (text !== undefined) instructions.set(review.submission, text);
+  }
 
   const submissions = artifact.submissions.flatMap((submission) => {
-    const itemIds = submission.itemIds.filter((id) => !ids.has(id));
-    if (!itemIds.length) return [];
-    if (itemIds.length === submission.itemIds.length) return [submission];
+    const reviewIds = submission.reviewIds.filter((id) => !ids.has(id));
+    if (!reviewIds.length) return [];
+    if (reviewIds.length === submission.reviewIds.length) return [submission];
     const instruction = instructions.get(submission.id);
     return [
       {
         ...submission,
-        itemIds,
+        reviewIds,
         ...(instruction === undefined ? {} : { instruction }),
       },
     ];
@@ -29,18 +33,18 @@ function pruneItems(artifact: Artifact, remove: (item: StoredItem) => boolean) {
     removed: removed.length,
     artifact: {
       ...artifact,
-      items: artifact.items.filter(({ id }) => !ids.has(id)),
+      reviews: artifact.reviews.filter(({ id }) => !ids.has(id)),
       submissions,
     },
   };
 }
 
 export function expire(artifact: Artifact, at: number) {
-  return pruneItems(artifact, (item) => expired(item, at)).artifact;
+  return pruneReviews(artifact, (review) => expired(review, at)).artifact;
 }
 
 export function clean(artifact: Artifact, completedOnly: boolean) {
-  return pruneItems(
+  return pruneReviews(
     artifact,
     ({ state }) =>
       state.kind === 'completed' ||

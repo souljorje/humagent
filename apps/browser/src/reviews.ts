@@ -1,7 +1,6 @@
 import type {
   OwnerDraft,
-  OwnerItem,
-  OwnerReviewItem,
+  OwnerReview,
   OwnerView,
 } from '@humagent/contracts/owner';
 import type { Target } from '@humagent/contracts/review';
@@ -11,6 +10,7 @@ import {
   cloneJson,
   errorMessage,
   hasValidChangeTargets,
+  instructionTool,
 } from '@humagent/shared';
 
 import { FORM_TOOL } from '#browser/core/keyed';
@@ -55,19 +55,20 @@ function validateChange(plugin: Plugin | undefined, change: ChangeInput) {
   return { type, values: { api: pluginApi, value, oldValue } };
 }
 
-export type ReviewEntry = OwnerDraft | OwnerReviewItem;
+export type ReviewEntry = OwnerDraft | OwnerReview;
 
-function isReviewItem(item: OwnerItem): item is OwnerReviewItem {
-  return item.kind === 'review';
+function isPageReview({ content }: OwnerReview) {
+  return content.tool !== instructionTool.id;
 }
 
 export function reviewItems(artifact: OwnerView | undefined) {
-  return artifact?.items.filter(isReviewItem) ?? [];
+  return artifact?.reviews.filter(isPageReview) ?? [];
 }
 
 export function findReviewItem(artifact: OwnerView | undefined, id: string) {
-  const item = artifact?.items.find((item) => item.id === id);
-  return item && isReviewItem(item) ? item : undefined;
+  return artifact?.reviews.find(
+    (review) => review.id === id && isPageReview(review),
+  );
 }
 
 export function reviewContentOf(review: ReviewEntry) {
@@ -138,7 +139,11 @@ export function pluginRegistry(plugins: readonly Plugin[]) {
   const registry = new Map<string, Plugin>([[COMMENT_TOOL, comment]]);
   const triggers = new Map<string, string>();
   for (const plugin of plugins) {
-    if (plugin.id === FORM_TOOL || plugin.id === COMMENT_TOOL)
+    if (
+      plugin.id === FORM_TOOL ||
+      plugin.id === COMMENT_TOOL ||
+      plugin.id === instructionTool.id
+    )
       throw new Error(`The tool ID "${plugin.id}" is reserved for the core.`);
     if (registry.has(plugin.id))
       throw new Error(`Two tools use the ID "${plugin.id}".`);

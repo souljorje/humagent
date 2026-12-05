@@ -4,11 +4,11 @@ import { agentStatus, getArtifact } from '#application/artifacts/queries';
 import { persistChange, publish } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
 
-function releaseAttempt(
+function releaseAgentClaim(
   ports: ApplicationPorts,
   {
     artifact,
-    attempt,
+    claim,
     to,
   }: AgentInput<'release'> & Partial<Pick<AgentInput<'transfer'>, 'to'>>,
 ) {
@@ -17,7 +17,7 @@ function releaseAttempt(
     getArtifact(ports, artifact),
     {
       type: 'release',
-      attempt,
+      claim,
       replacement: to,
     },
   );
@@ -27,9 +27,9 @@ function releaseAttempt(
 }
 
 export function release(ports: ApplicationPorts, input: AgentInput<'release'>) {
-  return releaseAttempt(ports, {
+  return releaseAgentClaim(ports, {
     artifact: input.artifact,
-    attempt: input.attempt,
+    claim: input.claim,
   });
 }
 
@@ -37,5 +37,5 @@ export function transfer(
   ports: ApplicationPorts,
   input: AgentInput<'transfer'>,
 ) {
-  return releaseAttempt(ports, input);
+  return releaseAgentClaim(ports, input);
 }

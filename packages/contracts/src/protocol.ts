@@ -1,11 +1,10 @@
 /** The public `humagent/protocol` entry: what an agent or an integrator needs to run the agent loop and read a delivery. */
-export type { AgentState, ItemState } from './primitives';
+export type { AgentState, ReviewState } from './primitives';
 export type { Change, Context, Json, Summary, Target } from './review';
 export type {
-  AgentItem,
-  AgentReviewItem as Review,
+  AgentReview,
   AgentView,
-  AttemptConflict,
+  AgentClaimConflict,
   Delivery,
   ErrorBody,
   OpenedArtifact,
@@ -27,4 +26,4 @@ export {
   errorBody as errorBodySchema,
   waitResult as waitResultSchema,
 } from './agent';
-export { projectedReview as reviewSchema } from './item';
+export { projectedReview as reviewSchema } from './accepted-review';

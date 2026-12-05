@@ -1,4 +1,4 @@
-import type { OwnerItem } from '@humagent/contracts/owner';
+import type { OwnerReview } from '@humagent/contracts/owner';
 
 import { createElement } from '#browser/dom';
 import type { Json, Summary } from '#browser/plugin-api';
@@ -6,7 +6,7 @@ import { textDiff } from '#browser/text-diff';
 
 type Item = Summary['items'][number];
 
-export function displayedResponse({ state, conversation }: OwnerItem) {
+export function displayedResponse({ state, conversation }: OwnerReview) {
   const block = state.kind === 'blocked' ? state.block : undefined;
   return conversation.findLast(
     (entry) =>

@@ -1,20 +1,24 @@
 import { ensure } from '#errors';
 
-import { isWithdrawable, requireItem, updateItems } from './items';
+import {
+  isReviewWithdrawable,
+  requireReview,
+  updateReviews,
+} from './review-lifecycle';
 import type { Artifact, WriteOf } from './types';
 
 export function withdraw(
   artifact: Artifact,
-  { item, at }: WriteOf<'withdraw'>,
+  { review, at }: WriteOf<'withdraw'>,
 ) {
-  const entry = requireItem(artifact, item, at);
+  const entry = requireReview(artifact, review, at);
   if (entry.state.kind === 'withdrawn') return artifact;
   ensure(
-    isWithdrawable(entry),
-    'Only an item that was never acquired can be withdrawn',
+    isReviewWithdrawable(entry),
+    'Only a review that was never acquired can be withdrawn',
     'NOT_WITHDRAWABLE',
   );
-  return updateItems(artifact, [entry.id], (lifecycle) => ({
+  return updateReviews(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,
     state: { kind: 'withdrawn', at },
   }));

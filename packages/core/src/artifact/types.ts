@@ -17,7 +17,7 @@ export type ArtifactDetails = Pick<
   'id' | 'title' | 'source' | 'sessionKey' | 'createdAt'
 >;
 
-type AgentItemInput<K extends 'report' | 'respond'> = Omit<
+type AgentReviewInput<K extends 'report' | 'respond'> = Omit<
   AgentInput<K>,
   'artifact'
 > & { readonly responseId: string };
@@ -34,7 +34,7 @@ export type WriteRequest =
       readonly type: 'send';
       readonly instructionId?: string;
     } & OwnerInput<'send'>)
-  | { readonly type: 'claim'; readonly attempt: string }
+  | { readonly type: 'claim'; readonly claim: string }
   | {
       readonly type: 'take';
       readonly resume: boolean;
@@ -42,18 +42,18 @@ export type WriteRequest =
   | {
       readonly type: 'complete';
       readonly receipt: string;
-      readonly attempt?: string;
+      readonly claim?: string;
       readonly retentionMs: number;
     }
   | ({
       readonly type: 'report';
       readonly retentionMs: number;
-    } & AgentItemInput<'report'>)
-  | ({ readonly type: 'respond' } & AgentItemInput<'respond'>)
+    } & AgentReviewInput<'report'>)
+  | ({ readonly type: 'respond' } & AgentReviewInput<'respond'>)
   | ({ readonly type: 'reply' } & OwnerInput<'reply'>)
   | ({ readonly type: 'withdraw' } & OwnerInput<'withdraw'>)
   | { readonly type: 'expire' }
-  | ({ readonly type: 'release' } & Pick<AgentInput<'release'>, 'attempt'> & {
+  | ({ readonly type: 'release' } & Pick<AgentInput<'release'>, 'claim'> & {
         readonly replacement?: string;
       })
   | {
