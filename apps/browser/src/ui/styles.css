@@ -25,7 +25,7 @@
   font: var(--ha-font-overlay);
   color: var(--ha-fg);
   --ha-agent-idle: var(--ha-amber-400);
-  --ha-agent-connected: var(--ha-green-400);
+  --ha-agent-listening: var(--ha-green-400);
   --ha-agent-working: var(--ha-blue-400);
   --ha-agent-offline: var(--ha-red-400);
   --ha-bg-marker-active: color-mix(in srgb, var(--ha-smoke) 88%, transparent);
@@ -213,8 +213,8 @@
   flex-shrink: 0;
   transition: background 200ms;
 }
-.agent-dot[data-state='connected'] {
-  background: var(--ha-agent-connected);
+.agent-dot[data-state='listening'] {
+  background: var(--ha-agent-listening);
 }
 .agent-dot[data-state='working'] {
   background: var(--ha-agent-working);
@@ -348,7 +348,7 @@
   font-size: var(--ha-text-small);
 }
 
-.agent-dot[data-state='sent'] {
+.agent-dot[data-state='queued'] {
   background: var(--ha-agent-working);
 }
 .round-icon {

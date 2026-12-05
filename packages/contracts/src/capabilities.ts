@@ -11,12 +11,15 @@ import {
 import * as z from 'zod/mini';
 
 import {
-  agentView,
   cleanResult,
   queryResult,
+  rebindResult,
+  releaseResult,
   reportState,
+  reviewWriteResult,
   statusResult,
   stopResult,
+  transferResult,
   type WaitEvent,
   waitEvent,
 } from './agent';
@@ -179,7 +182,7 @@ const agent = {
         }),
       ),
     }),
-    agentView,
+    reviewWriteResult,
     'Report a decision for one review.',
     [
       'REVIEW_NOT_FOUND',
@@ -196,13 +199,13 @@ const agent = {
       review: selectedReview,
       responseText,
     }),
-    agentView,
+    reviewWriteResult,
     'Append a text response to an acquired review.',
     ['REVIEW_NOT_FOUND', 'STALE_CLAIM', 'STALE_RECEIPT'],
   ),
   release: capability(
     z.strictObject({ artifact: artifact(), claim: claim() }),
-    agentView,
+    releaseResult,
     'Release an agent claim and return unfinished work to the queue.',
     ['STALE_CLAIM'],
   ),
@@ -214,7 +217,7 @@ const agent = {
       ),
       network,
     }),
-    agentView,
+    rebindResult,
     'Bind an artifact to a new source.',
     ['INVALID_PATH'],
   ),
@@ -226,7 +229,7 @@ const agent = {
         z.meta({ description: 'Replacement claim ID from the conflict' }),
       ),
     }),
-    agentView,
+    transferResult,
     'Transfer unfinished work to a new agent claim.',
     ['STALE_CLAIM'],
   ),
@@ -271,14 +274,14 @@ const owner = {
   removeDraft: capability(
     draftVersion,
     ownerSnapshot,
-    'Remove a pending draft from the current session.',
+    'Remove a draft from the current session.',
     ['STALE_DRAFT'],
   ),
   setInstruction: capability(
     z.strictObject({ instruction: z.string(), instructionVersion: count }),
     ownerSnapshot,
     'Set the instruction for the next Send.',
-    ['STALE_DRAFT'],
+    ['STALE_INSTRUCTION'],
   ),
   send: capability(
     acceptance,

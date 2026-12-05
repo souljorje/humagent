@@ -24,6 +24,8 @@ The page server serves HTML or proxies the local app. It injects the browser cli
 
 The control origin mounts the agent router and checks the control token. Each session origin mounts the owner router and checks its session key. The proxy strips Humagent credentials from requests to the app.
 
+Owner View and Watch include drafts, the instruction for the next Send, and its version. The agent receives feedback after Send or Live Confirm.
+
 ## Source map
 
 | Path | Responsibility |
@@ -110,7 +112,7 @@ The [capability contract](../packages/contracts/src/capabilities.ts) defines eac
 | Respond | Agent | Current claim holds or held the review, or the review has an external block | Append a timed response. The review keeps its state. |
 | Report | Agent | Current claim and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. |
 | Wait with `--done` | Agent | Receipt issued to the current claim for this artifact | Complete only Processing reviews under that receipt. Acknowledge an issued receipt with no Processing reviews. |
-| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same review. Wake a registered wait. |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same review. Notify the listener. |
 | Release, transfer | Agent | Current claim | Release requeues Processing reviews. Transfer puts them in fresh receipts under the replacement claim. Both fence old receipts. |
 | Rebind | Agent | Saved artifact and valid source | Change the artifact's source binding. |
 | View, status, query | Owner or agent | Access for the requested view | Project review state and hide expired detail. |
@@ -146,7 +148,7 @@ After an uncertain Live Confirm, the next Confirm checks the operation record wi
 - The bridge authenticates the actor and checks the matched contract namespace before it reads the RPC body.
 - The owner entry point checks the session key against the actor's artifact.
 - The CLI reads parameter metadata from the contract. The server validates inputs and streams wait events through the contract.
-- Application operations use ports for storage, pages, sources, waiters, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
+- Application operations use ports for storage, pages, sources, listeners, time, and IDs. They persist the accepted transition before they notify the owner or deliver feedback.
 - `apply(artifact, write, at)` calculates a state transition. Operations load authoritative records through the storage port.
 - The artifact store shares a read cache between scans and direct reads. Each read checks the file on disk.
 - The store finds artifacts by source identity. The source port resolves file aliases and normalizes app routes. Wait checks for saved work before it validates a new binding.

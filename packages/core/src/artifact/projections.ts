@@ -29,7 +29,7 @@ import {
 import { sourceIdentity } from './sources';
 import type { Artifact, FeedbackDelivery } from './types';
 
-function reviewStateView({ state }: StoredReview): AgentReview['state'] {
+export function reviewStateView({ state }: StoredReview): AgentReview['state'] {
   if (state.kind === 'processing') return { kind: state.kind };
   if (state.kind === 'blocked') {
     const { acquisition: _, ...blocked } = state;
@@ -73,29 +73,34 @@ function agentReviewView(review: StoredReview): AgentReview {
   };
 }
 
-function progressOf(reviews: readonly StoredReview[]) {
+function progressOf(reviews: Iterable<StoredReview>) {
   const counts = Object.fromEntries(
     REVIEW_STATES.map((state) => [state, 0]),
   ) as Record<(typeof REVIEW_STATES)[number], number>;
   let needsAttention = 0;
   let waiting = 0;
+  let total = 0;
   for (const { state } of reviews) {
+    total++;
     counts[state.kind]++;
     if (state.kind === 'blocked') {
       if (state.humanRequired) needsAttention++;
       else waiting++;
     }
   }
-  return { ...counts, total: reviews.length, needsAttention, waiting };
+  return { ...counts, total, needsAttention, waiting };
+}
+
+export function artifactProgress(artifact: Artifact, at: number) {
+  return progressOf(retainedReviews(artifact, at));
 }
 
 function detailsOf(artifact: Artifact) {
-  const { id, title, createdAt, instruction } = artifact;
+  const { id, title, createdAt } = artifact;
   return {
     id,
     title,
     createdAt,
-    instruction,
     source: sourceIdentity(artifact.source),
   };
 }
@@ -128,42 +133,35 @@ export function ownerView(artifact: Artifact, at: number): OwnerView {
   const reviews = retainedReviews(artifact, at).toArray();
   return {
     ...detailsOf(artifact),
+    instruction: artifact.instruction,
     instructionVersion: artifact.instructionVersion,
     progress: progressOf(reviews),
     submissions: summarizeSubmissions(artifact, reviews),
-    pending: artifact.drafts.map(ownerDraft),
+    drafts: artifact.drafts.map(ownerDraft),
     reviews: reviews.map(ownerReviewView),
   };
 }
 
 export function projectAgentState(
   artifact: Artifact,
-  waiting: boolean,
+  listening: boolean,
 ): AgentState {
   if (hasUnfinishedReceipts(artifact)) return 'working';
-  if (hasPendingReviews(artifact)) return 'sent';
-  return waiting ? 'connected' : 'idle';
+  if (hasPendingReviews(artifact)) return 'queued';
+  return listening ? 'listening' : 'idle';
 }
 
 export function agentView(
   artifact: Artifact,
-  waiting: boolean,
+  listening: boolean,
   at: number,
 ): AgentView {
   const reviews = retainedReviews(artifact, at).toArray();
   return {
     ...detailsOf(artifact),
-    pending: artifact.drafts.map(
-      ({ id, content: { tool, summary, context } }) => ({
-        id,
-        tool,
-        summary,
-        context,
-      }),
-    ),
-    sent: summarizeSubmissions(artifact, reviews),
+    submissions: summarizeSubmissions(artifact, reviews),
     progress: progressOf(reviews),
-    agent: projectAgentState(artifact, waiting),
+    agent: projectAgentState(artifact, listening),
     ...(artifact.claim ? { claim: artifact.claim.id } : {}),
   };
 }

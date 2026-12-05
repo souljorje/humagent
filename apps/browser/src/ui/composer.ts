@@ -90,9 +90,9 @@ interface Composer {
 
 const GIVE_FEEDBACK = 'Give feedback';
 const AGENT_LABELS = {
-  idle: 'No agent connected',
-  connected: 'Agent connected',
-  sent: 'Feedback queued',
+  idle: 'No agent listening',
+  listening: 'Agent listening',
+  queued: 'Feedback queued',
   working: 'Agent working',
   offline: 'Connection unavailable',
   connecting: 'Connecting…',
@@ -309,7 +309,7 @@ export function createComposer(
   const pending = createElement('h3', { className: 'pending-count' });
   const list = createElement('ol', {
     className: 'pending',
-    ariaLabel: 'Pending drafts',
+    ariaLabel: 'Drafts',
   });
   const results = createElement('section', {
     className: 'results',
@@ -464,10 +464,10 @@ export function updateComposer(
   view.notices.hidden = !message;
   view.retry.hidden = !reconnecting;
   setText(view.message, message);
-  const drafts = snapshot?.pending ?? [];
+  const drafts = snapshot?.drafts ?? [];
   view.count.hidden = view.pending.hidden = view.list.hidden = !drafts.length;
   setText(view.count, String(drafts.length));
-  setText(view.pending, `Pending (${drafts.length})`);
+  setText(view.pending, `Drafts (${drafts.length})`);
   showResults(view, snapshot, writable);
   showRows(view, drafts, availability, writable);
   highlightRow(view);

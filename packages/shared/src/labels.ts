@@ -23,4 +23,4 @@ export const ACTIONS = ['human', 'external'] as const;
 export const FEEDBACK_MODES = ['collect', 'live'] as const;
 
 /** What the owner sees of the agent. */
-export const AGENT_STATES = ['idle', 'connected', 'sent', 'working'] as const;
+export const AGENT_STATES = ['idle', 'listening', 'queued', 'working'] as const;

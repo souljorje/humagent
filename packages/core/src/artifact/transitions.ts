@@ -154,11 +154,7 @@ function saveDraft(
   if (!previous) {
     requireBoundedText(write.id, 'Review ID', LIMITS.key);
     ensureUnusedReviewId(artifact, write.id);
-    ensure(
-      drafts.length < LIMITS.pending,
-      DRAFT_LIMIT_REACHED,
-      'LIMIT_REACHED',
-    );
+    ensure(drafts.length < LIMITS.drafts, DRAFT_LIMIT_REACHED, 'LIMIT_REACHED');
   }
   const { saved, changeOrder } = prepareReview(
     artifact,
@@ -198,7 +194,7 @@ function confirm(
   if (!draft) ensureUnusedReviewId(artifact, id);
   if (intent === 'save-draft')
     ensure(
-      draft || artifact.drafts.length < LIMITS.pending,
+      draft || artifact.drafts.length < LIMITS.drafts,
       DRAFT_LIMIT_REACHED,
       'LIMIT_REACHED',
     );
@@ -342,7 +338,7 @@ const artifactTransitions: {
     ensure(
       artifact.instructionVersion === write.instructionVersion,
       'Instruction changed while it was open',
-      'STALE_DRAFT',
+      'STALE_INSTRUCTION',
     );
     const instruction = requireBoundedText(
       write.instruction,

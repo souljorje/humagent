@@ -9,12 +9,12 @@ Support for `currententrychange` and `caretPositionFromPoint()` sets these minim
 
 Start from your agent with `/humagent ./page.html` or `/humagent http://localhost:3000`. The agent opens the page and waits for your feedback.
 
-The composer sits in the corner of the page. Its **Give feedback** button shows the agent status as a dot and counts your pending drafts. The instruction field and **Send** stay next to it.
+The composer sits in the corner of the page. Its **Give feedback** button shows the agent status as a dot and counts your drafts. The instruction field and **Send** stay next to it.
 
-- **Agent connected:** the agent waits for your feedback.
-- **Agent working:** The agent has unfinished work.
-- **Feedback queued:** The runtime accepted work for the agent.
-- **No agent connected:** No agent waits, and no work is queued.
+- **Agent listening** means the agent waits for your feedback.
+- **Agent working** means the agent has unfinished work.
+- **Feedback queued** means the runtime accepted work for the agent.
+- **No agent listening** means no agent waits and no work is queued.
 
 You can send feedback whenever the runtime is connected. The runtime keeps accepted feedback for the agent.
 
@@ -41,13 +41,13 @@ Use the **Collect** and **Live** switch in the composer. In **Collect**, the def
 
 Your browser saves the choice for each artifact. New and reloaded tabs use the saved choice. Other open tabs keep their current choice. See [mode storage](architecture.md#plugin-interactions).
 
-Type an instruction when useful. Choose **Send** to submit your pending drafts, including page form answers, with the instruction in either mode.
+Type an instruction when useful. Choose **Send** to submit your drafts, including page form answers, with the instruction in either mode.
 
 A page form keeps one draft that follows its fields. The **Give feedback** button counts it. Delete that draft in the composer to reset the form.
 
-The open composer lists your pending drafts and the agent status. Errors appear above the composer, also while it is closed. Hover a draft to highlight its target. Text edits appear as an inline diff. Form drafts show their answers.
+The open composer lists your drafts and the agent status. Errors appear above the composer, also while it is closed. Hover a draft to highlight its target. Text edits appear as an inline diff. Form drafts show their answers.
 
-Sent reviews move from **Pending** to **Outcomes**. The detail view includes reviews without markers. Sent reviews show their state. The detail view shows response text. A text preview stays while its review is Queued or Processing on the same revision.
+Sent reviews move from **Drafts** to **Outcomes**. The detail view includes reviews without markers. Sent reviews show their state. The detail view shows response text. A text preview stays while its review is Queued or Processing on the same revision.
 
 Open a review that needs your response. Choose **Reply** and type your clarification in the Comment editor. Confirm to return the same review to the agent's queue.
 

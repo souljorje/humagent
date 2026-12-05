@@ -31,11 +31,12 @@ const ownerReview = z.extend(projectedReview, {
 export type OwnerReview = Infer<typeof ownerReview>;
 
 const ownerViewObject = z.extend(artifactView, {
+  instruction: z.string(),
   instructionVersion: count,
   progress,
   submissions: z.array(submissionSummary),
   reviews: z.array(ownerReview),
-  pending: z.array(ownerDraft),
+  drafts: z.array(ownerDraft),
 });
 export interface OwnerView extends Infer<typeof ownerViewObject> {}
 const ownerView: z.ZodMiniType<OwnerView> = ownerViewObject;

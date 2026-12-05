@@ -40,7 +40,7 @@ export function start(bootstrap: OwnerBootstrap, tools: readonly Plugin[]) {
     ownerKey(),
     (snapshot) => {
       ingress.accept(snapshot);
-      forms.accept(snapshot.artifact.pending);
+      forms.accept(snapshot.artifact.drafts);
     },
   );
   const route = pageRoute(bootstrap);

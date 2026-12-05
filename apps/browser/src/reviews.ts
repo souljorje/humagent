@@ -180,7 +180,7 @@ export function reviewIngress(plugins: ReadonlyMap<string, Plugin>) {
     label: (tool: string) => plugins.get(tool)?.label ?? tool,
     accept({ artifact }: OwnerSnapshot) {
       const next = new Map<string, ReviewEntry>();
-      for (const review of [...artifact.pending, ...reviewItems(artifact)]) {
+      for (const review of [...artifact.drafts, ...reviewItems(artifact)]) {
         const old = previous.get(review.id);
         const { tool } = reviewContentOf(review);
         const shape = failures.has(tool)

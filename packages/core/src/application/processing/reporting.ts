@@ -1,8 +1,24 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
-import { agentStatus, requireArtifact } from '#application/artifacts/queries';
-import { commitArtifact } from '#application/commit';
+import { requireArtifact } from '#application/artifacts/queries';
+import { commitArtifact, committedProgress } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
+import { reviewStateView } from '#artifact/projections';
+
+function reviewWriteResult(
+  ports: ApplicationPorts,
+  { artifact, snapshot }: ReturnType<typeof commitArtifact>,
+  review: string,
+) {
+  // The write already checked expiry. A successful reply keeps the committed state.
+  const entry = artifact.reviews.find(({ id }) => id === review)!;
+  return {
+    review: entry.id,
+    state: reviewStateView(entry),
+    progress: committedProgress(ports, artifact, snapshot),
+  };
+}
+
 export function report(
   ports: ApplicationPorts,
   { artifact, ...input }: AgentInput<'report'>,
@@ -13,7 +29,7 @@ export function report(
     responseId: ports.ids.next(),
     retentionMs: ports.completedRetentionMs,
   });
-  return agentStatus(ports, result.artifact);
+  return reviewWriteResult(ports, result, input.review);
 }
 
 export function respond(
@@ -25,5 +41,5 @@ export function respond(
     ...input,
     responseId: ports.ids.next(),
   });
-  return agentStatus(ports, result.artifact);
+  return reviewWriteResult(ports, result, input.review);
 }

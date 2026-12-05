@@ -51,7 +51,7 @@ Record the artifact ID and the agent claim ID. The command prints both when it o
 Use the same data directory for every command.
 When a wait disconnects, resume with `--claim CLAIM` if the work continues.
 Read `error.code` for a failed command.
-On `CLAIM_CONFLICT` or `LISTENER_ACTIVE`, check `error.claim`, `error.unfinishedReceipts`, and `error.waiting`.
+On `CLAIM_CONFLICT` or `LISTENER_ACTIVE`, check `error.claim`, `error.unfinishedReceipts`, and `error.listening`.
 Resume your own claim if no wait is active.
 Transfer without asking only when both activity flags are false.
 Ask the user before transfer if either flag is true.
@@ -100,8 +100,14 @@ Use `--review ID` for any review, including an instruction. Use `--state complet
 Use `wait ARTIFACT --claim CLAIM` after a reply. It delivers the same review with its original context and conversation in order. Transfer moves Processing reviews to fresh receipts. Use the replacement claim and its receipts.
 
 Run `humagent release ARTIFACT --claim CLAIM` when you stop processing. Use the same data directory.
-Run `humagent status ARTIFACT --json` to check one artifact. Read its status from `artifacts[0]` in the result.
 Use `humagent rebind ARTIFACT --source NEW_SOURCE` when the user authorizes a source move.
+
+`report` and `respond` return `review`, `state`, and `progress`.
+`release` and `transfer` return `claim` and `progress`. Release returns a null claim. Transfer returns the replacement claim.
+`rebind` returns `source` and `progress`.
+
+Run `humagent status ARTIFACT --json` to check one artifact. Read its status from `artifacts[0]`.
+Run `humagent query ARTIFACT --json` to read accepted review detail.
 Use `humagent clean ARTIFACT` when the user authorizes removal of terminal reviews. The result counts the removed reviews. Completed reviews also expire under the runtime's retention setting.
 
 ## Limits

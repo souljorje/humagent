@@ -89,7 +89,7 @@ function watchMessage(value: unknown): WatchMessage | undefined {
       Number.isSafeInteger(message.version) &&
       typeof message.artifact?.id === 'string' &&
       typeof message.artifact.instruction === 'string' &&
-      Array.isArray(message.artifact.pending) &&
+      Array.isArray(message.artifact.drafts) &&
       Array.isArray(message.artifact.reviews)
     )
       return message;
@@ -366,7 +366,8 @@ function writeDraft<T extends OwnerSnapshot>(
   return enqueue(connection, async () => {
     if (current && !current()) return;
     const reply = await performRequest(connection, request);
-    if (reply.definedError?.code !== 'STALE_DRAFT')
+    const code = reply.definedError?.code;
+    if (code !== 'STALE_DRAFT' && code !== 'STALE_INSTRUCTION')
       return acceptResult(connection, reply);
     try {
       const refresh = await performRequest(connection, (options) =>

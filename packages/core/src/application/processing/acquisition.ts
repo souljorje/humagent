@@ -16,8 +16,8 @@ import {
 } from '#application/commit';
 import type {
   ApplicationPorts,
+  Listener,
   SourceTarget,
-  Waiter,
   WaitSignal,
 } from '#application/ports';
 import {
@@ -42,19 +42,19 @@ export function deliver(
   resume: boolean,
 ) {
   const { id } = artifact;
-  const waiter = ports.waiters.current(id);
-  if (!waiter) return;
+  const listener = ports.listeners.current(id);
+  if (!listener) return;
   try {
     const result = persistArtifactTransition(ports, artifact, {
       type: 'acquire',
       resume,
     });
     if (result.status === 'delivery') {
-      waiter.resolve({ ...result.delivery, artifact: id });
+      listener.resolve({ ...result.delivery, artifact: id });
       notifyWatchers(ports, result.artifact);
     }
   } catch (error) {
-    if (waiter.reject(error)) notifyWatchers(ports, artifact);
+    if (listener.reject(error)) notifyWatchers(ports, artifact);
   }
 }
 
@@ -86,20 +86,20 @@ function ensureWaitAllowed(
   const current = artifact.claim?.id;
   ensureCurrentClaim(current, claim);
   if (!current) return;
-  const waiting = !!ports.waiters.current(artifact.id);
-  if (claim && !waiting) return;
+  const listening = !!ports.listeners.current(artifact.id);
+  if (claim && !listening) return;
   const replacement = nextAgentClaimId(artifact, ports.ids.next());
   const data: AgentClaimConflict = {
     artifact: artifact.id,
     claim: current,
     unfinishedReceipts: hasUnfinishedReceipts(artifact),
-    waiting,
+    listening,
     replacement,
   };
   throw new OperationError(
     claim ? 'LISTENER_ACTIVE' : 'CLAIM_CONFLICT',
     `Agent claim ${current} owns artifact ${artifact.id}. ` +
-      `Unfinished receipts: ${data.unfinishedReceipts}. Active wait: ${waiting}.`,
+      `Unfinished receipts: ${data.unfinishedReceipts}. Listening: ${listening}.`,
     data,
   );
 }
@@ -140,8 +140,8 @@ async function openOnly(
   return { opened, result: Promise.resolve({ ...opened, status: 'opened' }) };
 }
 
-function interrupt(ports: ApplicationPorts, id: string, waiter: Waiter) {
-  if (!waiter.resolve({ status: 'interrupted', artifact: id })) return;
+function interrupt(ports: ApplicationPorts, id: string, listener: Listener) {
+  if (!listener.resolve({ status: 'interrupted', artifact: id })) return;
   const artifact = ports.storage.load(id);
   if (artifact) notifyWatchers(ports, artifact);
 }
@@ -159,15 +159,15 @@ function startListening(
     type: 'claim',
     claim: activeClaim,
   });
-  const waiter = ports.waiters.reserve(id, signal, (waiting) =>
-    interrupt(ports, id, waiting),
+  const listener = ports.listeners.reserve(id, signal, (active) =>
+    interrupt(ports, id, active),
   );
-  // Publish the saved claim with its waiter before acquisition can resolve it.
+  // Publish the saved claim with its listener before acquisition can resolve it.
   notifyWatchers(ports, current);
   deliver(ports, current, true);
   return {
     opened: opened && { ...opened, claim: activeClaim },
-    result: waiter.result,
+    result: listener.result,
   };
 }
 

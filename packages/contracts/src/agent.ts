@@ -9,10 +9,10 @@ import {
   count,
   identifier,
   progress,
+  reviewId,
   source,
   submissionSummary,
 } from './primitives';
-import { reviewContent, reviewEnvelope } from './review';
 
 export const reportState = z.enum(REPORT_STATES);
 
@@ -32,7 +32,7 @@ export const agentClaimConflict = z.strictObject({
   artifact: identifier,
   claim: identifier,
   unfinishedReceipts: z.boolean(),
-  waiting: z.boolean(),
+  listening: z.boolean(),
   replacement: identifier,
 });
 export type AgentClaimConflict = Infer<typeof agentClaimConflict>;
@@ -88,21 +88,34 @@ export type WaitResult = Infer<typeof waitResult>;
 export type WaitEvent = Infer<typeof waitEvent>;
 
 const agentViewObject = z.extend(artifactView, {
-  pending: z.array(
-    z.pick(z.object({ id: reviewEnvelope.id, ...reviewContent.shape }), {
-      id: true,
-      tool: true,
-      summary: true,
-      context: true,
-    }),
-  ),
-  sent: z.array(submissionSummary),
+  submissions: z.array(submissionSummary),
   agent: agentState,
   progress,
   claim: z.optional(z.string()),
 });
 export interface AgentView extends Infer<typeof agentViewObject> {}
 export const agentView: z.ZodMiniType<AgentView> = agentViewObject;
+
+const reviewWriteResultObject = z.strictObject({
+  review: reviewId,
+  state: projectedReview.shape.state,
+  progress,
+});
+export interface ReviewWriteResult extends Infer<
+  typeof reviewWriteResultObject
+> {}
+export const reviewWriteResult: z.ZodMiniType<ReviewWriteResult> =
+  reviewWriteResultObject;
+const releaseResultObject = z.strictObject({ claim: z.null(), progress });
+export interface ReleaseResult extends Infer<typeof releaseResultObject> {}
+export const releaseResult: z.ZodMiniType<ReleaseResult> = releaseResultObject;
+const transferResultObject = z.strictObject({ claim: identifier, progress });
+export interface TransferResult extends Infer<typeof transferResultObject> {}
+export const transferResult: z.ZodMiniType<TransferResult> =
+  transferResultObject;
+const rebindResultObject = z.strictObject({ source, progress });
+export interface RebindResult extends Infer<typeof rebindResultObject> {}
+export const rebindResult: z.ZodMiniType<RebindResult> = rebindResultObject;
 
 const artifactReadError = z.object({
   id: z.string(),

@@ -2,6 +2,7 @@ import type { WatchSnapshot } from '@humagent/contracts/owner';
 
 import { ownerSnapshot, watchSnapshot } from '#application/artifacts/queries';
 import { apply, type Artifact, type WriteRequest } from '#artifact';
+import { artifactProgress } from '#artifact/projections';
 
 import type { ApplicationPorts } from './ports';
 
@@ -52,4 +53,12 @@ export function ownerReplySnapshot(
 ) {
   if (!snapshot) return ownerSnapshot(ports, artifact);
   return { version: snapshot.version, artifact: snapshot.artifact };
+}
+
+export function committedProgress(
+  ports: Pick<ApplicationPorts, 'now'>,
+  artifact: Artifact,
+  snapshot?: WatchSnapshot,
+) {
+  return snapshot?.artifact.progress ?? artifactProgress(artifact, ports.now());
 }

@@ -39,7 +39,7 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
   requireBoundedText(page, 'Page', LIMITS.text);
   const versions = new Map(checked.map(({ id, version }) => [id, version]));
   ensure(
-    checked.length === versions.size && checked.length <= LIMITS.pending,
+    checked.length === versions.size && checked.length <= LIMITS.drafts,
     'Select each draft once',
     'INVALID_SELECTION',
   );

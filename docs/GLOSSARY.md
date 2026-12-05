@@ -45,10 +45,13 @@ Change the glossary first when a name changes.
 | port | An interface that gives an application operation access to an effect. |
 | client controller | The client code that executes owner actions and prevents conflicting commands. |
 | toolbar | The tool controls inside the compact selection editor. |
-| composer | The glass panel that shows agent activity, pending drafts, the instruction, the feedback mode, and Send. |
+| composer | The glass panel that shows agent activity, drafts, the instruction, the feedback mode, and Send. |
 | session | The owner's authenticated access to an artifact. |
 | watch | The channel that sends owner snapshots and page revision events. |
 | watcher | An owner connection that receives watch messages. |
+| listener | An open Wait request for an artifact. The runtime keeps one listener per artifact until it delivers a result or the request closes. |
+| Listening | The agent activity when an open Wait request has no work to acquire. |
+| Queued feedback | The agent activity when accepted reviews are queued for acquisition. The composer shows “Feedback queued”. |
 | owner connection (`OwnerConnection`) | The browser client's state for watch, owner requests, and the latest snapshot. |
 | session port | The TCP port of a session origin. The runtime saves the last port for each artifact. |
 | feedback | The reviews the owner sends to the agent. |

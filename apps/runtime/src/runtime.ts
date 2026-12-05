@@ -6,7 +6,7 @@ import { expireArtifacts } from '@humagent/core/cleanup';
 import type {
   ApplicationPorts,
   ArtifactStorage,
-  Waiter,
+  Listener,
   WaitSignal,
 } from '@humagent/core/ports';
 
@@ -19,7 +19,7 @@ import { completedRetentionMs } from './settings';
 
 const EXPIRY_INTERVAL = 60_000;
 
-type Registration = Waiter & {
+type Registration = Listener & {
   readonly onAbort: () => void;
 };
 
@@ -29,22 +29,22 @@ export interface Runtime {
   readonly lock: DirectoryLock;
   readonly store: ArtifactStorage;
   readonly pages: PageSessions;
-  readonly waiting: Map<string, Registration>;
+  readonly listeners: Map<string, Registration>;
   origin: string;
   listener?: Server;
   expiry?: ReturnType<typeof setInterval>;
   closing?: Promise<void>;
 }
 
-function removeWaiter(
+function removeListener(
   runtime: Runtime,
   id: string,
-  waiter: Registration,
+  listener: Registration,
   signal: WaitSignal,
 ) {
-  if (runtime.waiting.get(id) !== waiter) return false;
-  runtime.waiting.delete(id);
-  signal.removeEventListener('abort', waiter.onAbort);
+  if (runtime.listeners.get(id) !== listener) return false;
+  runtime.listeners.delete(id);
+  signal.removeEventListener('abort', listener.onAbort);
   return true;
 }
 
@@ -52,27 +52,27 @@ function reserve(
   runtime: Runtime,
   id: string,
   signal: WaitSignal,
-  onAbort: (waiter: Waiter) => void,
+  onAbort: (listener: Listener) => void,
 ) {
   const pending = Promise.withResolvers<WaitResult>();
-  const waiter: Registration = {
+  const listener: Registration = {
     result: pending.promise,
-    onAbort: () => onAbort(waiter),
+    onAbort: () => onAbort(listener),
     resolve(result) {
-      if (!removeWaiter(runtime, id, waiter, signal)) return false;
+      if (!removeListener(runtime, id, listener, signal)) return false;
       pending.resolve(result);
       return true;
     },
     reject(error) {
-      if (!removeWaiter(runtime, id, waiter, signal)) return false;
+      if (!removeListener(runtime, id, listener, signal)) return false;
       pending.reject(error);
       return true;
     },
   };
-  runtime.waiting.set(id, waiter);
-  signal.addEventListener('abort', waiter.onAbort, { once: true });
-  if (signal.aborted) waiter.onAbort();
-  return waiter;
+  runtime.listeners.set(id, listener);
+  signal.addEventListener('abort', listener.onAbort, { once: true });
+  if (signal.aborted) listener.onAbort();
+  return listener;
 }
 
 function applicationPorts(runtime: Runtime): ApplicationPorts {
@@ -89,8 +89,8 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
         resolveSource(runtime.directory, value, network),
     },
     pages: runtime.pages,
-    waiters: {
-      current: (id) => runtime.waiting.get(id),
+    listeners: {
+      current: (id) => runtime.listeners.get(id),
       reserve: (id, signal, onAbort) => reserve(runtime, id, signal, onAbort),
     },
     runtime: {
@@ -117,7 +117,7 @@ export function createRuntime(directory: string, lock: DirectoryLock) {
     token,
     store: openStore(directory),
     pages,
-    waiting: new Map(),
+    listeners: new Map(),
     origin: '',
   };
   const ports = applicationPorts(runtime);
@@ -134,7 +134,7 @@ export function createRuntime(directory: string, lock: DirectoryLock) {
 
 async function stop(runtime: Runtime) {
   clearInterval(runtime.expiry);
-  for (const waiter of runtime.waiting.values()) waiter.onAbort();
+  for (const listener of runtime.listeners.values()) listener.onAbort();
   try {
     const pages = runtime.pages.closeAllSessions();
     const listener = runtime.listener;

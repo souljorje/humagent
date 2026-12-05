@@ -49,9 +49,18 @@ A Blocked report requires `--response-text` and `--action human|external`. Human
 
 A human reply requeues the review. Use `wait` to get its next receipt. For an external block, the current claim can report by review ID without `--receipt`. The last example uses this exception.
 
-A CLI wait conflict includes `artifact`, `claim`, `unfinishedReceipts`, and `waiting` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
+A CLI Wait conflict includes `artifact`, `claim`, `unfinishedReceipts`, and `listening` in the error. Follow the [agent skill](../skills/humagent/SKILL.md) for permission to transfer. Use `transferCommand` and then `waitCommand` from the error. Each command includes the data directory.
 
 Release returns Processing reviews to Queued. Transfer moves Processing reviews to fresh receipts under the next claim. Both invalidate the old receipts. The runtime advances a generation at each claim or transfer.
+
+| Command | Result fields |
+| --- | --- |
+| `report`, `respond` | `review`, `state`, and `progress`. The state uses the same shape as in delivery and Query. |
+| `release` | `claim` is `null`, and `progress` gives the current counts. |
+| `transfer` | `claim` is the replacement claim ID, and `progress` gives the current counts. |
+| `rebind` | `source` gives the canonical `kind` and `value`, and `progress` gives the current counts. |
+
+Use Status to read the artifact summary. Use Query to read review detail.
 
 `query` returns up to 25 reviews by default. Set `--limit` to request up to 100. Pass the result's `next` as `--cursor` with the same filters. Use `--submission`, `--tool`, and `--state` to select work. Filter by `queued`, `processing`, `blocked`, `completed`, `failed`, or `withdrawn`. Query uses the same review and submission shapes as delivery. See [Feedback format](#feedback-format).
 
@@ -174,7 +183,7 @@ The client excludes disabled controls and file, password, hidden, submit, reset,
 
 ## Protocol
 
-Protocol 14 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 14`.
+Protocol 15 uses oRPC 2 over Fetch. The CLI sends POST requests to `/__humagent/rpc/agent/<operation>`. The owner client uses `/__humagent/rpc/owner/<operation>`. Both send `x-humagent-protocol: 15`.
 The runtime refuses incompatible protocol versions. If only the package version differs, run `humagent stop` with the same data directory.
 If the protocol differs, use a CLI with the server's protocol to stop it, or terminate the server process.
 Owner review inputs omit `context.source`. The runtime captures the source and preserves that capture when the owner edits a draft.
@@ -184,6 +193,7 @@ On an RPC error, `json` contains `defined`, `code`, and `message`, with optional
 Each capability [declares its errors](architecture.md#feedback-lifecycle). A declared error keeps its HTTP status, message, and data.
 Request shape validation returns `INVALID_INPUT` (HTTP 400). An undeclared failure returns `ERROR` (HTTP 500) with the message `Request failed`.
 Both Wait conflict codes return HTTP 409 and carry the replacement claim ID in `data.replacement`. The CLI uses that ID to build the recovery commands.
+An instruction save with a stale version returns `STALE_INSTRUCTION` (HTTP 409).
 The clients send each write once. Send, Confirm, and Reply use the [operation deadline](architecture.md#feedback-lifecycle).
 
 Use `cliErrorSchema` and `CliError` from `humagent/protocol` to read CLI JSON errors. The `error` object contains `code`, `message`, and any additional fields, including recovery commands.
@@ -192,10 +202,12 @@ Page and open route errors contain string fields named `error` and `message` at 
 Wait streams events over server-sent events. When a page opens, wait yields `event: 'opened'` before it yields `event: 'result'`.
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
 After the first event, an error arrives in an SSE error frame with the same error envelope. The HTTP status stays 200.
-The stream sends a keepalive while it waits. Closing the stream releases the waiter and preserves the agent claim.
+The stream sends a keepalive while it waits. Closing the stream removes the listener and preserves the agent claim.
 
-Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v14`.
-Watch and View expose accepted work in `artifact.reviews`. Report, Respond, Reply, and Withdraw take the ID in `review`. Transfer takes the current ID in `claim` and the replacement in `to`. The Transfer CLI uses `--from` and `--to`.
+Watch uses the session WebSocket at `/__humagent/watch` with subprotocol `humagent.v15`.
+Watch and View expose drafts in `artifact.drafts` and accepted work in `artifact.reviews`.
+Status exposes accepted submission summaries in `artifacts[].submissions`.
+Report, Respond, Reply, and Withdraw take the ID in `review`. Transfer takes the current ID in `claim` and the replacement in `to`. The Transfer CLI uses `--from` and `--to`.
 
 The owner capability `findConfirmation` returns the reference for an accepted Live Confirm. See [Feedback lifecycle](architecture.md#feedback-lifecycle) for result and deadline rules.
 
@@ -313,7 +325,7 @@ Targets describe rendered content, not source lines. The page finds a target aga
 2. Otherwise, remove the position parts, such as `:nth-of-type()`, from the selector. Find one element with the same text.
 3. For an HTML file, a draft of the current revision can also use positions to choose among elements with the same text. A local app's revision does not follow its DOM, so this rule does not apply to it.
 
-A target whose element is gone, or whose text changed, is missing. The composer shows **Not found on this page**. Send skips that draft, and the draft stays pending. Humagent never moves a draft to a different element.
+A target whose element is gone, or whose text changed, is missing. The composer shows **Not found on this page**. Send skips that draft. Humagent never moves a draft to a different element.
 
 A hidden target is on the page, but the app hides it. The composer shows **Hidden**, or **Hidden by another draft** when a text preview covers it. A draft from another page of a local app shows **Other page**. Send delivers hidden drafts and drafts from other pages.
 

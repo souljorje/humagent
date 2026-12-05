@@ -84,7 +84,7 @@ export function restoreKeyed(
 
 function adoptKeyed(saves: KeyedSaves, key: string) {
   const artifact = saves.session.snapshot()?.artifact;
-  const draft = artifact?.pending.find(
+  const draft = artifact?.drafts.find(
     (draft) =>
       draft.key === key &&
       draft.tool === FORM_TOOL &&
@@ -156,7 +156,7 @@ function keyedSave(
         () => ({ ...input, ...(base.value ? { previous: base.value } : {}) }),
         current,
       );
-      const saved = reply?.artifact.pending.find(
+      const saved = reply?.artifact.drafts.find(
         ({ id }) => id === reply.reviewId,
       );
       if (saved) base.value = reference(saved);

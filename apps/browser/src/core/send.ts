@@ -130,7 +130,7 @@ function blocked(flow: SendFlow) {
     !instruction(flow).trim() &&
     !session
       .snapshot()
-      ?.artifact.pending.some(({ id }) => sendable(id, flow.missing()))
+      ?.artifact.drafts.some(({ id }) => sendable(id, flow.missing()))
   )
     return 'Add a review or an instruction to send.';
 }
@@ -153,8 +153,8 @@ async function sendReady(flow: SendFlow): Promise<SendIntent | undefined> {
     throw new Error('Save or cancel your review before sending.');
   const view = session.snapshot()?.artifact;
   if (!view) return;
-  const { missing } = page.lookup(view.pending, reviewItems(view));
-  const checked = view.pending.flatMap(({ id, draftVersion: version }) =>
+  const { missing } = page.lookup(view.drafts, reviewItems(view));
+  const checked = view.drafts.flatMap(({ id, draftVersion: version }) =>
     sendable(id, missing) ? [{ id, version }] : [],
   );
   if (!checked.length && !view.instruction.trim()) return;

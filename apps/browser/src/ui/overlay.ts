@@ -699,7 +699,7 @@ function useTool(view: Overlay, plugin: Plugin) {
 function openReview(view: Overlay, id: string, source: HTMLElement) {
   const artifact = view.session.snapshot()?.artifact;
   const review =
-    artifact?.pending.find((item) => item.id === id) ??
+    artifact?.drafts.find((item) => item.id === id) ??
     findReviewItem(artifact, id);
   if (!review || protectInput(view)) return;
   if (view.open() && !closePanel(view, false)) return;
@@ -776,13 +776,13 @@ function canEditReview(view: Overlay, plugin: Plugin, draft: OwnerDraft) {
 
 function editSelection(view: Overlay, review: ReviewEntry) {
   const artifact = view.session.snapshot()?.artifact;
-  const draft = artifact?.pending.find(({ id }) => review.id === id);
+  const draft = artifact?.drafts.find(({ id }) => review.id === id);
   const plugin = draft && view.plugins.get(draft.tool);
   if (!artifact || !draft || !plugin || !canEditReview(view, plugin, draft))
     return;
   const selections = view.page.selections(
     draft,
-    artifact.pending,
+    artifact.drafts,
     reviewItems(artifact),
     plugin.target === 'text',
   );
@@ -1011,7 +1011,7 @@ function updateBoxes(view: Overlay) {
 
 function updatePage(view: Overlay, measure: boolean) {
   const artifact = view.session.snapshot()?.artifact;
-  const pending = artifact?.pending ?? [];
+  const pending = artifact?.drafts ?? [];
   const sent = reviewItems(artifact);
   if (view.cursor && !selecting(view)) clearCursor(view);
   const editor = view.open();

@@ -78,7 +78,7 @@ export const busy = (editor: DraftEditor) =>
 export function draftIsPending(session: OwnerState, { draft }: DraftEditor) {
   return (
     !draft ||
-    session.snapshot()?.artifact.pending.some(({ id }) => id === draft.id)
+    session.snapshot()?.artifact.drafts.some(({ id }) => id === draft.id)
   );
 }
 
@@ -192,7 +192,7 @@ async function saveConfirmation(
   }
   // Keep the accepted draft context so the editor can switch to its read-only review.
   editor.draft =
-    artifact.pending.find(({ id }) => id === reply.reviewId) ??
+    artifact.drafts.find(({ id }) => id === reply.reviewId) ??
     findReviewItem(artifact, reply.reviewId);
 }
 
@@ -321,7 +321,7 @@ export async function removeDraft(
     if (editor && staleDraft(cause)) {
       const latest = session
         .snapshot()
-        ?.artifact.pending.find(({ id }) => id === draft.id);
+        ?.artifact.drafts.find(({ id }) => id === draft.id);
       if (latest) editor.draft = latest;
     }
     showWriteError(session, cause);

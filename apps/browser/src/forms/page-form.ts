@@ -274,7 +274,7 @@ function onFormEvent(binding: Binding, event: Event) {
     event.stopImmediatePropagation();
   }
   const { route, saves, records } = binding;
-  syncRoute(binding, saves.session.snapshot()?.artifact.pending);
+  syncRoute(binding, saves.session.snapshot()?.artifact.drafts);
   const context = route.context();
   const record: FormRecord = records.get(key) ?? { edited: new Set() };
   records.set(key, record);
@@ -394,7 +394,7 @@ export function bindPageForms(saves: KeyedSaves, route: PageRoute) {
       reconcileMutations(binding, records, added, false);
   });
   route.watch(() => {
-    if (syncRoute(binding, saves.session.snapshot()?.artifact.pending))
+    if (syncRoute(binding, saves.session.snapshot()?.artifact.drafts))
       reconcileMutations(binding, [], new Map(), true);
   });
   return {

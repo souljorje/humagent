@@ -28,19 +28,19 @@ export interface WaitSignal {
   removeEventListener(type: 'abort', listener: () => void): void;
 }
 
-export interface Waiter {
+export interface Listener {
   readonly result: Promise<WaitResult>;
   resolve(result: WaitResult): boolean;
   reject(error: unknown): boolean;
 }
 
-export interface Waiters {
-  current(id: string): Waiter | undefined;
+export interface Listeners {
+  current(id: string): Listener | undefined;
   reserve(
     id: string,
     signal: WaitSignal,
-    onAbort: (waiter: Waiter) => void,
-  ): Waiter;
+    onAbort: (listener: Listener) => void,
+  ): Listener;
 }
 
 export interface SourceBinding {
@@ -86,7 +86,7 @@ export interface ApplicationPorts {
   readonly storage: ArtifactStorage;
   readonly pages: Pages;
   readonly sources: Sources;
-  readonly waiters: Waiters;
+  readonly listeners: Listeners;
   readonly ids: Ids;
   readonly runtime: RuntimeControl;
   now(): number;

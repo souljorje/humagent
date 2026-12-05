@@ -87,7 +87,6 @@ export const artifactView = z.object({
   id: identifier,
   title: z.string(),
   createdAt: z.number(),
-  instruction: z.string(),
   source,
 });
 export const progress = z.object({
