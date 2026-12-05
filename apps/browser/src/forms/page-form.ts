@@ -1,6 +1,6 @@
 import type { OwnerDraft } from '@humagent/contracts/owner';
 import type { Json, ObjectValue } from '@humagent/contracts/review';
-import { isObjectValue } from '@humagent/shared';
+import { isPlainObject, isString } from '@humagent/shared';
 
 import {
   FORM_TOOL,
@@ -92,14 +92,13 @@ function showFailures(binding: Binding) {
 
 export function isPageFormAnswers(data: Json | undefined): data is ObjectValue {
   return (
-    isObjectValue(data) &&
+    isPlainObject(data) &&
     Object.values(data).every(
       (value) =>
         value === null ||
         typeof value === 'string' ||
         typeof value === 'boolean' ||
-        (Array.isArray(value) &&
-          value.every((item) => typeof item === 'string')),
+        (Array.isArray(value) && value.every(isString)),
     )
   );
 }
@@ -115,11 +114,11 @@ function readSnapshot(drafts: readonly OwnerDraft[], page: string) {
       !isPageFormAnswers(data)
     )
       continue;
-    const metadata = isObjectValue(local) ? local.formPartitions : undefined;
+    const metadata = isPlainObject(local) ? local.formPartitions : undefined;
     saved.set(key, {
       draft,
       values: data,
-      partitions: isObjectValue(metadata) ? metadata : undefined,
+      partitions: isPlainObject(metadata) ? metadata : undefined,
     });
   }
   return saved;

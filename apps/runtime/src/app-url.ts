@@ -1,4 +1,5 @@
 import { ensure } from '@humagent/core/errors';
+import { attempt } from '@humagent/shared';
 
 import { hasControlCharacter, requireEntryPath } from './http/paths';
 
@@ -27,11 +28,8 @@ export const requireAppUrl = (value: string) => parseAppUrl(value).url;
 
 /** Apply the loopback rule. Return nothing when the value breaks it. */
 export function findAppUrl(value: string): URL | undefined {
-  try {
-    return requireAppUrl(value);
-  } catch {
-    return undefined;
-  }
+  const [, url] = attempt(() => requireAppUrl(value));
+  return url;
 }
 
 /** Read the artifact source, entry path, and configured Host from one URL. */

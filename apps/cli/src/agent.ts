@@ -18,7 +18,7 @@ import {
   runtimeVersion,
   version,
 } from '@humagent/runtime/version';
-import { errorMessage, isArtifactId } from '@humagent/shared';
+import { attempt, isArtifactId } from '@humagent/shared';
 
 import { openBrowser } from './browser';
 import { ensure } from './errors';
@@ -43,16 +43,14 @@ const REPLY_TIMEOUT = 65000;
 function sourceArgument(value: string, name: string, allowArtifact = false) {
   if (allowArtifact && isArtifactId(value)) return value;
   if (isUrl(value)) {
-    try {
-      requireAppUrl(value);
-      return value;
-    } catch (error) {
+    const [error] = attempt(() => requireAppUrl(value));
+    if (error)
       invalidArgument(
         name,
         value,
-        `a valid localhost app URL. ${errorMessage(error)}`,
+        `a valid localhost app URL. ${error.message}`,
       );
-    }
+    return value;
   }
   if (!isHtml(value))
     invalidArgument(

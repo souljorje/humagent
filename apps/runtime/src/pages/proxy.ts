@@ -17,6 +17,7 @@ import {
   WEBSOCKET_PROTOCOL_HEADER,
 } from '@humagent/contracts/wire';
 import { ensure, OperationError } from '@humagent/core/errors';
+import { attempt } from '@humagent/shared';
 
 import { findAppUrl, requireAppUrl } from '#runtime/app-url';
 import type { DocumentAssets } from '#runtime/assets';
@@ -229,13 +230,8 @@ function decodeDocument(bytes: Buffer, charset: string | null) {
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) charset = 'utf-16be';
   else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     charset = 'utf-8';
-  let decoder: TextDecoder;
-  try {
-    decoder = new TextDecoder(charset ?? 'utf-8');
-  } catch {
-    decoder = new TextDecoder();
-  }
-  return decoder.decode(bytes);
+  const [, decoder] = attempt(() => new TextDecoder(charset ?? 'utf-8'));
+  return (decoder ?? new TextDecoder()).decode(bytes);
 }
 
 function mediaType(response: IncomingMessage) {

@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 
 import { RESERVED_PATH } from '@humagent/contracts/wire';
 import { ensure, OperationError } from '@humagent/core/errors';
+import { attempt } from '@humagent/shared';
 
 export function hasControlCharacter(value: string) {
   for (const char of value) if (char < ' ' || char === '\x7f') return true;
@@ -26,11 +27,9 @@ function parsePath(route: string): RequestPath {
     'Expected an absolute path',
     'INVALID_PATH',
   );
-  try {
-    return { route, decoded: decodeURIComponent(raw) };
-  } catch {
-    throw new OperationError('INVALID_PATH', 'Invalid URL encoding');
-  }
+  const [error, decoded] = attempt(() => decodeURIComponent(raw));
+  if (error) throw new OperationError('INVALID_PATH', 'Invalid URL encoding');
+  return { route, decoded };
 }
 
 /** Refuse segments that could leave a served directory. The app proxy skips this check. */

@@ -1,5 +1,7 @@
+export * from './attempt';
 export * from './changes';
 export * from './errors';
+export * from './is';
 export * from './json';
 export * from './labels';
 export * from './limits';

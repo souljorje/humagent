@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { type StoredPorts, storedPorts } from '@humagent/contracts/local';
+import { attempt } from '@humagent/shared';
 
 import { writeJson } from '#runtime/storage';
 
@@ -14,14 +15,10 @@ const portsFile = (home: string) => path.join(home, 'ports.json');
 
 /** Read the saved ports. Ignore a missing or invalid file. */
 export function readPorts(home: string): Map<string, number> {
-  try {
-    const parsed = storedPorts.safeParse(
-      JSON.parse(fs.readFileSync(portsFile(home), 'utf8')),
-    );
-    return new Map(parsed.success ? Object.entries(parsed.data) : []);
-  } catch {
-    return new Map();
-  }
+  const [error, parsed] = attempt(() =>
+    storedPorts.safeParse(JSON.parse(fs.readFileSync(portsFile(home), 'utf8'))),
+  );
+  return new Map(error || !parsed.success ? [] : Object.entries(parsed.data));
 }
 
 /** Save the ports. A failed write only loses the reuse. */

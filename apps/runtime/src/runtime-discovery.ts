@@ -10,6 +10,7 @@ import {
   type ServerRecord,
 } from '@humagent/contracts/local';
 import { ensure } from '@humagent/core/errors';
+import { attempt } from '@humagent/shared';
 
 import { writeJson } from './storage';
 
@@ -20,14 +21,10 @@ export function readRecord(directory: string) {
 }
 
 function readRecordFile(file: string): DirectoryRecord | null {
-  try {
-    const parsed = directoryRecord.safeParse(
-      JSON.parse(fs.readFileSync(file, 'utf8')),
-    );
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  const [error, parsed] = attempt(() =>
+    directoryRecord.safeParse(JSON.parse(fs.readFileSync(file, 'utf8'))),
+  );
+  return error || !parsed.success ? null : parsed.data;
 }
 /** The runtime's hold on its private data directory. */
 export interface DirectoryLock {
@@ -36,13 +33,10 @@ export interface DirectoryLock {
 }
 
 function isProcessAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw error;
-  }
+  const [error] = attempt(() => process.kill(pid, 0));
+  if (!error) return true;
+  if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+  throw error;
 }
 
 /** Check every 50 ms while `condition` holds, for at most 5 s. */
@@ -69,22 +63,17 @@ export async function waitForUnlock(directory: string, pid: number) {
 function findExitedLockPid(file: string) {
   const pid = readRecordFile(file)?.pid;
   if (pid === undefined) return;
-  try {
-    if (!isProcessAlive(pid)) return pid;
-  } catch {
-    // A process we cannot check may still own the directory.
-  }
+  const [error, alive] = attempt(() => isProcessAlive(pid));
+  // A process we cannot check may still own the directory.
+  if (!error && !alive) return pid;
 }
 
 /** Link a complete record into place only if the name is still free. */
 function linkLockFile(record: string, candidate: string) {
-  try {
-    fs.linkSync(candidate, record);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    return false;
-  }
+  const [error] = attempt(() => fs.linkSync(candidate, record));
+  if (!error) return true;
+  if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+  throw error;
 }
 
 /** Keep each stale recovery lock until the runtime replaces the discovery record. */

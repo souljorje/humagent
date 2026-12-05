@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 
 import { ensure, OperationError } from '@humagent/core/errors';
+import { attempt } from '@humagent/shared';
 
 import { CONTENT_ENCODING_HEADER } from '#runtime/http/response';
 
@@ -29,14 +30,14 @@ export async function collectDocument(response: IncomingMessage) {
   if (!encoding || encoding === 'identity') return bytes;
   const decompress = decompressors.get(encoding);
   ensure(decompress, 'Unsupported upstream document encoding', 'UPSTREAM');
-  try {
-    return decompress(bytes, { maxOutputLength: DOCUMENT_LIMIT });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE')
-      throw new OperationError('TOO_LARGE', TOO_LARGE);
-    throw new OperationError(
-      'UPSTREAM',
-      'Invalid compressed local application response',
-    );
-  }
+  const [error, document] = attempt(() =>
+    decompress(bytes, { maxOutputLength: DOCUMENT_LIMIT }),
+  );
+  if (!error) return document;
+  if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE')
+    throw new OperationError('TOO_LARGE', TOO_LARGE);
+  throw new OperationError(
+    'UPSTREAM',
+    'Invalid compressed local application response',
+  );
 }

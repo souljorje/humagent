@@ -6,7 +6,7 @@ import { ARTIFACT_FORMAT, type ArtifactFile } from '@humagent/contracts/stored';
 import type { Artifact } from '@humagent/core/artifact';
 import { ensure, OperationError } from '@humagent/core/errors';
 import type { ArtifactStorage, SourceIdentity } from '@humagent/core/ports';
-import { errorMessage, isArtifactId } from '@humagent/shared';
+import { attempt, isArtifactId } from '@humagent/shared';
 
 import { writeJson } from '#runtime/storage';
 
@@ -58,52 +58,50 @@ function ensureArtifactDirectory(entry: fs.BigIntStats | undefined): void {
   ensure(entry?.isDirectory(), EXPECTED_DIRECTORY);
 }
 
-function readError(id: string, file: string, error: unknown): ReadResult {
-  return { error: { id, path: file, reason: errorMessage(error) } };
+function readError(id: string, file: string, error: Error): ReadResult {
+  return { error: { id, path: file, reason: error.message } };
 }
 
 function parse(id: string, file: string, json: string): ReadResult {
+  const [error, artifact] = attempt(() => readArtifact(JSON.parse(json), id));
+  return error ? readError(id, file, error) : { artifact };
+}
+
+function readArtifactFile({ cache }: Reader, id: string, file: string) {
+  ensure(isArtifactId(id), 'Invalid artifact filename');
+  const stat = fileStat(file);
+  const cached = cache.get(id);
+  if (stat && cached && isSameFileStat(stat, cached.stat)) return cached.result;
+  cache.delete(id);
+  if (!stat) return;
+  ensure(stat.isFile(), 'Expected an artifact file');
+  const descriptor = fs.openSync(
+    file,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+  );
   try {
-    return { artifact: readArtifact(JSON.parse(json), id) };
-  } catch (error) {
-    return readError(id, file, error);
+    ensure(
+      isSameFileStat(stat, fs.fstatSync(descriptor, { bigint: true })),
+      CHANGED_DURING_READ,
+    );
+    const json = fs.readFileSync(descriptor, 'utf8');
+    const latest = fileStat(file);
+    if (!latest) return;
+    ensure(isSameFileStat(stat, latest), CHANGED_DURING_READ);
+    const result = parse(id, file, json);
+    cache.set(id, { stat, result });
+    return result;
+  } finally {
+    fs.closeSync(descriptor);
   }
 }
 
-function read({ directory, cache }: Reader, id: string) {
-  const file = artifactFile(directory, id);
-  try {
-    ensure(isArtifactId(id), 'Invalid artifact filename');
-    const stat = fileStat(file);
-    const cached = cache.get(id);
-    if (stat && cached && isSameFileStat(stat, cached.stat))
-      return cached.result;
-    cache.delete(id);
-    if (!stat) return;
-    ensure(stat.isFile(), 'Expected an artifact file');
-    const descriptor = fs.openSync(
-      file,
-      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
-    );
-    try {
-      ensure(
-        isSameFileStat(stat, fs.fstatSync(descriptor, { bigint: true })),
-        CHANGED_DURING_READ,
-      );
-      const json = fs.readFileSync(descriptor, 'utf8');
-      const latest = fileStat(file);
-      if (!latest) return;
-      ensure(isSameFileStat(stat, latest), CHANGED_DURING_READ);
-      const result = parse(id, file, json);
-      cache.set(id, { stat, result });
-      return result;
-    } finally {
-      fs.closeSync(descriptor);
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    return readError(id, file, error);
-  }
+function read(reader: Reader, id: string) {
+  const file = artifactFile(reader.directory, id);
+  const [error, result] = attempt(() => readArtifactFile(reader, id, file));
+  if (!error) return result;
+  if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+  return readError(id, file, error);
 }
 
 function unreadable({ id, path, reason }: ArtifactReadError) {

@@ -2,10 +2,6 @@ export type Json =
   null | boolean | number | string | readonly Json[] | ObjectValue;
 export type ObjectValue = { readonly [key: string]: Json };
 
-export function isObjectValue(value: unknown): value is ObjectValue {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 export const isReservedJsonKey = (key: string) =>
   key === '__proto__' || key === 'constructor' || key === 'prototype';
 

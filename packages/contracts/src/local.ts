@@ -1,4 +1,4 @@
-import { isObjectValue } from '@humagent/shared';
+import { isPlainObject } from '@humagent/shared';
 import * as z from 'zod/mini';
 
 import type { Infer } from './infer';
@@ -32,7 +32,7 @@ export type Health = Infer<typeof health>;
 
 const port = z.int().check(z.gte(1), z.lte(MAX_PORT));
 export const storedPorts = z.pipe(
-  z.custom<Readonly<Record<string, unknown>>>(isObjectValue),
+  z.custom<Readonly<Record<string, unknown>>>(isPlainObject),
   z.transform((input) =>
     Object.fromEntries(
       Object.entries(input).flatMap(([id, value]) => {
