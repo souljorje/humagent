@@ -26,6 +26,6 @@ body:
   - type: input
     attributes:
       label: Runtime and OS
-      description: For example Node.js 24 on macOS, or Bun 1.4.4 on Linux.
+      description: For example Node.js 26 on macOS, or Bun 1.4.5 on Linux.
     validations:
       required: true

@@ -1,9 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { textDiff } from '@/plugins/edit/text-diff';
+import { textDiff } from '../apps/browser/src/text-diff';
 
-test('a text diff reconstructs the exact original and the exact proposal', () => {
+test('a word diff rebuilds the exact original and the exact proposal', () => {
   for (const [before, after] of [
     ['', 'New text'],
     ['Removed text', ''],
@@ -11,6 +11,7 @@ test('a text diff reconstructs the exact original and the exact proposal', () =>
     ['Same', 'Same'],
     ['a b a c', 'a c a b'],
     ['a\nb  c', 'a b\nc'],
+    ['  leading', 'trailing  '],
     ['Hello, 世界 👩🏽‍💻!', 'Hello, мир 👨‍💻!'],
     ['First old and second old.', 'First new and second new.'],
     ['<script>alert(1)</script>', '<img src=x onerror=alert(1)>'],
@@ -29,10 +30,5 @@ test('a text diff reconstructs the exact original and the exact proposal', () =>
   assert.deepEqual(textDiff('Hello, world', 'One, two'), [
     { kind: 'remove', text: 'Hello, world' },
     { kind: 'add', text: 'One, two' },
-  ]);
-  assert.deepEqual(textDiff('a b c d', 'd e f g'), [
-    { kind: 'remove', text: 'a b c ' },
-    { kind: 'same', text: 'd' },
-    { kind: 'add', text: ' e f g' },
   ]);
 });

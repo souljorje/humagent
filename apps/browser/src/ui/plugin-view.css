@@ -1,0 +1,14 @@
+@import './kit/tooltips.css';
+@import './kit/controls.css';
+@import './kit/inputs.css';
+
+.plugin-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ha-spacing-2);
+}
+.form-field {
+  display: grid;
+  flex: 1 0 100%;
+  gap: var(--ha-spacing-1);
+}

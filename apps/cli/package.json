@@ -1,0 +1,17 @@
+{
+  "name": "@humagent/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@humagent/browser": "workspace:*",
+    "@humagent/contracts": "workspace:*",
+    "@humagent/rpc-client": "workspace:*",
+    "@humagent/runtime": "workspace:*",
+    "@humagent/shared": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

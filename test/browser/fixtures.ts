@@ -1,26 +1,70 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { expect, type Frame, type Page, test as base } from '@playwright/test';
-import { createServer } from 'humagent';
-import type { Delivered } from 'humagent/feedback';
+import type { OpenOnlyResult, WaitResult } from '@humagent/contracts/agent';
+import { expect, type Page, test as base } from '@playwright/test';
 
-import { fixture } from '../fixtures';
+import { cliRunner, fixture } from '../fixtures';
 
-/** One server, one copy of the demo page, and the actions of a human and an agent. */
+function harness(page: Page, home: string) {
+  const { launch } = cliRunner(home, process.execPath);
+  const commands = new Set<ReturnType<typeof launch>>();
+  const run = (...args: string[]) => {
+    const command = launch([...args, '--json']);
+    commands.add(command);
+    command.finally(() => commands.delete(command)).catch(() => {});
+    let stderr = '';
+    command.child.stderr!.on('data', (chunk) => (stderr += chunk));
+    return {
+      stderr: () => stderr,
+      async result<T>() {
+        return JSON.parse((await command).stdout) as T;
+      },
+    };
+  };
+  const ready = () =>
+    expect(composer(page)).toHaveAttribute('data-connection', 'connected');
+  return {
+    run,
+    ready,
+    /** Open the artifact in the browser. */
+    async open(args: string[], beforeOpen?: (source: string) => void) {
+      const result = await run(...args, '--no-open').result<OpenOnlyResult>();
+      beforeOpen?.(result.source.value);
+      await page.goto(result.url);
+      await ready();
+      return result;
+    },
+    /** Start a waiting agent. Call the result to get its delivery. */
+    async wait(source: string, ...flags: string[]) {
+      const command = run('wait', source, '--no-open', ...flags);
+      await expect.poll(command.stderr).toMatch(/wait|open/i);
+      return () => command.result<WaitResult>();
+    },
+    stop: () => run('stop').result(),
+    async close() {
+      try {
+        await this.stop();
+      } finally {
+        for (const { child } of commands) child.kill();
+        await Promise.allSettled(commands);
+      }
+    },
+  };
+}
+
 export const test = base.extend<{
-  humagent: Awaited<ReturnType<typeof createHumagent>>;
+  humagent: ReturnType<typeof harness>;
   pageErrors: void;
 }>({
   humagent: async ({ page }, use) => {
-    const directory = fixture('browser');
-    const humagent = await createHumagent(page, directory);
+    const home = fixture('browser');
+    const humagent = harness(page, home);
     try {
       await use(humagent);
     } finally {
-      await humagent.close();
-      fs.rmSync(directory, { recursive: true, force: true });
+      await humagent
+        .close()
+        .finally(() => fs.rmSync(home, { recursive: true, force: true }));
     }
   },
   pageErrors: [
@@ -34,143 +78,38 @@ export const test = base.extend<{
   ],
 });
 
-async function createHumagent(page: Page, directory: string) {
-  const state = path.join(directory, 'state');
-  const file = path.join(directory, 'examples/index.html');
-  fs.cpSync(
-    fileURLToPath(new URL('../../dist/examples/', import.meta.url)),
-    path.dirname(file),
-    { recursive: true },
-  );
-  let runtime = await createServer({ directory: state });
-  let id = '';
-  let key = '';
-  let wait: Promise<Delivered> | undefined;
-  const agent = new AbortController();
-  const frame = page.frameLocator('#frame');
-  const note = frame.getByLabel('Comment', { exact: true });
-  const editor = frame.getByRole('textbox', { name: 'Edit text', exact: true });
-  const toggle = page.locator('#bar-toggle');
-  const pageFrame = (): Frame =>
-    page.frames().find((child) => child.parentFrame() === page.mainFrame())!;
+export { expect };
 
-  /** Call a control route with the agent's credential. */
-  async function api<T>(route: string, method: string, data?: unknown) {
-    const response = await fetch(runtime.origin + route, {
-      method,
-      signal: agent.signal,
-      headers: {
-        authorization: `Bearer ${runtime.token}`,
-        'content-type': 'application/json',
-      },
-      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-    });
-    const body = await response.text();
-    expect(response.ok, `${method} ${route}: ${body}`).toBeTruthy();
-    return JSON.parse(body) as T;
-  }
-  async function ready() {
-    await expect(page.locator('#bridge-status')).toHaveText('Page connected');
-    await pageFrame().waitForFunction(() => !!window.humagent);
-  }
-  /** Open the bar, which turns annotating on. Or close it, which turns annotating off. */
-  async function annotate(on = true) {
-    if ((await toggle.getAttribute('aria-pressed')) !== String(on))
-      await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', String(on));
-    await expect(toggle).toHaveAttribute('aria-expanded', String(on));
-  }
-  async function confirm() {
-    await frame
-      .getByRole('button', { name: /^(Add comment|Confirm text edit|Save)$/ })
-      .click();
-    await expect(frame.getByRole('dialog', { name: 'Review' })).toBeHidden();
-  }
+export const composer = (page: Page) =>
+  page.getByRole('region', { name: 'Feedback composer' });
 
-  return {
-    file,
-    frame,
-    annotate,
-    ready,
-    get origin() {
-      return runtime.origin;
-    },
-    /** The credential that the opened URL gives to the browser page. */
-    get key() {
-      return key;
-    },
-    /** The server's saved state of the open session. */
-    session: () => runtime.store.get(id),
-    evaluate: ((...args: Parameters<Frame['evaluate']>) =>
-      pageFrame().evaluate(...args)) as Frame['evaluate'],
-    /** Open a source. The bar starts closed. Return the session ID. */
-    async open(source = file) {
-      const opened = await api<{ session: string; url: string }>(
-        '/api/open',
-        'POST',
-        { source },
-      );
-      id = opened.session;
-      key = new URL(opened.url).hash.slice(1);
-      await page.goto(opened.url);
-      await ready();
-      return id;
-    },
-    async addComment(selector: string, comment: string) {
-      await annotate();
-      await frame.locator(selector).click();
-      await note.fill(comment);
-      await confirm();
-    },
-    /** Select the complete first text node of an element, as a drag does. Resolve after the page handled it. */
-    async selectText(selector: string) {
-      await annotate();
-      await pageFrame().evaluate(
-        (selector) =>
-          new Promise<void>((resolve) => {
-            const element = document.querySelector(selector)!;
-            const range = document.createRange();
-            range.selectNodeContents(element.firstChild!);
-            getSelection()!.removeAllRanges();
-            getSelection()!.addRange(range);
-            element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-            // The page reads the selection in a timer. A later timer runs after it.
-            setTimeout(resolve, 0);
-          }),
-        selector,
-      );
-    },
-    /** Replace the complete first text node of an element. */
-    async replace(selector: string, after: string) {
-      await this.selectText(selector);
-      await editor.fill(after);
-      await confirm();
-    },
-    /** Start an agent wait. `receive` returns its feedback. */
-    async connect() {
-      wait = api<Delivered>(`/api/sessions/${id}/wait`, 'POST', {});
-      wait.catch(() => {});
-      await expect(page.locator('#agent-state')).toHaveText('Agent connected');
-    },
-    async receive() {
-      const delivered = await wait!;
-      expect(delivered.status).toBe('feedback');
-      return delivered;
-    },
-    /** Complete the receipt, as the agent does after it applies the feedback. */
-    complete: (delivered: Delivered) =>
-      api(`/api/sessions/${id}/complete`, 'POST', {
-        receipt: delivered.receipt,
-      }),
-    async restart() {
-      await runtime.close();
-      runtime = await createServer({ directory: state });
-    },
-    async close() {
-      agent.abort();
-      await runtime.close();
-    },
-  };
+export async function openComposer(page: Page) {
+  const toggle = composer(page).getByRole('button', { name: 'Give feedback' });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
 }
 
-export { expect };
+export const draftRow = (page: Page, text: string) =>
+  composer(page).getByRole('listitem').filter({ hasText: text });
+
+export const sendButton = (page: Page) =>
+  composer(page).getByRole('button', { name: 'Send', exact: true });
+
+/** Click an element and save a comment on it. Shift-click adds the others. */
+export async function comment(
+  page: Page,
+  text: string,
+  ...selectors: string[]
+) {
+  await openComposer(page);
+  const [first, ...others] = selectors;
+  await page.locator(first!).click();
+  for (const selector of others)
+    await page.locator(selector).click({ modifiers: ['Shift'] });
+  const field = page
+    .getByRole('dialog')
+    .getByRole('textbox', { name: 'Comment' });
+  await field.fill(text);
+  await field.press('Enter');
+  await expect(draftRow(page, text)).toBeVisible();
+}

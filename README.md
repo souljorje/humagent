@@ -18,7 +18,7 @@ Works with any harness. Runs locally. Needs no account or API key.
 
 ## Quick start
 
-Requires Node.js 24+, or Bun 1.4.4+.
+Requires Node.js 26+, or Bun 1.4.5+.
 
 ```sh
 npm i -g humagent
@@ -60,10 +60,11 @@ Generate an interactive page:
 
 ## Docs
 
-- [Usage](docs/usage.md): annotate, edit, send, recover
-- [Reference](docs/reference.md): commands, page API, feedback format
+- [Usage](docs/usage.md): comment, edit, send, recover
+- [Reference](docs/reference.md): commands, page contract, feedback format
 - [Glossary](docs/GLOSSARY.md): names used in code, documents, and the interface
-- [Development](docs/development.md): checks, architecture, plugins, release
+- [Architecture and feedback lifecycle](docs/architecture.md)
+- [Development checks, plugins, and release](docs/development.md)
 - [Contributing](CONTRIBUTING.md): local setup
 - [Security](SECURITY.md): trust model and limits
 - [Edit the demo video](assets/humagent-film/README.md)
@@ -79,3 +80,29 @@ Humagent is inspired by [Lavish AXI](https://github.com/kunchenguid/lavish-axi) 
 ## License
 
 [MIT License](LICENSE)
+
+The type guards in `packages/shared/src/is.ts` come from [souljorje/utilities](https://github.com/souljorje/utilities/blob/2f999267156379f6ff308756e378cbf6eeeb4e00/src/is.ts).
+
+```text
+MIT License
+
+Copyright © 2026 Georgii Bukharov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

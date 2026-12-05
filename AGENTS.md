@@ -12,54 +12,42 @@ Extract a function when code reuses it, when it handles an event, or when it is 
 
 ## Map
 
-| Path | Contains |
-| --- | --- |
-| `src/cli/` | Commands, options, and server startup |
-| `src/server/` | Server startup, the client of a running server, assets |
-| `src/server/control/` | Control routes and their access rules |
-| `src/server/pages/` | Page serving, sources, and the app proxy |
-| `src/server/sessions/` | Sessions and their store |
-| `src/ui/` | Workspace entry, session access, page bridge |
-| `src/ui/workspace/` | Workspace state and logic |
-| `src/ui/bar/` | Bar rendering |
-| `src/sdk/` | Injected page host, bridge, targets, and overlay |
-| `src/sdk/annotating/` | Annotation input, the editor, and placement |
-| `src/plugins/` | One review kind per module |
-| `src/shared/` | Contracts, validation, helpers |
-| `src/examples/` | The demo page, which is also the development page |
-| `vite.config.ts` | Build and development server of browser code |
-| `test/` | CLI, server, and browser tests |
+See the [source map](docs/architecture.md#source-map).
+
+## Principles
+
+Follow the [architecture principles](docs/principles.md). Read them before you change a layer, a dependency, a state owner, a stored format, or the protocol.
 
 ## Invariants
 
-- Keep the transport free of review kinds. One module in `src/plugins/` defines each kind.
+- Keep the transport free of review kinds.
 - The server stores `data` as JSON. It checks the envelope and the limits only.
 - Include the target and the revision in each interaction. Never reassign stale input.
-- Keep input until the agent completes its receipt.
-- Never serialize a running application's DOM into source. Keep credentials outside frames.
+- Keep active work. Expire Completed reviews under the retention setting. Retain Failed and Withdrawn reviews until explicit cleanup.
+- Never serialize a running application's DOM into source. Never send Humagent credentials to an app.
 - Follow the agent's existing permissions for consequential actions.
 
 ## Runtime
 
 - Use the Bun version pinned in `package.json` for installs, builds, and tests. Keep `bun.lock` frozen in CI.
 - Use TypeScript everywhere. Vite builds all JavaScript and declarations. `tsrs` checks types.
-- Keep Vite out of `src/server/` and `src/cli/`.
+- Keep Vite out of the server, runtime, and CLI source.
 - Follow the [style and import rules](docs/development.md#styles).
-- Support Node.js 24+ and Bun 1.4.4+ in published code. npm users must not need Bun.
+- Support Node.js 26+ and Bun 1.4.5+ in published code. npm users must not need Bun.
 - Keep temporary output in `.local/`, except `.turbo/`.
 
 ## Checks
 
 - Run `bun run check` after each increment.
-- Run `bun run test:browser:built` for browser, SDK, or test changes.
-- Keep the suite a smoke suite. Test each workflow once, through the browser or the CLI.
-- Extend a test before you add a test. Keep coverage for permissions, revisions, receipts, persistence, and runtime.
+- Run `bun run test:browser:built` for client, server, or test changes.
+- Read the [test policy](docs/development.md#tests) before you add or change a test. It limits what to test and the size of `test/`.
 - Report the checks that you ran. Do not claim unexecuted checks passed.
 - See [Development](docs/development.md#checks) for browser setup, caching, and CI.
 
 ## Names
 
 Use the [glossary](docs/GLOSSARY.md). Change the glossary first when a name changes.
+Use one meaning per word in code and documents. See [Names](docs/development.md#names).
 
 ## Documentation
 

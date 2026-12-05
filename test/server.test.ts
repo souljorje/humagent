@@ -1,687 +1,341 @@
-import { afterAll, beforeAll, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { gzipSync } from 'node:zlib';
 
-import { createServer } from 'humagent';
-import { LIMITS } from 'humagent/feedback';
+import {
+  OWNER_KEY_HEADER,
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
+  RPC_PATH,
+  WATCH_KEY_PREFIX,
+  WATCH_PATH,
+  WATCH_PROTOCOL,
+} from '@humagent/contracts/wire';
+import { ORPCError } from '@humagent/rpc-client/result';
+import { createOperationId } from '@humagent/shared/operation-id';
 
-import { DOCUMENT_LIMIT } from '@/server/pages/documents';
-import { safeFile } from '@/server/pages/files';
-import { sourceOf } from '@/server/pages/sources';
-import { Store } from '@/server/sessions/store';
-import type { ObjectValue } from '@/shared/json';
+import {
+  agentClient,
+  cli,
+  cliRunner,
+  fixture,
+  loopback,
+  opened,
+  ownerClient,
+  sourceFixture,
+} from './fixtures';
 
-import { fixture } from './fixtures';
+const root = fixture('server');
+const home = path.join(root, 'home');
+const server = cliRunner(home);
+let agent: ReturnType<typeof agentClient>;
+let main: { origin: string; token: string };
 
-const dir = fixture('server');
-const root = path.join(dir, 'artifacts');
-fs.mkdirSync(root);
-let runtime: Awaited<ReturnType<typeof createServer>>;
-let sources = 0;
+const refused = (code: string) => (error: unknown) =>
+  error instanceof ORPCError && error.code === code;
 
-beforeAll(async () => {
-  runtime = await createServer({ directory: path.join(dir, 'state') });
-});
-afterAll(async () => {
-  await runtime?.close();
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-/**
- * Call a control route in process. The agent credential applies unless `headers` replace it.
- * `body` replaces the JSON text of `data`.
- */
-async function call(
-  route: string,
-  method = 'GET',
-  data?: unknown,
+const post = (
+  origin: string,
+  name: string,
+  body: string,
   headers: Record<string, string> = {},
-  body: BodyInit | undefined = data === undefined
-    ? undefined
-    : JSON.stringify(data),
-) {
-  const response = await runtime.app.request(runtime.origin + route, {
-    method,
+) =>
+  fetch(`${origin}${RPC_PATH}/${name}`, {
+    method: 'POST',
+    body,
     headers: {
-      host: new URL(runtime.origin).host,
-      authorization: `Bearer ${runtime.token}`,
       'content-type': 'application/json',
+      [PROTOCOL_HEADER]: PROTOCOL_VERSION,
       ...headers,
     },
-    ...(body === undefined ? {} : { body }),
   });
-  return { status: response.status, data: await response.json() };
+
+/** A raw request keeps its path and `Host`. An upgrade resolves on its handshake. */
+const raw = (
+  origin: string,
+  route: string,
+  headers?: http.OutgoingHttpHeaders,
+) =>
+  new Promise<number>((resolve, reject) => {
+    const request = http.get(origin, { path: route, headers }, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on('upgrade', (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on('error', reject);
+  });
+
+const upgrade = (key: string, origin: string, protocols = '') => ({
+  connection: 'Upgrade',
+  upgrade: 'websocket',
+  origin,
+  'sec-websocket-version': '13',
+  'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+  'sec-websocket-protocol': `${protocols}${WATCH_PROTOCOL}, ${WATCH_KEY_PREFIX}${key}`,
+});
+
+async function openOwner(name: string) {
+  const source = sourceFixture(root, name);
+  const session = await opened(agent.wait({ source, openOnly: true }));
+  return { source, session, ...ownerClient(session) };
 }
 
-/** Open a new HTML file. `key` holds the headers that its browser page sends. */
-async function open() {
-  const source = path.join(root, `source-${++sources}.html`);
-  fs.writeFileSync(source, '<!doctype html><h1>Original</h1>');
-  const { status, data } = await call('/api/open', 'POST', { source });
-  assert.equal(status, 200);
-  return {
-    source,
-    base: `/api/sessions/${data.session}`,
-    key: {
-      authorization: '',
-      'x-humagent-session': new URL(data.url).hash.slice(1),
-    },
-  };
-}
+beforeAll(async () => {
+  await server.run(sourceFixture(root), '--no-open', '--no-wait');
+  main = server.record();
+  agent = agentClient(main);
+});
 
-test('control routes refuse foreign origins, missing credentials, session keys outside their session, and unsafe sources', async () => {
-  const first = await open();
-  const second = await open();
-  const status = async (...args: Parameters<typeof call>) =>
-    (await call(...args)).status;
-  assert.equal(
-    await status('/health', 'GET', undefined, {
-      origin: 'https://evil.example',
-    }),
-    403,
-  );
-  assert.equal(
-    await status('/api/sessions', 'GET', undefined, { authorization: '' }),
-    401,
-  );
-  assert.equal(await status(first.base, 'GET', undefined, first.key), 200);
-  const head = await runtime.app.request(first.base, {
-    method: 'HEAD',
-    headers: first.key,
-  });
-  assert.equal(head.status, 404);
-  assert.equal(await head.text(), '');
-  assert.equal(
-    (await runtime.app.request(first.base, { method: 'HEAD' })).status,
-    401,
-  );
-  // A session key reads its own session only. Agent routes need the agent credential.
-  for (const [route, data] of [
-    [second.base],
-    ['/api/sessions'],
-    [`${first.base}/wait`, {}],
-    [`${first.base}/complete`, {}],
-    // An operation without a rule needs the agent credential too.
-    [`${first.base}/unlisted`, {}],
-    ['/api/open', { source: second.source }],
-  ] as [string, unknown?][])
-    assert.equal(
-      await status(route, data ? 'POST' : 'GET', data, first.key),
-      401,
-      route,
-    );
-  const unknown = first.base + '-missing';
-  const operation = first.base + '/unlisted/nested';
-  for (const [route, method, message] of [
-    [unknown + '/reviews', 'GET', 'Session not found'],
-    [operation, 'GET', 'Unknown session operation'],
-    [first.base + '/reviews', 'GET', 'Unknown session operation'],
-    ['/unlisted', 'GET', 'Not found'],
-  ] as const) {
-    const result = await call(route, method);
-    assert.deepEqual(result, {
-      status: 404,
-      data: { error: 'NOT_FOUND', message },
-    });
-  }
-  assert.equal(await status(unknown + '/wait', 'POST', {}, first.key), 401);
-  assert.equal(await status('/unlisted', 'GET', undefined, first.key), 401);
-  assert.equal(
-    await status(first.base + '/reviews', 'GET', undefined, first.key),
-    404,
-  );
-  assert.deepEqual((await call(operation, 'GET', undefined, first.key)).data, {
-    error: 'UNAUTHORIZED',
-    message: 'This operation requires the control token',
-  });
-  // Built browser code is public. Runtime modules are not.
-  const asset = (route: string, headers = {}) =>
-    new Promise<number>((resolve, reject) => {
-      // A URL would normalize the path before the request.
-      const { hostname, port } = new URL(runtime.origin);
-      http
-        .get({ hostname, port, path: route, headers }, (res) => {
-          res.resume();
-          resolve(res.statusCode!);
-        })
-        .on('error', reject);
-    });
-  // The built page names its browser code.
-  const page = await (await fetch(runtime.origin)).text();
-  const built = Array.from(
-    page.matchAll(/(?:src|href)="(\/__humagent\/[^"]+)"/g),
-    ([, route]) => route!,
-  );
-  assert.ok(built.length >= 3, page);
-  for (const route of built) assert.equal(await asset(route), 200, route);
-  for (const [route, allow, headStatus] of [
-    ['/health', 'GET, HEAD', 200],
-    [built[0]!, 'GET, HEAD', 200],
-    ['/', 'GET', 405],
-  ] as const) {
-    const url = runtime.origin + route;
-    const head = await fetch(url, { method: 'HEAD' });
-    assert.equal(head.status, headStatus, route);
-    assert.equal(await head.text(), '', route);
-    const response = await fetch(url, { method: 'DELETE' });
-    assert.equal(response.status, 405, route);
-    assert.equal(response.headers.get('allow'), allow, route);
-    assert.equal((await response.json()).error, 'METHOD');
-  }
-  for (const [route, expected] of [
-    ['/server/server.js', 401],
-    ['/__humagent', 401],
-    ['/__humagent/../node/server.js', 401],
-    ['/__humagent/%2e%2e/node/server.js', 401],
-    ['/__humagent/ui/index.html', 404],
+afterAll(async () => {
+  await server.stop();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('owner operations need the key on the session origin, and agent operations stay on the main origin', async () => {
+  const first = await openOwner('first.html');
+  const second = await openOwner('second.html');
+  const owner = { [OWNER_KEY_HEADER]: first.key };
+  const bearer = { authorization: 'Bearer ' + main.token };
+  for (const [origin, name, headers, status] of [
+    [first.origin, 'owner/view', owner, 200],
+    [first.origin, 'owner/view', {}, 401],
+    [first.origin, 'owner/view', { [OWNER_KEY_HEADER]: second.key }, 401],
+    [first.origin, 'owner/view', bearer, 401],
+    [first.origin, 'owner/view', { cookie: 'session=' + first.key }, 401],
+    [first.origin, 'owner/view?key=' + first.key, {}, 401],
+    [first.origin, 'owner/view/' + first.key, {}, 404],
+    [first.origin, 'owner/view', { ...owner, origin: second.origin }, 403],
+    [first.origin, 'agent/status', owner, 403],
+    [main.origin, 'owner/view', owner, 401],
+    [main.origin, 'owner/view', bearer, 403],
+    [main.origin, 'agent/status', bearer, 200],
+    [main.origin, 'agent/status', { ...bearer, origin: first.origin }, 403],
   ] as const)
-    assert.equal(await asset(route), expected, route);
-  assert.equal(await asset(built[0]!, { origin: 'https://evil.example' }), 403);
-  for (const source of [
-    'https://localhost:3000',
-    'http://example.com',
-    'http://user:secret@localhost:3000',
-    'http://[',
-  ])
-    assert.equal(await status('/api/open', 'POST', { source }), 400, source);
-  assert.deepEqual(
-    await call('/api/open', 'POST', {
-      source: path.join(root, 'missing.html'),
-    }),
-    {
-      status: 404,
-      data: { error: 'NOT_FOUND', message: 'File not found' },
-    },
-  );
-
-  const failure = spyOn(runtime.store, 'list');
-  try {
-    const expected = {
-      status: 500,
-      data: { error: 'ERROR', message: 'Request failed' },
-    };
-    for (const thrown of [
-      new Error('private storage detail'),
-      'private value',
-    ]) {
-      failure.mockImplementation(() => {
-        throw thrown;
-      });
-      assert.deepEqual(await call('/api/sessions'), expected);
-    }
-    const response = await fetch(runtime.origin + '/api/sessions', {
-      headers: { authorization: 'Bearer ' + runtime.token },
-    });
-    assert.deepEqual(
-      { status: response.status, data: await response.json() },
-      expected,
-    );
-  } finally {
-    failure.mockRestore();
-  }
-});
-
-test('the server refuses a stale revision and a receipt from another session', async () => {
-  const first = await open();
-  const second = await open();
-  const { revision } = (await call(first.base)).data;
-  const waitPath = first.base + '/wait';
-  const waitRequest = {
-    method: 'POST',
-    headers: {
-      authorization: 'Bearer ' + runtime.token,
-      'content-type': 'application/json',
-    },
-    body: '{}',
-  };
-  const aborted = await runtime.app.request(waitPath, {
-    ...waitRequest,
-    signal: AbortSignal.abort(),
-  });
-  try {
-    assert.equal((await call(first.base)).data.agent, 'idle');
-    assert.deepEqual(await aborted.json(), { status: 'interrupted' });
-  } finally {
-    if (!aborted.bodyUsed) await aborted.body?.cancel();
-  }
-
-  // Disconnect after the heartbeat on a real connection.
-  const disconnect = new AbortController();
-  const connected = await fetch(runtime.origin + waitPath, {
-    ...waitRequest,
-    signal: disconnect.signal,
-  });
-  assert.equal(connected.status, 200);
-  try {
-    const heartbeat = await connected.body!.getReader().read();
-    assert.equal(Buffer.from(heartbeat.value!).toString(), ' ');
-    assert.deepEqual(await call(waitPath, 'POST', {}), {
-      status: 409,
-      data: {
-        error: 'LISTENER_ACTIVE',
-        message: 'Another agent is already waiting',
-      },
-    });
-  } finally {
-    disconnect.abort();
-  }
-  for (
-    let attempt = 0;
-    (await call(first.base)).data.agent !== 'idle';
-    attempt++
-  ) {
-    assert.ok(attempt < 200, 'Disconnect must release the waiter');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-
-  // A failure after registration still arrives as JSON in the 200 response.
-  const late = await runtime.app.request(waitPath, waitRequest);
-  const failure = spyOn(runtime.store, 'take').mockImplementation(() => {
-    throw new Error('private delivery detail');
-  });
-  try {
-    await call(first.base + '/instruction', 'PUT', {
-      instruction: 'Check this',
-    });
-    assert.equal(late.status, 200);
-    assert.deepEqual(await late.json(), {
-      error: 'ERROR',
-      message: 'Request failed',
-    });
-  } finally {
-    failure.mockRestore();
-  }
-
-  const pending = await runtime.app.request(waitPath, waitRequest);
-  const send = () => call(`${first.base}/send`, 'POST', { revision });
-  assert.equal((await send()).status, 200);
-  const batch = await pending.json();
-  assert.equal(batch.status, 'feedback');
-  assert.deepEqual(batch.source, { kind: 'file', value: first.source });
-  assert.equal(batch.feedback[0].revision, revision);
-
-  const ack = (base: string) =>
-    call(`${base}/complete`, 'POST', { receipt: batch.receipt });
-  assert.equal((await ack(second.base)).data.error, 'STALE_RECEIPT');
-  const reviews = `${first.base}/reviews`;
-  const save = (revision: string) =>
-    call(reviews, 'POST', {
-      revision,
-      key: 'options',
-      review: { kind: 'form', data: {} },
-    });
-  const { reviewId } = (await save(revision)).data;
-  fs.writeFileSync(first.source, '<!doctype html><h1>Changed</h1>');
-  await call(`${first.base}/instruction`, 'PUT', {
-    instruction: 'Sent too late',
-  });
-  assert.equal((await send()).data.error, 'STALE_REVISION');
-  const next = (await call(first.base)).data.revision;
-  assert.equal((await save(next)).data.reviewId, reviewId);
-  assert.equal(
-    (await call(`${reviews}/${reviewId}?revision=${revision}`, 'DELETE')).data
-      .error,
-    'STALE_REVISION',
-  );
-  assert.equal(
-    (await call(`${reviews}/${reviewId}?revision=${next}`, 'DELETE')).status,
-    200,
-  );
-  assert.equal((await ack(first.base)).status, 200);
-});
-
-test('file serving refuses non-HTML sources, hidden files, traversal, and symlink escapes', async () => {
-  const page = path.join(root, 'page.html');
-  fs.writeFileSync(page, '<!doctype html><h1>Page</h1>');
-  assert.equal(await safeFile(root, '/page.html'), page);
-  fs.writeFileSync(path.join(root, 'app.js'), 'window.works = true;');
-  await assert.rejects(() => sourceOf(path.join(root, 'app.js')), /HTML/);
-  fs.writeFileSync(path.join(root, '.secret'), 'no');
-  fs.writeFileSync(path.join(dir, 'outside.txt'), 'no');
-  fs.symlinkSync(path.join(dir, 'outside.txt'), path.join(root, 'escape.txt'));
-  for (const request of ['/.secret', '/%2e%2e/outside.txt', '/escape.txt'])
-    await assert.rejects(
-      () => safeFile(root, request),
-      { status: 403 },
-      request,
-    );
-  await assert.rejects(() => safeFile(root, '/missing.css'), { status: 404 });
-
-  const { base } = await open();
-  const { page: frame } = (await call(base)).data;
-  const failure = spyOn(fs.promises, 'readFile').mockImplementation(
-    async () => {
-      throw Object.assign(new Error('File access failed'), { code: 'EACCES' });
-    },
-  );
-  try {
-    const page = await fetch(frame.frameUrl);
-    assert.equal(page.status, 502);
-    assert.equal(await page.text(), 'File access failed');
-    const asset = '/__humagent/assets/unreadable.js';
-    const pageAsset = await fetch(frame.origin + asset);
-    assert.equal(pageAsset.status, 404);
-    assert.equal(await pageAsset.text(), 'Not found');
-    const controlAsset = await fetch(runtime.origin + asset);
-    assert.equal(controlAsset.status, 500);
-    assert.deepEqual(await controlAsset.json(), {
-      error: 'ERROR',
-      message: 'Request failed',
-    });
-  } finally {
-    failure.mockRestore();
-  }
-});
-
-test('the app proxy keeps its fixed destination', async () => {
-  const compressed = gzipSync(Buffer.alloc(DOCUMENT_LIMIT + 1));
-  const listen = async (text: string) => {
-    const server = http.createServer((request, response) => {
-      if (request.url === '/unavailable') {
-        request.socket.destroy();
-        return;
-      }
-      response.setHeader('content-type', 'text/html');
-      if (request.url === '/compressed') {
-        response.setHeader('content-encoding', 'gzip').end(compressed);
-        return;
-      }
-      response.end(text);
-    });
-    await new Promise<void>((resolve) =>
-      server.listen(0, '127.0.0.1', resolve),
-    );
-    return server;
-  };
-  const portOf = (server: http.Server) =>
-    (server.address() as AddressInfo).port;
-  const app = await listen('app');
-  const other = await listen('other');
-  try {
-    const upstream = await call('/api/open', 'POST', {
-      source: `http://127.0.0.1:${portOf(app)}/unavailable`,
-    });
-    assert.deepEqual(upstream, {
-      status: 502,
-      data: {
-        error: 'UPSTREAM',
-        message: 'Could not reach the local application',
-      },
-    });
-    const { data } = await call('/api/open', 'POST', {
-      source: `http://127.0.0.1:${portOf(app)}/`,
-    });
-    const { page } = (await call(`/api/sessions/${data.session}`)).data;
-    const oversized = await call('/api/open', 'POST', {
-      source: `http://127.0.0.1:${portOf(app)}/compressed`,
-    });
-    assert.equal(oversized.status, 413);
-    assert.equal(oversized.data.error, 'TOO_LARGE');
-    const proxied = await fetch(page.origin + '/compressed', {
-      headers: { 'sec-fetch-dest': 'iframe' },
-    });
-    assert.equal(proxied.status, 502);
-    assert.equal(proxied.headers.get('content-type'), 'text/plain');
-    await proxied.text();
-    const { hostname, port } = new URL(page.frameUrl);
-    // A URL would normalize the path before the request.
-    const status = (path: string) =>
-      new Promise<number>((resolve, reject) => {
-        http
-          .get({ hostname, port, path }, (response) => {
-            response.resume();
-            resolve(response.statusCode!);
-          })
-          .on('error', reject);
-      });
-    assert.equal(await status('/path'), 200);
-    for (const path of ['//', '/..//', '/a/../..//'])
-      assert.equal(
-        await status(`${path}127.0.0.1:${portOf(other)}/`),
-        400,
-        path,
-      );
-  } finally {
-    app.close();
-    other.close();
-  }
-});
-
-function chunked(body: string) {
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      const bytes = Buffer.from(body);
-      for (let offset = 0; offset < bytes.length; offset += 127)
-        controller.enqueue(bytes.subarray(offset, offset + 127));
-      controller.close();
-    },
-  });
-}
-
-test('JSON requests enforce content type, syntax, object shape, review rules, and the byte limit', async () => {
-  const error = async (...args: Parameters<typeof call>) => {
-    const { status, data } = await call(...args);
-    return `${status} ${data.error}`;
-  };
-  for (const type of [
-    'text/plain',
-    'application/json-seq',
-    'application/json, application/json',
-    'application/json; charset=utf-8, text/plain',
-    'application/json; charset',
-    'application/json; label="unterminated',
-  ])
     assert.equal(
-      await error('/api/open', 'POST', {}, { 'content-type': type }),
-      '415 CONTENT_TYPE',
+      (await post(origin, name, '{"json":{}}', headers)).status,
+      status,
     );
-  for (const type of [
-    'application/json;',
-    'application/json; charset=utf-8;',
-    'Application/JSON; charset=UTF-8; label="a,b"; note="c\\"d"',
-  ])
-    assert.equal(
-      await error('/api/open', 'POST', {}, { 'content-type': type }),
-      '400 INVALID_INPUT',
-    );
-  for (const [body, expected] of [
-    ['{', '400 INVALID_JSON'],
-    ['', '400 INVALID_JSON'],
-    ['[]', '400 INVALID_INPUT'],
-    ['{"__proto__":{"x":1}}', '400 INVALID_INPUT'],
-    ['['.repeat(30) + ']'.repeat(30), '400 INVALID_INPUT'],
-  ])
-    assert.equal(
-      await error('/api/open', 'POST', undefined, {}, body),
-      expected,
-      body,
-    );
+  for (const [origin, key, from, status] of [
+    [first.origin, first.key, first.origin, 101],
+    [first.origin, second.key, first.origin, 401],
+    [first.origin, first.key, second.origin, 403],
+    [main.origin, first.key, main.origin, 404],
+  ] as const)
+    assert.equal(await raw(origin, WATCH_PATH, upgrade(key, from)), status);
 
-  const { base } = await open();
-  const { revision } = (await call(base)).data;
-  // The server checks the envelope only. The workspace applies the rules of each kind.
-  for (const review of [
-    { target: { selector: 'h1' }, comment: 'x' },
-    { kind: 'Not a kind', target: { selector: 'h1' }, comment: 'x' },
-    { kind: 'comment', target: { selector: 'h1' }, comment: 'x', edit: {} },
-    { kind: 'comment', comment: ' ' },
-    {
-      kind: 'comment',
-      target: { selector: 'h1' },
-      comment: 'a'.repeat(LIMITS.comment + 1),
-    },
-    { kind: 'comment', target: 'h1', comment: 'x' },
-  ])
-    assert.equal(
-      await error(`${base}/reviews`, 'POST', { revision, review }),
-      '400 INVALID_INPUT',
-      JSON.stringify(review).slice(0, 80),
-    );
-  assert.equal((await call(base)).data.pending.length, 0);
-
-  const reviews = `${base}/reviews`;
-  const marker = { x: 4, y: 8 };
-  const review = { kind: 'flag', comment: 'Flag', target: { id: 'title' } };
-  for (const invalid of [
-    { review, marker: { x: '4', y: 8 } },
-    { review: { kind: 'flag', comment: 'Flag' }, marker },
-  ])
-    assert.equal(
-      await error(reviews, 'POST', { revision, ...invalid }),
-      '400 INVALID_INPUT',
-    );
-  const { reviewId } = (
-    await call(reviews, 'POST', { revision, review, marker })
-  ).data;
-  const edit = `${reviews}/${reviewId}`;
-  assert.equal(await error(edit, 'PATCH', { revision }), '400 INVALID_INPUT');
-  const edited = await call(edit, 'PATCH', {
-    revision,
-    comment: ' ',
-    data: null,
-  });
-  assert.deepEqual(edited.data.session.pending[0], {
-    review: {
-      id: reviewId,
-      kind: review.kind,
-      data: null,
-      target: review.target,
-    },
-    revision,
-    marker,
-  });
-
-  // An ended session answers a wait at once, so the wait route can take padded bodies.
-  await call(`${base}/end`, 'POST', {});
-  const padded = (padding: string) => JSON.stringify({ padding });
-  const atLimit = padded(
-    'x'.repeat(LIMITS.bodyBytes - Buffer.byteLength(padded('🧪'))) + '🧪',
-  );
-  assert.equal(Buffer.byteLength(atLimit), LIMITS.bodyBytes);
-  const accepted = await call(
-    `${base}/wait`,
-    'POST',
-    undefined,
-    {},
-    chunked(atLimit),
-  );
-  assert.equal(accepted.data.status, 'ended');
-  // Fewer characters than the limit, but more bytes.
-  const tooLarge = padded('🧪'.repeat(LIMITS.bodyBytes / 4));
-  assert.ok(tooLarge.length < LIMITS.bodyBytes);
-  assert.equal(
-    await error(`${base}/wait`, 'POST', undefined, {}, chunked(tooLarge)),
-    '413 TOO_LARGE',
-  );
-
-  const cancellation = Promise.withResolvers<void>();
-  const stalled = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new Uint8Array(LIMITS.bodyBytes + 1));
-    },
-    cancel: () => cancellation.promise,
-  });
-  try {
-    assert.equal(
-      await Promise.race([
-        error(`${base}/wait`, 'POST', undefined, {}, stalled),
-        delay(1000, 'Cancellation delayed the response', { ref: false }),
-      ]),
-      '413 TOO_LARGE',
-    );
-  } finally {
-    cancellation.resolve();
-  }
-
-  const overflow = await fetch(runtime.origin + base + '/wait', {
-    method: 'POST',
-    headers: {
-      authorization: 'Bearer ' + runtime.token,
-      'content-type': 'application/json',
-    },
-    body: chunked(tooLarge),
-  });
-  assert.equal(overflow.status, 413);
-  assert.equal((await overflow.json()).error, 'TOO_LARGE');
-});
-
-test('the store carries a new kind of review without a transport change', async () => {
-  const directory = path.join(dir, 'kinds');
-  const store = new Store(directory);
-  const source = path.join(root, 'kinds.html');
-  fs.writeFileSync(source, '<!doctype html><h1>Kinds</h1>');
-  const { id } = store.open(await sourceOf(source), 'r1');
-  const save = (review: ObjectValue, extra: ObjectValue = {}) =>
-    store.addReview(id, { revision: 'r1', review, ...extra });
-  // No plugin defines `flag`: a targeted kind without data.
-  const flagged = (selector: string) =>
-    save({ kind: 'flag', target: { selector } }, { key: 'only' });
-  const first = flagged('h1');
-  save({ kind: 'comment', comment: 'Second', target: { selector: 'p' } });
-  // A keyed replacement keeps the review ID and the list position.
-  assert.equal(flagged('h2'), first);
-  const expected = [
-    { id: first, kind: 'flag', target: { selector: 'h2' } },
-    { kind: 'comment', comment: 'Second', target: { selector: 'p' } },
+  // The join URL carries the key only in its fragment. No reply repeats it.
+  const join = new URL(first.session.url);
+  assert.ok(!(join.pathname + join.search).includes(first.key));
+  const page = await fetch(join);
+  assert.equal(page.headers.get('set-cookie'), null);
+  const replies = [
+    await page.text(),
+    JSON.stringify(await first.client.view({})),
+    JSON.stringify(await agent.status({})),
   ];
-  assert.partialDeepStrictEqual(
-    store.get(id).pending.map((saved) => saved.review),
-    expected,
-  );
-  // Format 4 kept the SDK's marker beside any plugin data.
-  const marker = { x: 0, y: 13 };
-  const session = store.get(id);
-  const file = path.join(directory, 'sessions', `${id}.json`);
-  fs.writeFileSync(
-    file,
-    JSON.stringify({
-      format: 4,
-      session: {
-        ...session,
-        pending: session.pending.map((saved, i) => ({
-          ...saved,
-          local: i === 0 ? { marker, caption: 'Flag' } : { marker },
-        })),
-      },
-    }),
-  );
-  const restored = new Store(directory);
-  const [flag, comment] = restored.get(id).pending;
-  assert.deepEqual(flag?.marker, marker);
-  assert.deepEqual(flag?.local, { caption: 'Flag' });
-  assert.deepEqual(comment?.marker, marker);
-  assert.equal(comment?.local, undefined);
-  restored.send(id, 'r1');
-  const delivered = restored.take(id);
-  assert.ok(delivered && delivered.status === 'feedback');
-  assert.partialDeepStrictEqual(delivered.feedback[0]!.reviews, expected);
+  for (const reply of replies)
+    for (const secret of [first.key, main.token])
+      assert.ok(!reply.includes(secret));
 });
 
-test('the server refuses a foreign Host header and a second writer on its state directory', async () => {
-  const { host, port } = new URL(runtime.origin);
-  const health = (name: string) =>
-    new Promise<number>((resolve, reject) =>
-      http
-        .get(`${runtime.origin}/health`, { headers: { host: name } }, (res) => {
-          res.resume();
-          resolve(res.statusCode!);
-        })
-        .on('error', reject),
-    );
-  assert.equal(await health(host), 200);
-  for (const name of [
-    'evil.example',
-    `localhost:${port}`,
-    `evil.example:${port}`,
+test('file serving refuses dotfiles, traversal, symlink escapes, and non-HTML sources', async () => {
+  const { origin, source } = await openOwner('files.html');
+  const folder = path.dirname(source);
+  fs.writeFileSync(path.join(folder, 'app.js'), 'window.served = true;');
+  fs.writeFileSync(path.join(folder, '.private.txt'), 'hidden');
+  fs.writeFileSync(path.join(root, 'outside.txt'), 'outside');
+  fs.symlinkSync(path.join(root, 'outside.txt'), path.join(folder, 'link.txt'));
+  assert.equal(await raw(origin, '/app.js'), 200);
+  for (const route of [
+    '/.private.txt',
+    '/%2Eprivate.txt',
+    '/x/../app.js',
+    '/x/%2e%2e/app.js',
+    '/a%2f..%2fapp.js',
+    '/link.txt',
   ])
-    assert.equal(await health(name), 403, name);
+    assert.equal(await raw(origin, route), 403, route);
   await assert.rejects(
-    () => createServer({ directory: path.join(dir, 'state') }),
-    /Another server/,
+    opened(agent.wait({ source: path.join(folder, 'app.js'), openOnly: true })),
+    refused('INVALID_INPUT'),
   );
+});
+
+test('requests with a wrong content type, malformed JSON, or an oversized body are refused', async () => {
+  const { origin, key } = await openOwner('limits.html');
+  const owner = { [OWNER_KEY_HEADER]: key };
+  for (const [name, body, headers, status] of [
+    ['owner/view', '{}', { 'content-type': 'text/plain' }, 415],
+    ['owner/view', '{}', { 'content-type': 'application/jsonx' }, 415],
+    ['owner/view', '{"', {}, 400],
+    ['owner/saveDraft', '{"json":{"review":{"__proto__":{}}}}', {}, 400],
+    ['owner/confirm', '{"json":{"intent":"unknown"}}', {}, 400],
+    ['owner/setInstruction', '{}'.padEnd(256 * 1024 + 1), {}, 413],
+  ] as const)
+    assert.equal(
+      (await post(origin, name, body, { ...owner, ...headers })).status,
+      status,
+      name,
+    );
+});
+
+test('a foreign Host header and a second server on the data folder are refused', async () => {
+  const { origin } = await openOwner('host.html');
+  assert.equal(await raw(main.origin, '/health', { host: 'localhost' }), 403);
+  assert.equal(await raw(origin, '/', { host: 'example.com' }), 403);
+  assert.throws(
+    () =>
+      execFileSync('node', [cli, 'server', '--home', home], {
+        stdio: 'pipe',
+        timeout: 5000,
+      }),
+    (error: { stdout: Buffer }) =>
+      /Another server owns/.test(String(error.stdout)),
+  );
+});
+
+test('the app proxy stays on the bound app and keeps Humagent credentials from it', async () => {
+  let foreign = 0;
+  const other = await loopback((_, response) => {
+    foreign++;
+    response.end();
+  });
+  const seen: http.IncomingHttpHeaders[] = [];
+  const app = await loopback((request, response) => {
+    seen.push(request.headers);
+    if (request.url === '/away')
+      response.writeHead(302, { location: other.origin + '/' }).end();
+    else response.setHeader('content-type', 'text/html').end('<h1>App</h1>');
+  });
+  app.server.on('upgrade', (request, socket) => {
+    seen.push(request.headers);
+    const accept = createHash('sha1')
+      .update(
+        request.headers['sec-websocket-key'] +
+          '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
+      )
+      .digest('base64');
+    socket.end(
+      'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n' +
+        `Upgrade: websocket\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+  });
+  try {
+    const session = await opened(
+      agent.wait({ source: app.origin + '/', openOnly: true }),
+    );
+    const { origin, key } = ownerClient(session);
+    const credentials = {
+      authorization: 'Bearer ' + main.token,
+      [OWNER_KEY_HEADER]: key,
+      cookie: 'app=1',
+    };
+    assert.equal(await raw(origin, '/page', credentials), 200);
+    const socket = upgrade(key, origin, 'app, ');
+    assert.equal(
+      await raw(origin, '/socket', { ...credentials, ...socket }),
+      101,
+    );
+    assert.equal(seen.length, 2);
+    for (const headers of seen) {
+      assert.equal(headers.host, new URL(app.origin).host);
+      assert.equal(headers.cookie, 'app=1');
+      assert.equal(headers.authorization, undefined);
+      assert.equal(headers[OWNER_KEY_HEADER], undefined);
+    }
+    assert.equal(seen[1]!['sec-websocket-protocol'], 'app');
+
+    for (const [route, status] of [
+      [other.origin + '/', 400],
+      ['//' + new URL(other.origin).host + '/', 400],
+      ['/__humagent/elsewhere', 404],
+    ] as const) {
+      assert.equal(await raw(origin, route), status, route);
+      assert.equal(await raw(origin, route, socket), status, route);
+    }
+    const away = await fetch(origin + '/away');
+    assert.equal(away.status, 502);
+    assert.equal((await away.json()).error, 'UPSTREAM_REDIRECT');
+    assert.equal(seen.length, 3);
+    assert.equal(foreign, 0);
+  } finally {
+    await app.close();
+    await other.close();
+  }
+});
+
+test('receipts fence processing and complete only their named work', async () => {
+  const { source, session, client } = await openOwner('receipts.html');
+  const artifact = session.artifact;
+  const take = async (claim?: string) => {
+    const last = (
+      await Array.fromAsync(await agent.wait({ source, claim }))
+    ).at(-1);
+    assert.ok(last?.event === 'result' && last.result.status === 'feedback');
+    return last.result;
+  };
+  const sendInput = async (instruction: string) => {
+    const { artifact: current } = await client.view({});
+    const { artifact } = await client.setInstruction({
+      instruction,
+      instructionVersion: current.instructionVersion,
+    });
+    return {
+      operation: createOperationId(),
+      revision: 'revision',
+      page: '/',
+      checked: [],
+      instructionVersion: artifact.instructionVersion,
+    };
+  };
+  const complete = async (receipt: string) =>
+    Array.fromAsync(
+      await agent.wait({ source, done: receipt, openOnly: true }),
+    );
+
+  const input = await sendInput('First');
+  const accepted = await client.send(input);
+  const first = await take();
+  assert.deepEqual(
+    first.reviews.map(({ content }) => content.tool),
+    ['instruction'],
+  );
+  const second = await client.send(await sendInput('Second'));
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(second.status, 'accepted');
+  const replay = await client.send(input);
+  assert.equal(replay.status, 'replayed');
+  assert.equal(replay.submission, accepted.submission);
+  await assert.rejects(
+    client.send({ ...input, revision: 'other' }),
+    refused('OPERATION_CONFLICT'),
+  );
+  await complete(first.receipt);
+  const current = await take(first.claim);
+  assert.equal(current.reviews[0]?.submission, second.submission);
+
+  const to = '2-replacement';
+  await agent.transfer({ artifact, claim: first.claim, to });
+  await assert.rejects(complete(current.receipt), refused('STALE_RECEIPT'));
+  await assert.rejects(
+    agent.report({
+      artifact,
+      claim: first.claim,
+      receipt: current.receipt,
+      review: current.reviews[0]!.id,
+      state: 'failed',
+    }),
+    refused('STALE_CLAIM'),
+  );
+  const replacement = await take(to);
+  assert.equal(replacement.reviews[0]?.submission, second.submission);
+  await complete(replacement.receipt);
+  assert.equal((await client.view({})).artifact.progress.completed, 2);
 });

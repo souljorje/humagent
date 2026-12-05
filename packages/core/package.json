@@ -1,0 +1,27 @@
+{
+  "name": "@humagent/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#application/*": "./src/application/*.ts",
+    "#artifact": "./src/artifact/index.ts",
+    "#artifact/projections": "./src/artifact/projections.ts",
+    "#errors": "./src/errors.ts"
+  },
+  "exports": {
+    "./artifact": "./src/artifact/index.ts",
+    "./errors": "./src/errors.ts",
+    "./authorization": "./src/application/authorization.ts",
+    "./ports": "./src/application/ports.ts",
+    "./owner": "./src/application/owner.ts",
+    "./agent": "./src/application/agent.ts",
+    "./cleanup": "./src/application/artifacts/cleanup.ts"
+  },
+  "dependencies": {
+    "@humagent/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@humagent/contracts": "workspace:*"
+  }
+}

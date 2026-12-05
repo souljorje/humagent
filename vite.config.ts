@@ -1,114 +1,69 @@
-/** The build of the package, and the development server. */
-import type { AddressInfo } from 'node:net';
-
+/** Build the browser entries and the private Node runtime. */
+import { BROWSER_ENTRY, RESERVED_PATH } from '@humagent/contracts/wire';
 import { dts } from 'rolldown-plugin-dts';
-import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
-interface Server {
-  close(): Promise<void>;
-}
-const port = 4170;
-const control = `http://127.0.0.1:${port}`;
+const browserSource =
+  /^(?:apps\/browser\/src\/|packages\/shared\/src\/|packages\/contracts\/src\/wire\.ts$|packages\/rpc-client\/src\/(?:owner|request|result)\.ts$)/;
+const browserDependencies =
+  /^node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:@orpc\/(?:client|shared)|@standard-server\/(?:core|fetch|shared))\//;
 
-/** Run Humagent from source, and open the example. */
-async function start(vite: ViteDevServer): Promise<Server> {
-  const address = vite.httpServer!.address() as AddressInfo;
-  const origin = `http://127.0.0.1:${address.port}`;
-  const directory = '.local/dev';
-  const { createServer } = await vite.ssrLoadModule('/server/server.ts');
-  const { connect } = await vite.ssrLoadModule('/server/client.ts');
-  const server = await createServer({
-    directory,
-    port,
-    client: {
-      workspace: `${origin}/ui/`,
-      sdk: { script: `${origin}/sdk/sdk.ts`, styles: [] },
-    },
-  });
-  const client = await connect(directory);
-  const { url } = await client.open(`${origin}/examples/`, false);
-  vite.config.logger.info(`  ➜  Workspace: ${url}`);
-  return server;
-}
-
-/** Humagent runs while Vite runs. A change in its modules restarts both. */
-function humagent(): Plugin {
-  let running: Promise<Server | void> | undefined;
+function browserBoundary(): Plugin {
   return {
-    name: 'humagent',
-    apply: 'serve',
-    configureServer(vite) {
-      vite.httpServer!.once('listening', () => {
-        // Another restart can interrupt a start.
-        running = start(vite).catch((error) =>
-          vite.config.logger.error(String(error)),
-        );
-      });
-    },
-    async hotUpdate({ modules, server: vite }) {
-      if (this.environment.name === 'ssr' && modules.length)
-        await vite.restart();
-    },
-    async buildEnd() {
-      const server = await running;
-      await server?.close();
+    name: 'humagent-browser-boundary',
+    applyToEnvironment: (environment) => environment.name === 'client',
+    moduleParsed({ id }) {
+      const source = id.replace(import.meta.dirname + '/', '').split('?')[0]!;
+      if (!browserSource.test(source) && !browserDependencies.test(source))
+        this.error(`Module is outside the browser boundary: ${id}`);
     },
   };
 }
 
-export default defineConfig(({ command }) => ({
-  root: 'src',
-  base: command === 'build' ? '/__humagent/' : '/',
-  resolve: { alias: { '@': `${import.meta.dirname}/src` } },
-  plugins: [humagent()],
+const protocolEntry = '@humagent/contracts/protocol';
+
+export default defineConfig({
+  base: RESERVED_PATH + '/',
+  plugins: [browserBoundary()],
   builder: {},
-  // The declaration plugin needs its own files.
   oxc: { exclude: [/\.js$/, /\.d\.ts$/] },
   build: { minify: false, emptyOutDir: true },
   environments: {
     client: {
       build: {
-        outDir: '../dist/client',
+        // Browsers download the client, so minify it. The Node runtime stays readable.
+        minify: true,
+        outDir: 'dist/client',
         manifest: true,
+        reportCompressedSize: true,
         rolldownOptions: {
-          input: ['/ui/index.html', '/sdk/sdk.ts'],
-          // A browser test replaces the shared chunk's `plugins` export.
-          output: {
-            minifyInternalExports: false,
-            chunkFileNames: ({ moduleIds }) =>
-              moduleIds.some((id) => id.endsWith('/src/plugins/index.ts'))
-                ? 'assets/plugins-[hash].js'
-                : 'assets/[name]-[hash].js',
+          input: {
+            [BROWSER_ENTRY.main]: '@humagent/browser/main',
+            [BROWSER_ENTRY.join]: '@humagent/browser/join',
+            [BROWSER_ENTRY.capture]: '@humagent/browser/capture',
           },
         },
       },
     },
     ssr: {
+      resolve: { noExternal: [/^@humagent\//] },
       build: {
-        outDir: '../dist/node',
+        outDir: 'dist/node',
         rolldownOptions: {
           input: {
-            cli: '/cli/index.ts',
-            server: '/server/server.ts',
-            feedback: '/shared/feedback.ts',
+            cli: '@humagent/cli',
+            protocol: protocolEntry,
           },
-          plugins: [dts({ generator: 'tsrs' })],
-          // The public entries export only what their source exports.
+          plugins: [
+            dts({
+              generator: 'tsrs',
+              entry: 'packages/contracts/src/protocol.ts',
+            }),
+          ],
           preserveEntrySignatures: 'strict',
-          // A chunk stays beside the entries, because it finds files relative to itself.
           output: { chunkFileNames: '[name]-[hash].js' },
         },
       },
     },
   },
-  server: {
-    host: '127.0.0.1',
-    proxy: {
-      '/api': {
-        target: control,
-        changeOrigin: true,
-        headers: { origin: control },
-      },
-    },
-  },
-}));
+});

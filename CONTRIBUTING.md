@@ -4,7 +4,7 @@ See [Development](docs/development.md) for checks, architecture, plugins, pull r
 
 ## Setup
 
-Install Node.js 24 or later. Use the Bun version pinned in `package.json` for development.
+Install Node.js 26 or later. Use the Bun version pinned in `package.json` for development.
 
 ```sh
 git clone https://github.com/souljorje/humagent.git
@@ -14,7 +14,7 @@ bun run hooks:install
 bun run dev
 ```
 
-Open the printed workspace URL. See [Local development](docs/development.md#local-development).
+Open the printed private URL. See [Local development](docs/development.md#local-development).
 
 Bun reuses its local package cache automatically. Playwright reuses installed browsers.
 

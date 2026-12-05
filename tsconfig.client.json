@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": [],
+    "noUncheckedSideEffectImports": true
+  },
+  "include": [
+    "apps/browser/src",
+    "examples/index.ts",
+    "packages/rpc-client/src",
+    "packages/rpc-server/src"
+  ]
+}

@@ -2,7 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noUncheckedIndexedAccess": false,
-    "types": ["node", "bun", "vite/client"]
+    "types": ["node", "bun", "vite/client"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["apps", "packages", "examples", "test", "vite.config.ts"]
 }

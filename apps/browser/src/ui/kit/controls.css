@@ -1,0 +1,39 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ha-spacing-1-5);
+  min-height: var(--ha-button-height);
+  padding: var(--ha-padding-compact);
+  border: 0;
+  border-radius: var(--ha-radius-button);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background var(--ha-control-duration),
+    transform var(--ha-control-duration);
+}
+button:not(.glass-surface, .primary):hover,
+button[aria-pressed='true'] {
+  background: var(--ha-bg-hover);
+}
+button:active {
+  transform: scale(0.97);
+}
+button:disabled {
+  opacity: var(--ha-opacity-42);
+  cursor: default;
+  transform: none;
+}
+button:focus-visible {
+  outline: 2px solid var(--ha-focus-ring);
+  outline-offset: 2px;
+}
