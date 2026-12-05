@@ -8,29 +8,22 @@ import {
   LIMITS,
   ownerContext,
 } from '@humagent/shared';
-import {
-  ALREADY_PROCESSED,
-  OPERATION_EXPIRED,
-} from '@humagent/shared/operation-id';
 
 import { ensure } from '#errors';
 
 import { reply } from './clarification';
 import {
-  ensureOperationTime,
-  ensureReplayIntent,
-  findReplayDetail,
-  priorOperation,
-  type RecordFor,
   recordOperation,
   removeExpiredOperationRecords,
+  repeatSafe,
 } from './operation-records';
 import { deliveryView } from './projections';
 import { acquire, claim, release } from './receipts';
 import { complete, report, respond } from './reporting';
 import { clean, expire } from './retention';
 import { retainedReviews } from './review-lifecycle';
-import { isEqualJson, orderChanges, readReview } from './reviews';
+import { isEqualJson, orderChanges, requireValidReview } from './reviews';
+import { isSameSource } from './sources';
 import {
   accept,
   acceptedReview,
@@ -40,7 +33,6 @@ import {
 import type {
   Artifact,
   ArtifactDetails,
-  OperationWrite,
   OutcomeOf,
   Write,
   WriteOf,
@@ -122,7 +114,7 @@ function saveReview(
 }
 
 function captureReview(artifact: Artifact, input: ReviewInput, at: number) {
-  const review = readReview({
+  const review = requireValidReview({
     ...input,
     context: { ...input.context, source: artifact.source },
   });
@@ -152,8 +144,7 @@ function saveDraft(
           (draft) =>
             draft.content.tool === write.review.tool &&
             draft.key === key &&
-            draft.content.context.source.value === artifact.source.value &&
-            draft.content.context.source.kind === artifact.source.kind,
+            isSameSource(draft.content.context.source, artifact.source),
         );
   ensureCurrentDraft(previous, write.previous);
   if (key !== undefined) requireBoundedText(key, 'Review key', LIMITS.key);
@@ -201,7 +192,7 @@ function confirm(
   if (previous) ensure(draft, 'Draft not found', 'DRAFT_NOT_FOUND');
   const input =
     draft && previous
-      ? editReview(draft, review, previous.version)
+      ? editReview(draft, review, previous)
       : captureReview(artifact, review, at);
   const id = draft?.id ?? operation;
   if (!draft) ensureUnusedReviewId(artifact, id);
@@ -262,46 +253,23 @@ function confirm(
   };
 }
 
-function editReview(draft: DraftReview, input: ReviewInput, version: number) {
-  ensure(
-    draft.draftVersion === version,
-    'Draft changed while it was open',
-    'STALE_DRAFT',
-  );
+function editReview(
+  draft: DraftReview,
+  input: ReviewInput,
+  previous: OwnerInput<'removeDraft'>,
+) {
+  ensureCurrentDraft(draft, previous);
   ensure(
     isEqualJson(reviewCapture(draft.content), reviewCapture(input)),
     'Confirmation changed the captured targets or context',
     'STALE_DRAFT',
   );
   const { changes, ...review } = input;
-  return readReview({
+  return requireValidReview({
     ...review,
     context: draft.content.context,
     changes: continueChanges(changes, draft.content.changes),
   });
-}
-
-type Transition<W, O> = (artifact: Artifact, write: W) => O;
-
-type ProcessedOperation = {
-  readonly artifact: Artifact;
-  readonly status: typeof ALREADY_PROCESSED | typeof OPERATION_EXPIRED;
-};
-
-function repeatSafe<W extends OperationWrite, O>(
-  run: Transition<W, O>,
-  acknowledge: (artifact: Artifact, record: RecordFor<W>) => O,
-): Transition<W, O | ProcessedOperation> {
-  return (artifact, write) => {
-    ensureOperationTime(write.operation, write.at);
-    const prior = priorOperation(artifact, write.operation, write.at);
-    if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
-    if (!prior) return run(artifact, write);
-    const replay = findReplayDetail(artifact, prior, write.at);
-    if (!replay) return { artifact, status: ALREADY_PROCESSED };
-    ensureReplayIntent(replay, write);
-    return acknowledge(artifact, replay.record);
-  };
 }
 
 function send(artifact: Artifact, write: WriteOf<'send'>): OutcomeOf<'send'> {
@@ -316,27 +284,6 @@ function send(artifact: Artifact, write: WriteOf<'send'>): OutcomeOf<'send'> {
     }),
     submission: id,
   };
-}
-
-function confirmReplay(
-  artifact: Artifact,
-  { intent, id, review }: RecordFor<WriteOf<'confirm'>>,
-): OutcomeOf<'confirm'> {
-  return intent === 'publish'
-    ? {
-        artifact,
-        status: 'replayed',
-        intent,
-        reviewId: review.id,
-        submission: id,
-      }
-    : {
-        artifact,
-        status: 'replayed',
-        intent,
-        reviewId: review.id,
-        draftVersion: review.version,
-      };
 }
 
 function acceptReply(
@@ -362,118 +309,102 @@ function updatedArtifact(artifact: Artifact) {
   return { status: 'updated', artifact } as const;
 }
 
-type Transitions = {
-  [K in Write['type']]: {
-    readonly run: Transition<WriteOf<K>, OutcomeOf<K>>;
-    readonly removeExpiredWhenUnchanged?: boolean;
-  };
+type OutcomeWrite = {
+  [K in Write['type']]: OutcomeOf<K> extends { status: 'updated' } ? never : K;
+}[Write['type']];
+type ArtifactWrite = Exclude<Write['type'], OutcomeWrite>;
+
+const artifactTransitions: {
+  [K in ArtifactWrite]: (artifact: Artifact, write: WriteOf<K>) => Artifact;
+} = {
+  rebind: (artifact, { source, title, sessionKey }) => ({
+    ...artifact,
+    source,
+    title,
+    sessionKey,
+  }),
+  claim: (artifact, write) => claim(artifact, write.claim),
+  complete,
+  report,
+  respond,
+  withdraw,
+  expire: (artifact, write) => expire(artifact, write.at),
+  release,
+  removeDraft(artifact, write) {
+    const draft = artifact.drafts.find(({ id }) => id === write.id);
+    ensureCurrentDraft(draft, write);
+    return {
+      ...artifact,
+      drafts: artifact.drafts.filter((review) => review !== draft),
+    };
+  },
+  setInstruction(artifact, write) {
+    ensure(
+      artifact.instructionVersion === write.instructionVersion,
+      'Instruction changed while it was open',
+      'STALE_DRAFT',
+    );
+    const instruction = requireBoundedText(
+      write.instruction,
+      'Instruction',
+      LIMITS.instruction,
+      true,
+    );
+    return {
+      ...artifact,
+      instruction,
+      instructionVersion: artifact.instructionVersion + 1,
+    };
+  },
 };
 
-const transitions: Transitions = {
-  rebind: {
-    run: (artifact, { source, title, sessionKey }) =>
-      updatedArtifact({ ...artifact, source, title, sessionKey }),
+const outcomeTransitions: {
+  [K in OutcomeWrite]: (artifact: Artifact, write: WriteOf<K>) => OutcomeOf<K>;
+} = {
+  send: repeatSafe('send', send),
+  confirm: repeatSafe('confirm', confirm),
+  reply: repeatSafe('reply', acceptReply),
+  saveDraft,
+  acquire(artifact, write) {
+    const next = acquire(artifact, write.resume);
+    return next.receipt
+      ? {
+          status: 'delivery',
+          artifact: next.artifact,
+          delivery: deliveryView(next.artifact, next.receipt, next.claim),
+        }
+      : { status: 'waiting', artifact: next.artifact };
   },
-  send: {
-    run: repeatSafe(send, (artifact, { submission }) => ({
-      status: 'replayed',
-      artifact,
-      submission,
-    })),
-  },
-  confirm: { run: repeatSafe(confirm, confirmReplay) },
-  reply: {
-    run: repeatSafe(acceptReply, (artifact, { review, block }) => ({
-      status: 'replayed',
-      artifact,
-      review,
-      block,
-    })),
-  },
-  claim: {
-    run: (artifact, write) => updatedArtifact(claim(artifact, write.claim)),
-  },
-  acquire: {
-    run(artifact, write) {
-      const next = acquire(artifact, write.resume);
-      return next.receipt
-        ? {
-            status: 'delivery',
-            artifact: next.artifact,
-            delivery: deliveryView(next.artifact, next.receipt, next.claim),
-          }
-        : { status: 'waiting', artifact: next.artifact };
-    },
-  },
-  complete: {
-    run: (artifact, write) => updatedArtifact(complete(artifact, write)),
-  },
-  report: {
-    run: (artifact, write) => updatedArtifact(report(artifact, write)),
-  },
-  respond: {
-    run: (artifact, write) => updatedArtifact(respond(artifact, write)),
-  },
-  withdraw: {
-    run: (artifact, write) => updatedArtifact(withdraw(artifact, write)),
-  },
-  expire: {
-    run: (artifact, write) => updatedArtifact(expire(artifact, write.at)),
-    removeExpiredWhenUnchanged: true,
-  },
-  release: {
-    run: (artifact, write) => updatedArtifact(release(artifact, write)),
-  },
-  clean: {
-    run: (artifact, write) => ({
-      status: 'cleaned',
-      ...clean(artifact, !!write.completedOnly),
-    }),
-  },
-  saveDraft: { run: saveDraft },
-  removeDraft: {
-    run(artifact, write) {
-      const draft = artifact.drafts.find(({ id }) => id === write.id);
-      ensureCurrentDraft(draft, write);
-      return updatedArtifact({
-        ...artifact,
-        drafts: artifact.drafts.filter((review) => review !== draft),
-      });
-    },
-  },
-  setInstruction: {
-    run(artifact, write) {
-      ensure(
-        artifact.instructionVersion === write.instructionVersion,
-        'Instruction changed while it was open',
-        'STALE_DRAFT',
-      );
-      const instruction = requireBoundedText(
-        write.instruction,
-        'Instruction',
-        LIMITS.instruction,
-        true,
-      );
-      return updatedArtifact({
-        ...artifact,
-        instruction,
-        instructionVersion: artifact.instructionVersion + 1,
-      });
-    },
-  },
-} satisfies Transitions;
+  clean: (artifact, write) => ({
+    status: 'cleaned',
+    ...clean(artifact, !!write.completedOnly),
+  }),
+};
 
-function decide<K extends Write['type']>(
-  artifact: Artifact,
-  write: WriteOf<K> & { readonly type: K },
-): OutcomeOf<K> {
-  const { run, removeExpiredWhenUnchanged } = transitions[write.type];
-  const result = run(artifact, write);
-  if (result.artifact === artifact && !removeExpiredWhenUnchanged)
-    return result;
+function isArtifactWrite(write: Write): write is WriteOf<ArtifactWrite> {
+  return Object.hasOwn(artifactTransitions, write.type);
+}
+
+function decide(artifact: Artifact, write: Write): OutcomeOf<Write['type']> {
+  const result = isArtifactWrite(write)
+    ? updatedArtifact(runTransition(artifactTransitions, artifact, write))
+    : runTransition<OutcomeWrite, OutcomeOf<OutcomeWrite>>(
+        outcomeTransitions,
+        artifact,
+        write,
+      );
+  if (result.artifact === artifact && write.type !== 'expire') return result;
   const next = removeExpiredOperationRecords(result.artifact, write.at);
   if (next === artifact) return result;
   return { ...result, artifact: { ...next, version: artifact.version + 1 } };
+}
+
+function runTransition<K extends Write['type'], R>(
+  transitions: { [T in K]: (artifact: Artifact, write: WriteOf<T>) => R },
+  artifact: Artifact,
+  write: WriteOf<K> & { readonly type: K },
+): R {
+  return transitions[write.type](artifact, write);
 }
 
 export function apply<const W extends WriteRequest>(

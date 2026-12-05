@@ -37,8 +37,6 @@ export const agentClaimConflict = z.strictObject({
 });
 export type AgentClaimConflict = Infer<typeof agentClaimConflict>;
 
-export const errorBody = z.object({ error: z.string(), message: z.string() });
-
 const submissionContextObject = z.strictObject(submissionFields);
 export interface AgentReview extends Infer<typeof projectedReview> {}
 export interface SubmissionContext extends Infer<
@@ -87,16 +85,15 @@ export type OpenOnlyResult = Infer<typeof openOnlyResult>;
 export type Delivery = Infer<typeof delivery>;
 export type WaitResult = Infer<typeof waitResult>;
 
-export type ErrorBody = Infer<typeof errorBody>;
 export type WaitEvent = Infer<typeof waitEvent>;
 
 const agentViewObject = z.extend(artifactView, {
   pending: z.array(
-    z.object({
-      id: reviewEnvelope.id,
-      tool: reviewContent.shape.tool,
-      summary: reviewContent.shape.summary,
-      context: reviewContent.shape.context,
+    z.pick(z.object({ id: reviewEnvelope.id, ...reviewContent.shape }), {
+      id: true,
+      tool: true,
+      summary: true,
+      context: true,
     }),
   ),
   sent: z.array(submissionSummary),

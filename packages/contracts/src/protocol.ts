@@ -1,4 +1,8 @@
 /** The public `humagent/protocol` entry: what an agent or an integrator needs to run the agent loop and read a delivery. */
+import * as z from 'zod/mini';
+
+import type { Infer } from './infer';
+
 export type { AgentState, ReviewState } from './primitives';
 export type { Change, Context, Json, Summary, Target } from './review';
 export type {
@@ -6,7 +10,6 @@ export type {
   AgentView,
   AgentClaimConflict,
   Delivery,
-  ErrorBody,
   OpenedArtifact,
   OpenOnlyResult,
   QueryResult,
@@ -23,7 +26,11 @@ type Result<T> = T extends AsyncIterable<infer Event> ? Event : T;
 export type AgentOutput<K extends AgentName> = Result<AgentResult<K>>;
 export {
   delivery as deliverySchema,
-  errorBody as errorBodySchema,
   waitResult as waitResultSchema,
 } from './agent';
 export { projectedReview as reviewSchema } from './accepted-review';
+
+export const cliErrorSchema = z.object({
+  error: z.looseObject({ code: z.string(), message: z.string() }),
+});
+export type CliError = Infer<typeof cliErrorSchema>;

@@ -8,6 +8,6 @@ export * from './limits';
 export * from './records';
 export * from './tools';
 
-export function isArtifactId(value: string) {
+export function isIdentifier(value: string) {
   return /^[\w-]{1,200}$/.test(value);
 }

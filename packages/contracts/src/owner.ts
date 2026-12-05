@@ -46,8 +46,8 @@ export const ownerSnapshot: z.ZodMiniType<OwnerSnapshot> = ownerSnapshotObject;
 const reviewResultObject = z.extend(ownerSnapshotObject, {
   reviewId: z.string(),
 });
-export interface ReviewResult extends Infer<typeof reviewResultObject> {}
-export const reviewResult: z.ZodMiniType<ReviewResult> = reviewResultObject;
+export const reviewResult: z.ZodMiniType<Infer<typeof reviewResultObject>> =
+  reviewResultObject;
 const processed = z.extend(ownerSnapshotObject, {
   status: z.literal(ALREADY_PROCESSED),
 });
@@ -65,12 +65,12 @@ const confirmedSubmission = z.extend(reviewResultObject, {
   intent: z.literal('publish'),
   submission: operationId,
 });
-interface ConfirmedDraft extends Infer<typeof confirmedDraft> {}
-interface ConfirmedSubmission extends Infer<typeof confirmedSubmission> {}
-interface Processed extends Infer<typeof processed> {}
-interface Expired extends Infer<typeof expired> {}
+type ConfirmedDraft = Infer<typeof confirmedDraft>;
+type ConfirmedSubmission = Infer<typeof confirmedSubmission>;
+type Processed = Infer<typeof processed>;
+type Expired = Infer<typeof expired>;
 type Settled = Processed | Expired;
-export type ConfirmResult = ConfirmedDraft | ConfirmedSubmission | Settled;
+type ConfirmResult = ConfirmedDraft | ConfirmedSubmission | Settled;
 export const confirmResult: z.ZodMiniType<ConfirmResult> = z.union([
   confirmedDraft,
   confirmedSubmission,
@@ -93,8 +93,8 @@ const sendAcknowledged = z.extend(ownerSnapshotObject, {
   ...acknowledged,
   submission: operationId,
 });
-interface SendAcknowledged extends Infer<typeof sendAcknowledged> {}
-export type SendResult = SendAcknowledged | Settled;
+type SendAcknowledged = Infer<typeof sendAcknowledged>;
+type SendResult = SendAcknowledged | Settled;
 export const sendResult: z.ZodMiniType<SendResult> = z.union([
   sendAcknowledged,
   processed,
@@ -105,8 +105,8 @@ const replyAcknowledged = z.extend(ownerSnapshotObject, {
   review: reviewId,
   block: blockToken,
 });
-interface ReplyAcknowledged extends Infer<typeof replyAcknowledged> {}
-export type ClarificationResult = ReplyAcknowledged | Settled;
+type ReplyAcknowledged = Infer<typeof replyAcknowledged>;
+type ClarificationResult = ReplyAcknowledged | Settled;
 export const clarificationResult: z.ZodMiniType<ClarificationResult> = z.union([
   replyAcknowledged,
   processed,

@@ -8,7 +8,12 @@ import type { AgentInput } from '@humagent/contracts/capabilities';
 import type { OwnerReview, OwnerView } from '@humagent/contracts/owner';
 import type { AgentState } from '@humagent/contracts/primitives';
 import type { DraftReview, StoredReview } from '@humagent/contracts/stored';
-import { instructionTool, REVIEW_STATES } from '@humagent/shared';
+import {
+  DEFAULT_QUERY_PAGE,
+  instructionTool,
+  LIMITS,
+  REVIEW_STATES,
+} from '@humagent/shared';
 
 import {
   hasPendingReviews,
@@ -21,6 +26,7 @@ import {
   isReviewWithdrawable,
   retainedReviews,
 } from './review-lifecycle';
+import { sourceIdentity } from './sources';
 import type { Artifact, FeedbackDelivery } from './types';
 
 function reviewStateView({ state }: StoredReview): AgentReview['state'] {
@@ -83,10 +89,6 @@ function progressOf(reviews: readonly StoredReview[]) {
   return { ...counts, total: reviews.length, needsAttention, waiting };
 }
 
-function sourceOf({ source }: Artifact) {
-  return { kind: source.kind, value: source.value };
-}
-
 function detailsOf(artifact: Artifact) {
   const { id, title, createdAt, instruction } = artifact;
   return {
@@ -94,7 +96,7 @@ function detailsOf(artifact: Artifact) {
     title,
     createdAt,
     instruction,
-    source: sourceOf(artifact),
+    source: sourceIdentity(artifact.source),
   };
 }
 
@@ -134,7 +136,10 @@ export function ownerView(artifact: Artifact, at: number): OwnerView {
   };
 }
 
-export function agentState(artifact: Artifact, waiting: boolean): AgentState {
+export function projectAgentState(
+  artifact: Artifact,
+  waiting: boolean,
+): AgentState {
   if (hasUnfinishedReceipts(artifact)) return 'working';
   if (hasPendingReviews(artifact)) return 'sent';
   return waiting ? 'connected' : 'idle';
@@ -158,7 +163,7 @@ export function agentView(
     ),
     sent: summarizeSubmissions(artifact, reviews),
     progress: progressOf(reviews),
-    agent: agentState(artifact, waiting),
+    agent: projectAgentState(artifact, waiting),
     ...(artifact.claim ? { claim: artifact.claim.id } : {}),
   };
 }
@@ -198,7 +203,7 @@ export function deliveryView(
   const reviews = processingReviews(artifact, { receipt, claim }).toArray();
   return {
     status: 'feedback',
-    source: sourceOf(artifact),
+    source: sourceIdentity(artifact.source),
     claim,
     receipt: receiptId(artifact.id, claim, receipt),
     reviews: reviews.map(agentReviewView),
@@ -217,7 +222,10 @@ export function queryView(
   }: Omit<AgentInput<'query'>, 'artifact'>,
   at: number,
 ): QueryResult {
-  const limit = Math.max(1, Math.min(100, Number(requested ?? 25)));
+  const limit = Math.max(
+    1,
+    Math.min(LIMITS.queryPage, Number(requested ?? DEFAULT_QUERY_PAGE)),
+  );
   const cursor = Number(start ?? 0);
   const page = retainedReviews(artifact, at)
     .filter(

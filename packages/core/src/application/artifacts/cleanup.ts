@@ -1,8 +1,7 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
-import { commitArtifact, updateOwner } from '#application/commit';
+import { commitArtifact } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
-import type { Artifact } from '#artifact';
 
 import { requireArtifact } from './queries';
 
@@ -23,8 +22,4 @@ export function clean(
 export function expireArtifacts(ports: ApplicationPorts) {
   for (const artifact of ports.storage.scan().artifacts)
     commitArtifact(ports, artifact, { type: 'expire' });
-}
-
-export function clearCompleted(ports: ApplicationPorts, artifact: Artifact) {
-  return updateOwner(ports, artifact, { type: 'clean', completedOnly: true });
 }

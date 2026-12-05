@@ -1,9 +1,9 @@
+import type { WaitEvent } from '@humagent/contracts/agent';
 import {
   type AgentInput,
   type AgentResult,
   capabilities,
 } from '@humagent/contracts/capabilities';
-import type { WaitEvent } from '@humagent/contracts/wire';
 import { agent } from '@humagent/core/agent';
 import type { ApplicationPorts } from '@humagent/core/ports';
 import { AsyncIteratorClass, ORPCError } from '@orpc/server';

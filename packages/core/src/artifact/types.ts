@@ -22,18 +22,25 @@ type AgentReviewInput<K extends 'report' | 'respond'> = Omit<
   'artifact'
 > & { readonly responseId: string };
 
+type OwnerWriteName =
+  | 'saveDraft'
+  | 'confirm'
+  | 'removeDraft'
+  | 'setInstruction'
+  | 'send'
+  | 'reply'
+  | 'withdraw';
+type OwnerWriteDetails = {
+  saveDraft: { readonly id: string };
+  send: { readonly instructionId?: string };
+};
+type OwnerWrite = {
+  [K in OwnerWriteName]: { readonly type: K } & OwnerInput<K> &
+    (K extends keyof OwnerWriteDetails ? OwnerWriteDetails[K] : unknown);
+}[OwnerWriteName];
+
 export type WriteRequest =
-  | ({
-      readonly type: 'saveDraft';
-      readonly id: string;
-    } & OwnerInput<'saveDraft'>)
-  | ({ readonly type: 'confirm' } & OwnerInput<'confirm'>)
-  | ({ readonly type: 'removeDraft' } & OwnerInput<'removeDraft'>)
-  | ({ readonly type: 'setInstruction' } & OwnerInput<'setInstruction'>)
-  | ({
-      readonly type: 'send';
-      readonly instructionId?: string;
-    } & OwnerInput<'send'>)
+  | OwnerWrite
   | { readonly type: 'claim'; readonly claim: string }
   | {
       readonly type: 'acquire';
@@ -50,8 +57,6 @@ export type WriteRequest =
       readonly retentionMs: number;
     } & AgentReviewInput<'report'>)
   | ({ readonly type: 'respond' } & AgentReviewInput<'respond'>)
-  | ({ readonly type: 'reply' } & OwnerInput<'reply'>)
-  | ({ readonly type: 'withdraw' } & OwnerInput<'withdraw'>)
   | { readonly type: 'expire' }
   | ({ readonly type: 'release' } & Pick<AgentInput<'release'>, 'claim'> & {
         readonly replacement?: string;
@@ -69,7 +74,8 @@ export type WriteRequest =
 
 export type Write = WriteRequest & { readonly at: number };
 
-export type WriteOf<T extends Write['type']> = Extract<Write, { type: T }>;
+type Writes = { [K in Write['type']]: Extract<Write, { type: K }> };
+export type WriteOf<T extends Write['type']> = Writes[T];
 
 export type OperationWrite = WriteOf<'send' | 'confirm' | 'reply'>;
 

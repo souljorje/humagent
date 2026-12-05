@@ -15,8 +15,8 @@ export { requireAppUrl } from '#runtime/app-url';
 export interface PageSource {
   readonly entryPath: string;
   readonly fallback: Fallback;
-  /** The current revision of a served page. It is `undefined` or rejects if the page is unavailable. */
-  revision?(page: string): Promise<string | undefined>;
+  /** Create a revision reader for the lifetime of a page poll. */
+  watchRevision?(page: string): () => Promise<string | undefined>;
   upgrade?(
     route: string,
     origin: string,

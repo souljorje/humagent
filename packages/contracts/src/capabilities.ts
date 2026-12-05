@@ -1,4 +1,4 @@
-import { ACTIONS, mapRecord } from '@humagent/shared';
+import { ACTIONS, LIMITS, mapRecord } from '@humagent/shared';
 import {
   type AnySchema,
   asyncIteratorObject,
@@ -20,7 +20,11 @@ import {
   type WaitEvent,
   waitEvent,
 } from './agent';
-import { artifactErrors, requestErrors, rpcErrors } from './errors';
+import {
+  type CapabilityError,
+  type CapabilityErrors,
+  capabilityErrors,
+} from './errors';
 import type { ReadonlyData } from './infer';
 import {
   clarificationResult,
@@ -35,9 +39,9 @@ import {
   blockToken,
   checkedJson,
   confirmIntent,
+  count,
   draftVersion,
   identifier,
-  instructionVersion,
   operationId,
   reviewId,
   reviewState,
@@ -55,13 +59,25 @@ const network = z
 function capability<
   S extends z.ZodMiniObject,
   O extends AnySchema,
-  E extends ErrorMap,
->(input: S, output: O, description: string, errors: E) {
+  K extends CapabilityError = never,
+  A extends boolean = true,
+>(
+  input: S,
+  output: O,
+  description: string,
+  codes: readonly K[] = [],
+  options?: { readonly artifact: A },
+): {
+  input: S;
+  output: O;
+  description: string;
+  errors: CapabilityErrors<K, A>;
+} {
   return {
     input,
     output,
     description,
-    errors,
+    errors: capabilityErrors(codes, options),
   };
 }
 
@@ -73,9 +89,10 @@ const waitEventSchema: Schema<WaitEvent, WaitEvent> = {
 const selectedReview = reviewId.check(
   z.meta({ title: 'id', description: 'Review ID' }),
 );
-const responseText = nonempty().check(
-  z.meta({ description: 'Response text for the owner' }),
-);
+const responseDescription = z.meta({
+  description: 'Response text for the owner',
+});
+const responseText = nonempty().check(responseDescription);
 
 const agent = {
   wait: capability(
@@ -101,16 +118,14 @@ const agent = {
     }),
     asyncIteratorObject(waitEventSchema),
     'Open an HTML file or localhost app, complete a receipt, and wait for feedback.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      INVALID_PATH: rpcErrors.INVALID_PATH,
-      INTERRUPTED: rpcErrors.INTERRUPTED,
-      STALE_CLAIM: rpcErrors.STALE_CLAIM,
-      STALE_RECEIPT: rpcErrors.STALE_RECEIPT,
-      CLAIM_CONFLICT: rpcErrors.CLAIM_CONFLICT,
-      LISTENER_ACTIVE: rpcErrors.LISTENER_ACTIVE,
-    },
+    [
+      'INVALID_PATH',
+      'INTERRUPTED',
+      'STALE_CLAIM',
+      'STALE_RECEIPT',
+      'CLAIM_CONFLICT',
+      'LISTENER_ACTIVE',
+    ],
   ),
   status: capability(
     z.strictObject({
@@ -118,13 +133,11 @@ const agent = {
     }),
     statusResult,
     'Show all artifacts or one artifact.',
-    { ...requestErrors, ...artifactErrors },
   ),
   clean: capability(
     z.strictObject({ artifact: z.optional(artifact()) }),
     cleanResult,
     'Remove terminal reviews.',
-    { ...requestErrors, ...artifactErrors },
   ),
   query: capability(
     z.strictObject({
@@ -138,18 +151,17 @@ const agent = {
       state: z
         .optional(reviewState)
         .check(z.meta({ description: 'Filter by review state' })),
-      limit: z
-        .optional(pageNumber)
-        .check(
-          z.meta({ description: 'Number of results to request, up to 100' }),
-        ),
+      limit: z.optional(pageNumber).check(
+        z.meta({
+          description: `Number of results to request, up to ${LIMITS.queryPage}`,
+        }),
+      ),
       cursor: z
         .optional(pageNumber)
         .check(z.meta({ description: 'Next cursor from the previous result' })),
     }),
     queryResult,
     'Read a bounded page of accepted work.',
-    { ...requestErrors, ...artifactErrors },
   ),
   report: capability(
     z.strictObject({
@@ -160,9 +172,7 @@ const agent = {
         .check(z.meta({ description: 'Current receipt ID' })),
       review: selectedReview,
       state: reportState.check(z.meta({ description: 'Decision to report' })),
-      responseText: z
-        .optional(responseText)
-        .check(z.meta({ description: 'Response text for the owner' })),
+      responseText: z.optional(responseText).check(responseDescription),
       action: z.optional(z.enum(ACTIONS)).check(
         z.meta({
           description: 'Who must act before blocked work can resume',
@@ -171,15 +181,13 @@ const agent = {
     }),
     agentView,
     'Report a decision for one review.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
-      STALE_CLAIM: rpcErrors.STALE_CLAIM,
-      STALE_RECEIPT: rpcErrors.STALE_RECEIPT,
-      STALE_ACTION: rpcErrors.STALE_ACTION,
-      FINAL_CONFLICT: rpcErrors.FINAL_CONFLICT,
-    },
+    [
+      'REVIEW_NOT_FOUND',
+      'STALE_CLAIM',
+      'STALE_RECEIPT',
+      'STALE_ACTION',
+      'FINAL_CONFLICT',
+    ],
   ),
   respond: capability(
     z.strictObject({
@@ -190,23 +198,13 @@ const agent = {
     }),
     agentView,
     'Append a text response to an acquired review.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
-      STALE_CLAIM: rpcErrors.STALE_CLAIM,
-      STALE_RECEIPT: rpcErrors.STALE_RECEIPT,
-    },
+    ['REVIEW_NOT_FOUND', 'STALE_CLAIM', 'STALE_RECEIPT'],
   ),
   release: capability(
     z.strictObject({ artifact: artifact(), claim: claim() }),
     agentView,
     'Release an agent claim and return unfinished work to the queue.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      STALE_CLAIM: rpcErrors.STALE_CLAIM,
-    },
+    ['STALE_CLAIM'],
   ),
   rebind: capability(
     z.strictObject({
@@ -218,11 +216,7 @@ const agent = {
     }),
     agentView,
     'Bind an artifact to a new source.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      INVALID_PATH: rpcErrors.INVALID_PATH,
-    },
+    ['INVALID_PATH'],
   ),
   transfer: capability(
     z.strictObject({
@@ -234,17 +228,14 @@ const agent = {
     }),
     agentView,
     'Transfer unfinished work to a new agent claim.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      STALE_CLAIM: rpcErrors.STALE_CLAIM,
-    },
+    ['STALE_CLAIM'],
   ),
   stop: capability(
     z.strictObject({}),
     stopResult,
     'Stop the server and retain saved artifacts.',
-    { ...requestErrors },
+    [],
+    { artifact: false },
   ),
 };
 
@@ -259,13 +250,7 @@ const owner = {
     }),
     reviewResult,
     'Save a draft in the current session.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      STALE_DRAFT: rpcErrors.STALE_DRAFT,
-      OPERATION_CONFLICT: rpcErrors.OPERATION_CONFLICT,
-      LIMIT_REACHED: rpcErrors.LIMIT_REACHED,
-    },
+    ['STALE_DRAFT', 'OPERATION_CONFLICT', 'LIMIT_REACHED'],
   ),
   confirm: capability(
     z.strictObject({
@@ -276,65 +261,42 @@ const owner = {
     }),
     confirmResult,
     'Save a draft or publish one interaction.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      DRAFT_NOT_FOUND: rpcErrors.DRAFT_NOT_FOUND,
-      STALE_DRAFT: rpcErrors.STALE_DRAFT,
-      OPERATION_CONFLICT: rpcErrors.OPERATION_CONFLICT,
-      LIMIT_REACHED: rpcErrors.LIMIT_REACHED,
-    },
+    ['DRAFT_NOT_FOUND', 'STALE_DRAFT', 'OPERATION_CONFLICT', 'LIMIT_REACHED'],
   ),
   findConfirmation: capability(
     z.strictObject({ operation: operationId }),
     confirmationResult,
     'Read the acceptance reference for a Live Confirm.',
-    { ...requestErrors, ...artifactErrors },
   ),
   removeDraft: capability(
     draftVersion,
     ownerSnapshot,
     'Remove a pending draft from the current session.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      STALE_DRAFT: rpcErrors.STALE_DRAFT,
-    },
+    ['STALE_DRAFT'],
   ),
   setInstruction: capability(
-    z.strictObject({ instruction: z.string(), instructionVersion }),
+    z.strictObject({ instruction: z.string(), instructionVersion: count }),
     ownerSnapshot,
     'Set the instruction for the next Send.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      STALE_DRAFT: rpcErrors.STALE_DRAFT,
-    },
+    ['STALE_DRAFT'],
   ),
   send: capability(
     acceptance,
     sendResult,
     'Accept the selected draft versions and applicable instruction.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      STALE_DRAFT: rpcErrors.STALE_DRAFT,
-      OPERATION_CONFLICT: rpcErrors.OPERATION_CONFLICT,
-      INVALID_SELECTION: rpcErrors.INVALID_SELECTION,
-      EMPTY_SEND: rpcErrors.EMPTY_SEND,
-      LIMIT_REACHED: rpcErrors.LIMIT_REACHED,
-    },
+    [
+      'STALE_DRAFT',
+      'OPERATION_CONFLICT',
+      'INVALID_SELECTION',
+      'EMPTY_SEND',
+      'LIMIT_REACHED',
+    ],
   ),
   withdraw: capability(
     z.strictObject({ review: reviewId }),
     ownerSnapshot,
     'Withdraw a queued review before its first acquisition.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
-      NOT_WITHDRAWABLE: rpcErrors.NOT_WITHDRAWABLE,
-    },
+    ['REVIEW_NOT_FOUND', 'NOT_WITHDRAWABLE'],
   ),
   reply: capability(
     z.strictObject({
@@ -345,25 +307,17 @@ const owner = {
     }),
     clarificationResult,
     'Answer a human requested action and queue the same review.',
-    {
-      ...requestErrors,
-      ...artifactErrors,
-      REVIEW_NOT_FOUND: rpcErrors.REVIEW_NOT_FOUND,
-      STALE_ACTION: rpcErrors.STALE_ACTION,
-      OPERATION_CONFLICT: rpcErrors.OPERATION_CONFLICT,
-    },
+    ['REVIEW_NOT_FOUND', 'STALE_ACTION', 'OPERATION_CONFLICT'],
   ),
   clearCompleted: capability(
     z.strictObject({}),
     ownerSnapshot,
     'Clear Completed reviews from this artifact.',
-    { ...requestErrors, ...artifactErrors },
   ),
   view: capability(
     z.strictObject({}),
     ownerSnapshot,
     'Read the current owner view.',
-    { ...requestErrors, ...artifactErrors },
   ),
 };
 

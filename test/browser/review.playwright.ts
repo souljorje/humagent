@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-import type { WaitResult } from '@humagent/contracts/wire';
+import type { WaitResult } from '@humagent/contracts/agent';
 import type { Page } from '@playwright/test';
 
 import { loopback } from '../fixtures';

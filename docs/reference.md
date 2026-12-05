@@ -120,7 +120,7 @@ The runtime reads the retention setting at startup. Autostart uses the environme
 
 Each Completed review gets a fixed deadline from `report` or `wait --done`. Reads hide it at that deadline. Startup and periodic maintenance remove expired detail. Clear completed removes Completed reviews early.
 
-The runtime stores artifact files under `artifacts/` in format 18. The runtime refuses older formats and preserves those files. Old files under `sessions/` stay in place. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
+The runtime stores artifact files under `artifacts/` in format 18. The runtime refuses older formats and preserves those files. Status lists the path and reason for each unreadable artifact under `errors`. A direct read asks you to move the file aside. Source lookup, clean, and maintenance skip unreadable artifacts.
 
 Retention and cleanup preserve the artifact record, its session port, and current processing ownership. They keep operation records through the [operation deadline](architecture.md#feedback-lifecycle). See [artifact identity](architecture.md#artifact).
 
@@ -186,8 +186,8 @@ Request shape validation returns `INVALID_INPUT` (HTTP 400). An undeclared failu
 Both Wait conflict codes return HTTP 409 and carry the replacement claim ID in `data.replacement`. The CLI uses that ID to build the recovery commands.
 The clients send each write once. Send, Confirm, and Reply use the [operation deadline](architecture.md#feedback-lifecycle).
 
-Use `errorBodySchema` and `ErrorBody` from `humagent/protocol` for JSON errors from non-RPC routes, such as page and open routes.
-These errors contain `error` and `message` at the top level.
+Use `cliErrorSchema` and `CliError` from `humagent/protocol` to read CLI JSON errors. The `error` object contains `code`, `message`, and any additional fields, including recovery commands.
+Page and open route errors contain string fields named `error` and `message` at the top level.
 
 Wait streams events over server-sent events. When a page opens, wait yields `event: 'opened'` before it yields `event: 'result'`.
 Every terminal result has a `status` field. After opening a page with `--no-wait`, the terminal result has `status: 'opened'`.
@@ -323,11 +323,4 @@ Source revisions hash served HTML with SHA-256, excluding other assets. An HTTP 
 
 ## Status
 
-| Status | Meaning |
-| --- | --- |
-| Pending | The runtime saved the draft. |
-| Queued | The runtime accepted the submission. |
-| Delivered | The agent acquired the work. |
-| Completed | The agent applied the feedback. |
-| Blocked | See [the glossary](GLOSSARY.md). |
-| Failed | The agent could not apply the feedback. |
+See the [review state rows in the glossary](GLOSSARY.md#review-states).

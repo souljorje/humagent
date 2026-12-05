@@ -7,7 +7,7 @@ import type {
   Waiters,
 } from '#application/ports';
 import { agentView, type Artifact, ownerView, queryView } from '#artifact';
-import { agentState } from '#artifact/projections';
+import { projectAgentState } from '#artifact/projections';
 import { ensure } from '#errors';
 
 export function requireArtifact(
@@ -35,7 +35,7 @@ export function watchSnapshot(
 ): WatchSnapshot {
   return {
     ...ownerSnapshot(ports, artifact),
-    agent: agentState(artifact, !!ports.waiters.current(artifact.id)),
+    agent: projectAgentState(artifact, !!ports.waiters.current(artifact.id)),
   };
 }
 

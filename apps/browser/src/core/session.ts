@@ -13,15 +13,17 @@ import {
   WATCH_PROTOCOL,
 } from '@humagent/contracts/wire';
 import {
-  createORPCErrorFromJson,
   createOwnerClient,
+  type OwnerClient,
+} from '@humagent/rpc-client/owner';
+import {
+  createORPCErrorFromJson,
   type InferClientError,
   ORPCError,
-  type OwnerClient,
   rpcStatus,
   safe,
   type SafeResult,
-} from '@humagent/rpc-client/owner';
+} from '@humagent/rpc-client/result';
 import {
   AGENT_STATES,
   errorMessage,

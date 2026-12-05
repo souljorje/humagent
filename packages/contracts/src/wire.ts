@@ -1,21 +1,10 @@
-/** Addresses and messages shared by the server, CLI, and in-page client. */
-export type {
-  AgentView,
-  Delivery,
-  ErrorBody,
-  OpenedArtifact,
-  OpenOnlyResult,
-  StatusResult,
-  WaitEvent,
-  WaitResult,
-} from './agent';
+/** Addresses and constants shared by the server, CLI, and in-page client. */
 export type {
   JoinBootstrap,
-  WatchMessage,
-  WatchSnapshot,
   OwnerActivity,
   OwnerBootstrap,
   OwnerSnapshot,
+  WatchMessage,
 } from './owner';
 
 export const PROTOCOL_VERSION = '14';

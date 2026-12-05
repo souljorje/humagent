@@ -6,7 +6,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { type StoredPorts, storedPorts } from '@humagent/contracts/local';
+import {
+  type StoredPorts,
+  storedPorts,
+} from '@humagent/contracts/runtime-discovery';
 import { attempt } from '@humagent/shared';
 
 import { writeJson } from '#runtime/storage';

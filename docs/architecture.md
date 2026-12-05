@@ -37,7 +37,7 @@ The control origin mounts the agent router and checks the control token. Each se
 | `packages/core/src/artifact/` | Selects each write from the table in `transitions.ts` and builds views in `projections.ts`. Defines decisions in `reporting.ts`, `withdrawal.ts`, and `clarification.ts`. |
 | `packages/core/src/artifact/operation-records.ts` | Records accepted writes and removes expired operation records. Finds retained detail and checks replay intent. |
 | `packages/core/src/application/` | Owns the actor entry points and ports. `commitArtifact` saves each changed artifact and notifies watchers. `runtime-control.ts` stops the runtime. |
-| `packages/core/src/application/feedback/` | Coordinates drafts, confirmation, publication, clarification, and withdrawal. |
+| `packages/core/src/application/feedback/` | Coordinates owner writes and reads confirmation references. |
 | `packages/core/src/application/processing/` | Coordinates acquisition, reporting, and processing ownership. |
 | `packages/core/src/application/artifacts/` | Manages source binding and cleanup. Builds status results and owner and watch snapshots in `queries.ts`. |
 | `packages/rpc-client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
@@ -97,27 +97,26 @@ Send allocates a review ID for the instruction and sets its version to 1. It cap
 
 An external block can keep its current acquisition for a report. A human block requires a reply. Final states keep the decision time, and Completed also keeps its deadline.
 
-All capabilities declare `UNAUTHORIZED`, `FORBIDDEN`, `PROTOCOL_MISMATCH`, `CONTENT_TYPE`, `TOO_LARGE`, `INVALID_JSON`, `INVALID_INPUT`, and `ERROR`.
-Every capability except Stop also declares `NOT_FOUND` and `CORRUPT_ARTIFACT`.
+The [capability contract](../packages/contracts/src/capabilities.ts) defines each operation’s RPC errors.
 
-| Operation | Actor | Precondition | Result | Additional errors |
-| --- | --- | --- | --- | --- |
-| Send | Owner | Current draft references and instruction version | Queue selected drafts and the applicable instruction. | `STALE_DRAFT`, `OPERATION_CONFLICT`, `INVALID_SELECTION`, `EMPTY_SEND`, `LIMIT_REACHED` |
-| Confirm | Owner | Captured interaction and a current draft reference if editing | Queue one review in Live or save a draft in Collect. | `DRAFT_NOT_FOUND`, `STALE_DRAFT`, `OPERATION_CONFLICT`, `LIMIT_REACHED` |
-| Save draft | Owner | No keyed draft in scope, or a current draft reference | Save a draft. | `STALE_DRAFT`, `OPERATION_CONFLICT`, `LIMIT_REACHED` |
-| Remove draft, set instruction | Owner | Current draft reference or instruction version | Remove the draft or save the instruction. | `STALE_DRAFT` |
-| Wait | Agent | Free artifact or current claim | Acquire up to 100 Queued reviews in order. An explicit wait with the current claim resumes the oldest unfinished receipt when the queue is empty. | `CLAIM_CONFLICT`, `LISTENER_ACTIVE`, `STALE_CLAIM`, `STALE_RECEIPT`, `INVALID_PATH`, `INTERRUPTED` |
-| Withdraw | Owner | Queued review with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. | `NOT_WITHDRAWABLE`, `REVIEW_NOT_FOUND` |
-| Respond | Agent | Current claim holds or held the review, or the review has an external block | Append a timed response. The review keeps its state. | `STALE_CLAIM`, `STALE_RECEIPT`, `REVIEW_NOT_FOUND` |
-| Report | Agent | Current claim and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. | `STALE_CLAIM`, `STALE_RECEIPT`, `STALE_ACTION`, `FINAL_CONFLICT`, `REVIEW_NOT_FOUND` |
-| Wait with `--done` | Agent | Receipt issued to the current claim for this artifact | Complete only Processing reviews under that receipt. Acknowledge an issued receipt with no Processing reviews. | Same as Wait |
-| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same review. Wake a registered wait. | `STALE_ACTION`, `REVIEW_NOT_FOUND`, `OPERATION_CONFLICT` |
-| Release, transfer | Agent | Current claim | Release requeues Processing reviews. Transfer puts them in fresh receipts under the replacement claim. Both fence old receipts. | `STALE_CLAIM` |
-| Rebind | Agent | Saved artifact and valid source | Change the artifact's source binding. | `INVALID_PATH` |
-| View, status, query | Owner or agent | Access for the requested view | Project review state and hide expired detail. | — |
-| Clear completed, clean | Owner or agent | Completed reviews or terminal reviews, respectively | Remove eligible detail. Preserve applicable instructions and artifact identity. | — |
-| `findConfirmation` | Owner | Access to the artifact | Return `accepted` with the submission and review IDs, `unknown` if no Live Confirm matches, or `expired`. | — |
-| Stop | Agent | Access to the runtime | Stop the runtime and retain saved artifacts. | — |
+| Operation | Actor | Precondition | Result |
+| --- | --- | --- | --- |
+| Send | Owner | Current draft references and instruction version | Queue selected drafts and the applicable instruction. |
+| Confirm | Owner | Captured interaction and a current draft reference if editing | Queue one review in Live or save a draft in Collect. |
+| Save draft | Owner | No keyed draft in scope, or a current draft reference | Save a draft. |
+| Remove draft, set instruction | Owner | Current draft reference or instruction version | Remove the draft or save the instruction. |
+| Wait | Agent | Free artifact or current claim | Acquire up to 100 Queued reviews in order. An explicit wait with the current claim resumes the oldest unfinished receipt when the queue is empty. |
+| Withdraw | Owner | Queued review with no prior acquisition | Mark Withdrawn. Repeating the withdrawal keeps its time. |
+| Respond | Agent | Current claim holds or held the review, or the review has an external block | Append a timed response. The review keeps its state. |
+| Report | Agent | Current claim and receipt for this acquisition. An external block permits a report without a receipt. | Set Blocked, Completed, or Failed. Blocked links a response and whether the human must act. The runtime acknowledges repeated final states and identical blocks before it checks the receipt. |
+| Wait with `--done` | Agent | Receipt issued to the current claim for this artifact | Complete only Processing reviews under that receipt. Acknowledge an issued receipt with no Processing reviews. |
+| Reply | Owner | Matching outstanding human action | Append the clarification and queue the same review. Wake a registered wait. |
+| Release, transfer | Agent | Current claim | Release requeues Processing reviews. Transfer puts them in fresh receipts under the replacement claim. Both fence old receipts. |
+| Rebind | Agent | Saved artifact and valid source | Change the artifact's source binding. |
+| View, status, query | Owner or agent | Access for the requested view | Project review state and hide expired detail. |
+| Clear completed, clean | Owner or agent | Completed reviews or terminal reviews, respectively | Remove eligible detail. Preserve applicable instructions and artifact identity. |
+| `findConfirmation` | Owner | Access to the artifact | Return `accepted` with the submission and review IDs, `unknown` if no Live Confirm matches, or `expired`. |
+| Stop | Agent | Access to the runtime | Stop the runtime and retain saved artifacts. |
 
 The runtime expires Completed detail at its retention deadline. Replay of Send, Confirm, or Reply returns `replayed` with its acknowledgment when retained detail matches.
 Missing, superseded, or expired detail returns `already-processed`. Changed retained detail returns `OPERATION_CONFLICT`.

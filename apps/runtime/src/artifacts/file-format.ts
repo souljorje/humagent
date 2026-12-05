@@ -4,7 +4,10 @@ import {
   artifactFile,
   type ReviewLifecycle,
 } from '@humagent/contracts/stored';
-import { hasValidReceiptReferences } from '@humagent/core/artifact';
+import {
+  hasValidReceiptReferences,
+  isAgentClaimId,
+} from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 import { ensureValidJson, instructionTool } from '@humagent/shared';
 
@@ -64,9 +67,7 @@ function ensureValidArtifactReferences(artifact: Artifact) {
       hasValidReviewReferences(artifact) &&
       hasUniqueIds(operations.map(({ id }) => id)) &&
       (!claim ||
-        (claimGeneration > 0 &&
-          claim.id.startsWith(`${claimGeneration}-`) &&
-          claim.id.length > String(claimGeneration).length + 1)),
+        (claimGeneration > 0 && isAgentClaimId(claim.id, claimGeneration))),
     'Invalid stored artifact references',
   );
   ensure(

@@ -6,7 +6,7 @@ import type {
 import type { WatchSnapshot } from '@humagent/contracts/owner';
 import type { Source } from '@humagent/contracts/primitives';
 
-import type { Artifact } from '#artifact';
+import type { Artifact, SourceIdentity } from '#artifact';
 
 export interface ArtifactStorage {
   load(id: string): Artifact | undefined;
@@ -43,8 +43,6 @@ export interface Waiters {
   ): Waiter;
 }
 
-export type SourceIdentity = Pick<Source, 'kind' | 'value'>;
-
 export interface SourceBinding {
   readonly source: Source;
   readonly title: string;
@@ -60,13 +58,16 @@ export interface OpenPage {
   opened(entry?: string): OpenedArtifact;
 }
 
-export interface Sources {
+interface Sources {
   resolve(value: string, network?: boolean): SourceTarget;
 }
 
 export interface Pages {
   open(artifact: Artifact): Promise<OpenPage>;
-  notifyWatchers(id: string, snapshot: WatchSnapshot): void;
+  notifyWatchers(
+    id: string,
+    project: () => WatchSnapshot,
+  ): WatchSnapshot | undefined;
   close(id: string): void;
 }
 

@@ -1,5 +1,5 @@
 import type { ReviewLifecycle } from '@humagent/contracts/stored';
-import { LIMITS } from '@humagent/shared';
+import { isFinalState, LIMITS } from '@humagent/shared';
 
 import { ensure } from '#errors';
 
@@ -100,9 +100,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
       return artifact;
   }
   ensure(
-    current.kind === 'queued' ||
-      current.kind === 'processing' ||
-      current.kind === 'blocked',
+    !isFinalState(current.kind),
     'Review already has a different final decision',
     'FINAL_CONFLICT',
   );

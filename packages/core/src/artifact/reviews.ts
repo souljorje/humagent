@@ -64,7 +64,7 @@ function ensureValidReview(review: ReviewInput) {
   );
 }
 
-export function readReview<T extends ReviewInput>(review: T): T {
+export function requireValidReview<T extends ReviewInput>(review: T): T {
   ensureValidReview(review);
   return review;
 }

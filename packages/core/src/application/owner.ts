@@ -1,21 +1,17 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 import type { OwnerSnapshot } from '@humagent/contracts/owner';
 
-import { clearCompleted } from '#application/artifacts/cleanup';
 import {
   ownerSnapshot,
   requireArtifact,
   watchSnapshot,
 } from '#application/artifacts/queries';
-import { reply } from '#application/feedback/clarification';
-import { confirm, findConfirmation } from '#application/feedback/confirmation';
+import { findConfirmation } from '#application/feedback/confirmation';
+import { saveDraft } from '#application/feedback/drafts';
 import {
-  removeDraft,
-  saveDraft,
-  setInstruction,
-} from '#application/feedback/drafts';
-import { send } from '#application/feedback/publication';
-import { withdraw } from '#application/feedback/withdrawal';
+  acceptOwnerWrite,
+  ownerWrite,
+} from '#application/feedback/owner-writes';
 import type { Artifact } from '#artifact';
 import { ensure } from '#errors';
 
@@ -41,15 +37,25 @@ function scoped<I, O>(
 
 export const owner = {
   saveDraft: scoped(saveDraft),
-  confirm: scoped(confirm),
+  confirm: scoped((ports, artifact, input: OwnerInput<'confirm'>) =>
+    acceptOwnerWrite(ports, artifact, { ...input, type: 'confirm' }),
+  ),
   findConfirmation: scoped(findConfirmation),
-  removeDraft: scoped(removeDraft),
-  setInstruction: scoped(setInstruction),
-  send: scoped(send),
-  reply: scoped(reply),
-  withdraw: scoped(withdraw),
+  removeDraft: scoped(ownerWrite('removeDraft')),
+  setInstruction: scoped(ownerWrite('setInstruction')),
+  send: scoped((ports, artifact, input: OwnerInput<'send'>) =>
+    acceptOwnerWrite(ports, artifact, {
+      ...input,
+      type: 'send',
+      instructionId: artifact.instruction.trim() ? ports.ids.next() : undefined,
+    }),
+  ),
+  reply: scoped((ports, artifact, input: OwnerInput<'reply'>) =>
+    acceptOwnerWrite(ports, artifact, { ...input, type: 'reply' }),
+  ),
+  withdraw: scoped(ownerWrite('withdraw')),
   clearCompleted: scoped<OwnerInput<'clearCompleted'>, OwnerSnapshot>(
-    clearCompleted,
+    ownerWrite('clean', { completedOnly: true }),
   ),
   view: scoped<OwnerInput<'view'>, OwnerSnapshot>(ownerSnapshot),
 };

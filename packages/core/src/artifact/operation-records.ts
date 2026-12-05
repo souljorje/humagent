@@ -1,6 +1,7 @@
 import type { OwnerOutput } from '@humagent/contracts/capabilities';
+import type { Clarification } from '@humagent/contracts/primitives';
 import type { ReviewContent, ReviewInput } from '@humagent/contracts/review';
-import type { OperationRecord } from '@humagent/contracts/stored';
+import type { OperationRecord, Submission } from '@humagent/contracts/stored';
 import {
   changeInput,
   continueChanges,
@@ -8,6 +9,7 @@ import {
   ownerContext,
 } from '@humagent/shared';
 import {
+  ALREADY_PROCESSED,
   isOperationExpired,
   OPERATION_EXPIRED,
   OPERATION_FUTURE_MS,
@@ -18,7 +20,7 @@ import { ensure } from '#errors';
 
 import { retainedReviews } from './review-lifecycle';
 import { isEqualJson } from './reviews';
-import type { Artifact, OperationWrite, WriteOf } from './types';
+import type { Artifact, OperationWrite, OutcomeOf, WriteOf } from './types';
 
 export function removeExpiredOperationRecords(
   artifact: Artifact,
@@ -101,31 +103,57 @@ export function findConfirmation(
 
 const CONFLICT = 'Operation ID already names different content';
 
-export type RecordFor<W extends OperationWrite> = Extract<
-  OperationRecord,
-  { kind: W['type'] }
->;
+type OperationKind = OperationWrite['type'];
+type RecordFor<K extends OperationKind> = Extract<OperationRecord, { kind: K }>;
+type Details = {
+  send: Submission;
+  confirm: ReviewContent;
+  reply: Clarification;
+};
 
-export function findReplayDetail(
-  artifact: Artifact,
-  record: OperationRecord,
-  at: number,
-) {
-  const retained = retainedReviews(artifact, at);
-  switch (record.kind) {
-    case 'send': {
-      const { submission } = record;
-      const accepted = artifact.submissions.find(({ id }) => id === submission);
+const replays: {
+  [K in OperationKind]: {
+    findDetail(
+      artifact: Artifact,
+      record: RecordFor<K>,
+      at: number,
+    ): Details[K] | undefined;
+    matches(
+      record: RecordFor<K>,
+      detail: Details[K],
+      write: WriteOf<K>,
+    ): boolean;
+    acknowledge(artifact: Artifact, record: RecordFor<K>): OutcomeOf<K>;
+  };
+} = {
+  send: {
+    findDetail(artifact, { submission }, at) {
       if (
-        accepted &&
-        retained.some((review) => review.submission === submission)
+        retainedReviews(artifact, at).some(
+          (review) => review.submission === submission,
+        )
       )
-        return { kind: record.kind, record, detail: accepted } as const;
-      return;
-    }
-    case 'confirm': {
-      const { intent } = record;
-      const { id, version } = record.review;
+        return artifact.submissions.find(({ id }) => id === submission);
+    },
+    matches(_, detail, write) {
+      return (
+        detail.revision === write.revision &&
+        detail.page === write.page &&
+        isEqualJson(detail.intent, sendIntent(write))
+      );
+    },
+    acknowledge: (artifact, { submission }) => ({
+      status: 'replayed',
+      artifact,
+      submission,
+    }),
+  },
+  confirm: {
+    findDetail(artifact, record, at) {
+      const {
+        intent,
+        review: { id, version },
+      } = record;
       const matches = (review: {
         readonly id: string;
         readonly draftVersion: number;
@@ -134,72 +162,115 @@ export function findReplayDetail(
         intent === 'save-draft' ? artifact.drafts.find(matches) : undefined;
       const review =
         draft ??
-        retained.find(
+        retainedReviews(artifact, at).find(
           (review) =>
             review.content.tool !== instructionTool.id &&
             (intent === 'save-draft' || review.submission === record.id) &&
             matches(review),
         );
-      if (review)
-        return { kind: record.kind, record, detail: review.content } as const;
-      return;
-    }
-    case 'reply': {
-      const { review, block } = record;
-      const accepted = retained.find(({ id }) => id === review);
-      const detail = accepted?.conversation.find(
-        (entry) => entry.kind === 'clarification' && entry.block === block,
+      return review?.content;
+    },
+    matches({ intent, id, review }, detail, write) {
+      return (
+        write.intent === intent &&
+        review.id === (write.previous?.id ?? id) &&
+        review.version === (write.previous?.version ?? 0) + 1 &&
+        isSameConfirmation(detail, write.review, !!write.previous)
       );
-      if (detail) return { kind: record.kind, record, detail } as const;
-      return;
-    }
-  }
+    },
+    acknowledge(artifact, { intent, id, review }) {
+      return intent === 'publish'
+        ? {
+            artifact,
+            status: 'replayed',
+            intent,
+            reviewId: review.id,
+            submission: id,
+          }
+        : {
+            artifact,
+            status: 'replayed',
+            intent,
+            reviewId: review.id,
+            draftVersion: review.version,
+          };
+    },
+  },
+  reply: {
+    findDetail(artifact, { review, block }, at) {
+      const accepted = retainedReviews(artifact, at).find(
+        ({ id }) => id === review,
+      );
+      return accepted?.conversation.find(
+        (entry): entry is Clarification =>
+          entry.kind === 'clarification' && entry.block === block,
+      );
+    },
+    matches({ review, block }, detail, write) {
+      return (
+        write.review === review &&
+        write.block === block &&
+        write.text === detail.text
+      );
+    },
+    acknowledge: (artifact, { review, block }) => ({
+      status: 'replayed',
+      artifact,
+      review,
+      block,
+    }),
+  },
+};
+
+function isRecordFor<K extends OperationKind>(
+  record: OperationRecord,
+  kind: K,
+): record is RecordFor<K> {
+  return record.kind === kind;
 }
 
-type ReplayDetail = NonNullable<ReturnType<typeof findReplayDetail>>;
+function hasReplayDetail<K extends OperationKind>(
+  artifact: Artifact,
+  record: RecordFor<K> & { readonly kind: K },
+  at: number,
+) {
+  return replays[record.kind].findDetail(artifact, record, at) !== undefined;
+}
 
-export function ensureReplayIntent<W extends OperationWrite>(
-  replay: ReplayDetail,
-  write: W,
-): asserts replay is ReplayDetail & { readonly record: RecordFor<W> } {
-  const { kind, record, detail } = replay;
-  switch (kind) {
-    case 'send':
+type ProcessedOperation = {
+  readonly artifact: Artifact;
+  readonly status: typeof ALREADY_PROCESSED | typeof OPERATION_EXPIRED;
+};
+
+export function repeatSafe<K extends OperationKind>(
+  kind: K,
+  run: (artifact: Artifact, write: WriteOf<K>) => OutcomeOf<K>,
+): (
+  artifact: Artifact,
+  write: WriteOf<K>,
+) => OutcomeOf<K> | ProcessedOperation {
+  return (artifact, write) => {
+    ensureOperationTime(write.operation, write.at);
+    const prior = priorOperation(artifact, write.operation, write.at);
+    if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
+    if (!prior) return run(artifact, write);
+    if (!isRecordFor(prior, kind)) {
+      // A different write conflicts only while its accepted detail is retained.
       ensure(
-        write.type === 'send' &&
-          detail.revision === write.revision &&
-          detail.page === write.page &&
-          isEqualJson(detail.intent, sendIntent(write)),
+        !hasReplayDetail(artifact, prior, write.at),
         CONFLICT,
         'OPERATION_CONFLICT',
       );
-      return;
-    case 'confirm': {
-      const {
-        intent,
-        review: { id, version },
-      } = record;
-      ensure(
-        write.type === 'confirm' &&
-          write.intent === intent &&
-          id === (write.previous?.id ?? record.id) &&
-          version === (write.previous?.version ?? 0) + 1 &&
-          isSameConfirmation(detail, write.review, !!write.previous),
-        CONFLICT,
-        'OPERATION_CONFLICT',
-      );
-      return;
+      return { artifact, status: ALREADY_PROCESSED };
     }
-    case 'reply': {
-      const { review, block } = record;
-      ensure(
-        write.type === 'reply' &&
-          write.review === review &&
-          write.block === block &&
-          write.text === detail.text,
-        CONFLICT,
-        'OPERATION_CONFLICT',
-      );
-    }
-  }
+    const replay = replays[kind];
+    const detail = replay.findDetail(artifact, prior, write.at);
+    if (!detail) return { artifact, status: ALREADY_PROCESSED };
+    ensure(
+      replay.matches(prior, detail, write),
+      CONFLICT,
+      'OPERATION_CONFLICT',
+    );
+    return replay.acknowledge(artifact, prior);
+  };
 }

@@ -8,7 +8,7 @@
     "./wire": "./src/wire.ts",
     "./capabilities": "./src/capabilities.ts",
     "./errors": "./src/errors.ts",
-    "./local": "./src/local.ts",
+    "./runtime-discovery": "./src/runtime-discovery.ts",
     "./stored": "./src/stored.ts",
     "./review": "./src/review.ts",
     "./owner": "./src/owner.ts",

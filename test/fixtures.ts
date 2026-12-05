@@ -12,7 +12,7 @@ import type {
   OpenedArtifact,
   OpenOnlyResult,
   WaitEvent,
-} from '@humagent/contracts/wire';
+} from '@humagent/contracts/agent';
 import { createAgentClient } from '@humagent/rpc-client/agent';
 import { createOwnerClient } from '@humagent/rpc-client/owner';
 
@@ -27,7 +27,7 @@ export function fixture(name: string) {
   return fs.mkdtempSync(path.join(local, `test-${name}-`));
 }
 
-export async function until(condition: () => unknown, message: string) {
+async function until(condition: () => unknown, message: string) {
   for (let i = 0; i < 250; i++) {
     if (await condition()) return;
     await new Promise((resolve) => setTimeout(resolve, 20));

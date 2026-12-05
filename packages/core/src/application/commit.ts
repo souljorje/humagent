@@ -1,10 +1,14 @@
+import type { WatchSnapshot } from '@humagent/contracts/owner';
+
 import { ownerSnapshot, watchSnapshot } from '#application/artifacts/queries';
 import { apply, type Artifact, type WriteRequest } from '#artifact';
 
 import type { ApplicationPorts } from './ports';
 
 export function notifyWatchers(ports: ApplicationPorts, artifact: Artifact) {
-  ports.pages.notifyWatchers(artifact.id, watchSnapshot(ports, artifact));
+  return ports.pages.notifyWatchers(artifact.id, () =>
+    watchSnapshot(ports, artifact),
+  );
 }
 
 export type WriteInput<T extends WriteRequest['type']> = Omit<
@@ -29,17 +33,23 @@ export function commitArtifact<const I extends WriteRequest>(
   input: I,
 ) {
   const result = persistArtifactTransition(ports, artifact, input);
-  if (result.artifact !== artifact) notifyWatchers(ports, result.artifact);
-  return result;
+  const snapshot =
+    result.artifact === artifact
+      ? undefined
+      : notifyWatchers(ports, result.artifact);
+  return { ...result, snapshot };
 }
 
-export function updateOwner(
+export function ownerReplySnapshot(
   ports: ApplicationPorts,
-  artifact: Artifact,
-  write: Extract<
-    WriteRequest,
-    { type: 'removeDraft' | 'setInstruction' | 'withdraw' | 'clean' }
-  >,
+  {
+    artifact,
+    snapshot,
+  }: {
+    readonly artifact: Artifact;
+    readonly snapshot: WatchSnapshot | undefined;
+  },
 ) {
-  return ownerSnapshot(ports, commitArtifact(ports, artifact, write).artifact);
+  if (!snapshot) return ownerSnapshot(ports, artifact);
+  return { version: snapshot.version, artifact: snapshot.artifact };
 }

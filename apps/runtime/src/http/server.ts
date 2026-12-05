@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { APP_NAME, type Health, HEALTH_PATH } from '@humagent/contracts/local';
+import {
+  APP_NAME,
+  type Health,
+  HEALTH_PATH,
+} from '@humagent/contracts/runtime-discovery';
 import { registerAgentRpc } from '@humagent/rpc-server/rpc';
 import { Hono } from 'hono';
 

@@ -5,8 +5,6 @@ export function errorMessage(error: unknown): string {
 export const DEFAULT_ERROR_CODE = 'INVALID_INPUT';
 
 export class OperationError<Code extends string = string> extends Error {
-  declare readonly status?: number;
-
   constructor(
     readonly code: Code,
     message: string,

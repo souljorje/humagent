@@ -4,7 +4,7 @@ import type {
   WaitResult,
 } from '@humagent/contracts/agent';
 import type { AgentInput } from '@humagent/contracts/capabilities';
-import { isArtifactId } from '@humagent/shared';
+import { isIdentifier } from '@humagent/shared';
 
 import { requireArtifact } from '#application/artifacts/queries';
 import { createBoundArtifact } from '#application/artifacts/source-binding';
@@ -155,13 +155,14 @@ function startListening(
 ): Wait {
   const { id } = artifact;
   const activeClaim = claim ?? nextAgentClaimId(artifact, ports.ids.next());
-  const { artifact: current } = commitArtifact(ports, artifact, {
+  const { artifact: current } = persistArtifactTransition(ports, artifact, {
     type: 'claim',
     claim: activeClaim,
   });
   const waiter = ports.waiters.reserve(id, signal, (waiting) =>
     interrupt(ports, id, waiting),
   );
+  // Publish the saved claim with its waiter before acquisition can resolve it.
   notifyWatchers(ports, current);
   deliver(ports, current, true);
   return {
@@ -217,7 +218,7 @@ export async function wait(
   input: AgentInput<'wait'>,
   signal: WaitSignal,
 ): Promise<Wait> {
-  if (isArtifactId(input.source))
+  if (isIdentifier(input.source))
     return waitForArtifact(
       ports,
       requireArtifact(ports, input.source),

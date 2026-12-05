@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import type { OpenedArtifact, WaitResult } from '@humagent/contracts/agent';
 import {
   type AgentInput,
   type AgentName,
   type AgentResult,
 } from '@humagent/contracts/capabilities';
-import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
-import type { Client } from '@humagent/rpc-client/agent';
+import type { AgentClient } from '@humagent/rpc-client/agent';
 import { safe } from '@humagent/rpc-client/result';
 import { MANIFEST } from '@humagent/runtime/assets';
 import { connect, offlineStatus } from '@humagent/runtime/control-client';
@@ -18,7 +18,7 @@ import {
   runtimeVersion,
   version,
 } from '@humagent/runtime/version';
-import { attempt, isArtifactId } from '@humagent/shared';
+import { attempt, isIdentifier } from '@humagent/shared';
 
 import { openBrowser } from './browser';
 import { ensure } from './errors';
@@ -41,7 +41,7 @@ type Runner<K extends AgentName> = (
 const REPLY_TIMEOUT = 65000;
 
 function sourceArgument(value: string, name: string, allowArtifact = false) {
-  if (allowArtifact && isArtifactId(value)) return value;
+  if (allowArtifact && isIdentifier(value)) return value;
   if (isUrl(value)) {
     const [error] = attempt(() => requireAppUrl(value));
     if (error)
@@ -79,7 +79,7 @@ function announce(
 }
 
 export async function wait(
-  client: Client,
+  client: AgentClient,
   input: AgentInput<'wait'>,
   { directory, flags }: Options,
 ) {
@@ -166,7 +166,7 @@ async function stop(_: AgentInput<'stop'>, { directory }: Options) {
 type AgentCalls = {
   [K in AgentName]: (
     input: AgentInput<K>,
-    options?: Parameters<Client['status']>[1],
+    options?: Parameters<AgentClient['status']>[1],
   ) => Promise<AgentResult<K>>;
 };
 
@@ -189,7 +189,7 @@ function rebind(input: AgentInput<'rebind'>, options: Options) {
   return runRemote('rebind', { ...input, source }, options);
 }
 
-const localRunners: { [K in AgentName]?: Runner<K> } = {
+const cliRunners: { [K in AgentName]?: Runner<K> } = {
   wait: runWait,
   status,
   stop,
@@ -201,6 +201,6 @@ export function runAgent<K extends AgentName>(
   input: AgentInput<K>,
   options: Options,
 ) {
-  const local = localRunners[name];
-  return local ? local(input, options) : runRemote(name, input, options);
+  const run = cliRunners[name];
+  return run ? run(input, options) : runRemote(name, input, options);
 }

@@ -1,4 +1,5 @@
 /** Read-only serving of an HTML source and the assets beside it. */
+import { type BigIntStats, constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -80,13 +81,54 @@ async function requireSharedFile(root: string, decoded: string) {
   return file;
 }
 
-/** Hash an HTML page under the root, as its bootstrap does. */
-async function fileRevision(root: string, page: string) {
-  const relative = path.relative(root, page).split(path.sep).join('/');
-  const file = await requireSharedFile(root, '/' + relative);
-  const stat = await fs.stat(file);
-  if (!isHtml(file) || !stat.isFile() || stat.size > DOCUMENT_LIMIT) return;
-  return digest(await fs.readFile(file));
+interface RevisionCache {
+  current?: { readonly stat: BigIntStats; readonly revision: string };
+}
+
+function isSameRevisionStat(a: BigIntStats, b: BigIntStats) {
+  return a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
+}
+
+function isSameReadStat(a: BigIntStats, b: BigIntStats) {
+  return isSameRevisionStat(a, b) && a.dev === b.dev && a.ctimeNs === b.ctimeNs;
+}
+
+/** Hash the same bytes as the page bootstrap. */
+async function fileRevision(
+  root: string,
+  decoded: string,
+  cache: RevisionCache,
+) {
+  const file = await requireSharedFile(root, decoded);
+  if (!isHtml(file)) return;
+  const stat = await fs.lstat(file, { bigint: true });
+  if (!stat.isFile() || stat.size > BigInt(DOCUMENT_LIMIT)) return;
+  if (cache.current && isSameRevisionStat(stat, cache.current.stat))
+    return cache.current.revision;
+  cache.current = undefined;
+  const handle = await fs.open(
+    file,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const before = await handle.stat({ bigint: true });
+    if (!isSameReadStat(stat, before)) return;
+    const bytes = await handle.readFile();
+    const latest = await fs.lstat(file, { bigint: true });
+    if (BigInt(bytes.length) !== stat.size || !isSameReadStat(stat, latest))
+      return;
+    const revision = digest(bytes);
+    cache.current = { stat, revision };
+    return revision;
+  } finally {
+    await handle.close();
+  }
+}
+
+function watchFileRevision(root: string, page: string) {
+  const decoded = '/' + path.relative(root, page).split(path.sep).join('/');
+  const cache: RevisionCache = {};
+  return () => fileRevision(root, decoded, cache);
 }
 
 async function serveFile(
@@ -159,6 +201,6 @@ export function bindFileSource(
         res,
       );
     },
-    revision: (page) => fileRevision(root, page),
+    watchRevision: (page) => watchFileRevision(root, page),
   };
 }

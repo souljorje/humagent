@@ -10,15 +10,20 @@ Change the glossary first when a name changes.
 | agent | The AI coding agent that receives the feedback and changes the source. |
 | source | The HTML file or local app that the owner reviews. |
 | artifact | The durable record for one HTML file and its folder or one local app origin. Its ID persists when its source changes. |
+| source identity | The kind and value of a source. The store uses both to find its artifact. |
 | source binding | The link between an artifact and its current source. Rebind changes the link. |
 | source root | The folder from which the runtime shares an HTML source and its allowed assets. |
 | artifact transition | A pure decision that returns the outcome of a write against an artifact. |
 | artifact version | The number the store compares before saving a changed artifact. |
 | artifact projection | A read-only view of artifact state for an owner or an agent. |
 | runtime | The process that owns artifact state and serves the main and session origins. |
+| identifier | Text that names a record, tool, or operation within its scope. |
+| lock record | The record that identifies the process that holds the directory lock. |
 | directory lock | The runtime's hold on its private data directory. Its lock prevents a second runtime from writing there. |
 | runtime discovery | The use of `server.json` to find the runtime for a data directory. |
+| agent client | The client that calls agent capabilities. |
 | control client | The runtime module that discovers the main origin and connects the agent client. |
+| standalone command | A CLI command that has no RPC capability. |
 | runtime settings | Runtime options from the environment, including retention. |
 | artifact store | The runtime component that reads and persists artifact records. |
 | artifact file format | The versioned JSON structure of an artifact file. |
@@ -67,12 +72,6 @@ Change the glossary first when a name changes.
 | acquisition | Assigning queued reviews to an agent claim under one receipt. |
 | receipt | The record of one acquisition. It identifies the reviews one Wait delivered to the current agent claim. Its ID contains the artifact ID, claim ID, and receipt number. |
 | release | End the current agent claim and make its unfinished processing work available for acquisition. |
-| Queued | The runtime can deliver the review in the next receipt. |
-| Processing | The current agent claim holds the review in a receipt. |
-| Blocked | The agent needs the human to act or an external dependency to finish. |
-| Completed | The agent applied the review. |
-| Failed | The agent could not apply the review. |
-| Withdrawn | The owner removed the review from the queue before its first acquisition. |
 | withdraw | Mark a Queued review Withdrawn before its first acquisition. |
 | response | Text that the agent adds to a review. |
 | requested action | A blocking response and whether the owner must act. |
@@ -105,3 +104,15 @@ Change the glossary first when a name changes.
 | shared package | Constants and pure helpers that use Web-standard APIs. |
 | contracts | Schemas and inferred types for stored data and messages. The contracts also define capabilities. |
 | `LIMIT_REACHED` | The error code when a write exceeds an artifact limit. |
+
+## Review states
+
+| Term | Meaning |
+| --- | --- |
+| final state | Completed, Failed, or Withdrawn. |
+| Queued | The runtime can deliver the review in the next receipt. |
+| Processing | The current agent claim holds the review in a receipt. |
+| Blocked | The agent needs the human to act or an external dependency to finish. |
+| Completed | The agent applied the review. |
+| Failed | The agent could not apply the review. |
+| Withdrawn | The owner removed the review from the queue before its first acquisition. |

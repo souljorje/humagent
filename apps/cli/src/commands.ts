@@ -8,7 +8,6 @@ import { toJSONSchema, type ZodMiniType } from 'zod/mini';
 
 import { runAgent } from './agent';
 import { ensure } from './errors';
-import { local } from './local';
 import {
   type Flag,
   flagArgument,
@@ -18,6 +17,7 @@ import {
   POSITIONAL_ARGUMENT,
 } from './options';
 import { cliFlagName, cliMetadata } from './presentation';
+import { standaloneCommands } from './standalone-commands';
 
 const agentEntries: {
   [K in AgentName]: {
@@ -130,9 +130,9 @@ const network = cliFlagName('wait', 'network');
 export const commands = new Map<string, Command>([
   ...Object.entries(agentCommands),
   ...Object.entries({
-    ...local,
+    ...standaloneCommands,
     demo: {
-      ...local.demo,
+      ...standaloneCommands.demo,
       flags: agentCommands.wait.flags.filter(
         ({ name }) => name === network || name === noOpen.name,
       ),

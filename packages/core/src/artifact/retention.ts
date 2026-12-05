@@ -1,4 +1,5 @@
 import type { StoredReview } from '@humagent/contracts/stored';
+import { isFinalState } from '@humagent/shared';
 
 import { instructionText, isReviewExpired } from './review-lifecycle';
 import type { Artifact } from './types';
@@ -45,11 +46,7 @@ export function expire(artifact: Artifact, at: number) {
 }
 
 export function clean(artifact: Artifact, completedOnly: boolean) {
-  return removeReviews(
-    artifact,
-    ({ state }) =>
-      state.kind === 'completed' ||
-      (!completedOnly &&
-        (state.kind === 'failed' || state.kind === 'withdrawn')),
+  return removeReviews(artifact, ({ state }) =>
+    completedOnly ? state.kind === 'completed' : isFinalState(state.kind),
   );
 }

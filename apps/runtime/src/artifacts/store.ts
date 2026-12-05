@@ -3,10 +3,14 @@ import path from 'node:path';
 
 import type { ArtifactReadError } from '@humagent/contracts/agent';
 import { ARTIFACT_FORMAT, type ArtifactFile } from '@humagent/contracts/stored';
-import type { Artifact } from '@humagent/core/artifact';
+import {
+  type Artifact,
+  isSameSource,
+  type SourceIdentity,
+} from '@humagent/core/artifact';
 import { ensure, OperationError } from '@humagent/core/errors';
-import type { ArtifactStorage, SourceIdentity } from '@humagent/core/ports';
-import { attempt, isArtifactId } from '@humagent/shared';
+import type { ArtifactStorage } from '@humagent/core/ports';
+import { attempt, isIdentifier } from '@humagent/shared';
 
 import { writeJson } from '#runtime/storage';
 
@@ -32,6 +36,7 @@ interface CachedRead {
 interface Reader {
   readonly directory: string;
   readonly cache: Map<string, CachedRead>;
+  readonly sources: Map<string, string>;
 }
 
 function fileStat(file: string) {
@@ -48,9 +53,16 @@ function isSameFileStat(a: fs.BigIntStats, b: fs.BigIntStats) {
   );
 }
 
-function readDirectoryStat({ directory, cache }: Reader) {
+function sourceKey({ kind, value }: SourceIdentity) {
+  return `${kind}:${value}`;
+}
+
+function readDirectoryStat({ directory, cache, sources }: Reader) {
   const entry = fileStat(directory);
-  if (!entry) cache.clear();
+  if (!entry) {
+    cache.clear();
+    sources.clear();
+  }
   return entry;
 }
 
@@ -68,7 +80,7 @@ function parse(id: string, file: string, json: string): ReadResult {
 }
 
 function readArtifactFile({ cache }: Reader, id: string, file: string) {
-  ensure(isArtifactId(id), 'Invalid artifact filename');
+  ensure(isIdentifier(id), 'Invalid artifact filename');
   const stat = fileStat(file);
   const cached = cache.get(id);
   if (stat && cached && isSameFileStat(stat, cached.stat)) return cached.result;
@@ -113,7 +125,7 @@ function unreadable({ id, path, reason }: ArtifactReadError) {
 }
 
 function load(reader: Reader, id: string) {
-  ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
+  ensure(isIdentifier(id), INVALID_ARTIFACT_ID);
   const entry = readDirectoryStat(reader);
   if (!entry) return;
   ensureArtifactDirectory(entry);
@@ -129,12 +141,18 @@ function scan(reader: Reader) {
   if (!entry) return { artifacts, errors };
   ensureArtifactDirectory(entry);
   const names = new Set(fs.readdirSync(reader.directory));
+  reader.sources.clear();
   for (const id of reader.cache.keys())
     if (!names.has(id + FILE_EXTENSION)) reader.cache.delete(id);
   for (const name of names) {
     if (!name.endsWith(FILE_EXTENSION)) continue;
     const result = read(reader, name.slice(0, -FILE_EXTENSION.length));
-    if (result?.artifact) artifacts.push(result.artifact);
+    if (result?.artifact) {
+      const { id, source } = result.artifact;
+      const key = sourceKey(source);
+      if (!reader.sources.has(key)) reader.sources.set(key, id);
+      artifacts.push(result.artifact);
+    }
     if (result?.error) errors.push(result.error);
   }
   return { artifacts, errors };
@@ -153,9 +171,20 @@ function changed(id: string, file: string) {
   );
 }
 
-function readArtifactBySource(reader: Reader, { kind, value }: SourceIdentity) {
-  return scan(reader).artifacts.find(
-    ({ source }) => source.kind === kind && source.value === value,
+function readArtifactBySource(reader: Reader, identity: SourceIdentity) {
+  const key = sourceKey(identity);
+  const id = reader.sources.get(key);
+  if (id !== undefined) {
+    const [error, artifact] = attempt(() => load(reader, id));
+    if (
+      error &&
+      !(error instanceof OperationError && error.code === 'CORRUPT_ARTIFACT')
+    )
+      throw error;
+    if (artifact && isSameSource(artifact.source, identity)) return artifact;
+  }
+  return scan(reader).artifacts.find(({ source }) =>
+    isSameSource(source, identity),
   );
 }
 
@@ -175,6 +204,7 @@ export function artifactReader(
   const reader: Reader = {
     directory: artifactDirectory(home),
     cache: new Map(),
+    sources: new Map(),
   };
   return {
     load: (id) => load(reader, id),
@@ -188,7 +218,7 @@ function save(
   expectedVersion: number | undefined,
 ) {
   const { id } = artifact;
-  ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
+  ensure(isIdentifier(id), INVALID_ARTIFACT_ID);
   ensureArtifactDirectory(readDirectoryStat(reader));
   const file = artifactFile(reader.directory, id);
   const stat = writeJson(
@@ -196,13 +226,20 @@ function save(
     { format: ARTIFACT_FORMAT, artifact } satisfies ArtifactFile,
     () => ensureCurrentArtifactVersion(reader, id, expectedVersion),
   );
+  const previous = reader.cache.get(id)?.result.artifact;
+  if (previous && !isSameSource(previous.source, artifact.source)) {
+    const key = sourceKey(previous.source);
+    if (reader.sources.get(key) === id) reader.sources.delete(key);
+  }
   reader.cache.set(id, { stat, result: { artifact } });
+  const key = sourceKey(artifact.source);
+  if (!reader.sources.has(key)) reader.sources.set(key, id);
 }
 
 export function openStore(home: string): ArtifactStorage {
   const directory = artifactDirectory(home);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const reader: Reader = { directory, cache: new Map() };
+  const reader: Reader = { directory, cache: new Map(), sources: new Map() };
   const entry = readDirectoryStat(reader);
   if (entry) ensureArtifactDirectory(entry);
   return {

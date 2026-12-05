@@ -8,7 +8,7 @@ import {
   type DirectoryRecord,
   directoryRecord,
   type ServerRecord,
-} from '@humagent/contracts/local';
+} from '@humagent/contracts/runtime-discovery';
 import { ensure } from '@humagent/core/errors';
 import { attempt } from '@humagent/shared';
 

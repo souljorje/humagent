@@ -25,7 +25,7 @@ export interface RpcContext<A extends Actor> {
 type OwnerContext = RpcContext<Owner>;
 type AgentContext = RpcContext<Agent>;
 
-export type OwnerHandlers = {
+type OwnerHandlers = {
   [K in OwnerName]: (
     ports: ApplicationPorts,
     actor: Owner,
@@ -33,7 +33,7 @@ export type OwnerHandlers = {
   ) => OwnerOutput<K> | Promise<OwnerOutput<K>>;
 };
 
-export type AgentHandlers = {
+type AgentHandlers = {
   [K in AgentName]: (
     ports: ApplicationPorts,
     input: AgentInput<K>,
@@ -48,28 +48,55 @@ const ownerHandlers = owner satisfies OwnerHandlers &
 const agentHandlers = { ...agent, wait: waitEvents } satisfies AgentHandlers &
   ExtraKeys<typeof agent, AgentName>;
 
+type HandlerOutputs<H> = {
+  [K in keyof H]: H[K] extends (...args: never[]) => infer O ? O : never;
+};
+
+type Call<C, I> = {
+  readonly context: C;
+  readonly input: I;
+  readonly signal?: AbortSignal;
+};
+type Inputs<H> = { [K in keyof H]: unknown };
+
+function bindNamespace<
+  H extends Record<string, unknown>,
+  C,
+  I extends Inputs<H>,
+  O extends Inputs<H>,
+  P extends Inputs<H>,
+>(
+  rpc: {
+    [K in keyof H]: { handler(run: (call: Call<C, I[K]>) => O[K]): P[K] };
+  },
+  handlers: H,
+  call: <K extends Extract<keyof H, string>>(
+    run: H[K],
+    call: Call<C, I[K]>,
+  ) => O[K],
+) {
+  return mapRecord<H, P>(handlers, (key, run) =>
+    rpc[key].handler((input) => call(run, input)),
+  );
+}
+
 const ownerRpc = implement(contract.owner, {
   disableOutputValidation: true,
 }).$context<OwnerContext>();
 type OwnerProcedures = {
   [K in OwnerName]: ReturnType<(typeof ownerRpc)[K]['handler']>;
 };
-const ownerBinders: {
-  [K in OwnerName]: {
-    handler(
-      run: (call: {
-        context: OwnerContext;
-        input: OwnerInput<K>;
-      }) => OwnerOutput<K> | Promise<OwnerOutput<K>>,
-    ): OwnerProcedures[K];
-  };
-} = ownerRpc;
+type OwnerInputs = { [K in OwnerName]: OwnerInput<K> };
 
 export const ownerRouter = ownerRpc.router(
-  mapRecord<OwnerHandlers, OwnerProcedures>(ownerHandlers, (key, run) =>
-    ownerBinders[key].handler(({ context, input }) =>
-      run(context.ports, context.authorize(), input),
-    ),
+  bindNamespace<
+    OwnerHandlers,
+    OwnerContext,
+    OwnerInputs,
+    HandlerOutputs<OwnerHandlers>,
+    OwnerProcedures
+  >(ownerRpc, ownerHandlers, (run, { context, input }) =>
+    run(context.ports, context.authorize(), input),
   ),
 );
 
@@ -79,22 +106,16 @@ const agentRpc = implement(contract.agent, {
 type AgentProcedures = {
   [K in AgentName]: ReturnType<(typeof agentRpc)[K]['handler']>;
 };
-const agentBinders: {
-  [K in AgentName]: {
-    handler(
-      run: (call: {
-        context: AgentContext;
-        input: AgentInput<K>;
-        signal?: AbortSignal;
-      }) => AgentResult<K> | Promise<AgentResult<K>>,
-    ): AgentProcedures[K];
-  };
-} = agentRpc;
+type AgentInputs = { [K in AgentName]: AgentInput<K> };
 
 export const agentRouter = agentRpc.router(
-  mapRecord<AgentHandlers, AgentProcedures>(agentHandlers, (key, run) =>
-    agentBinders[key].handler(({ context, input, signal }) =>
-      run(context.ports, input, signal),
-    ),
+  bindNamespace<
+    AgentHandlers,
+    AgentContext,
+    AgentInputs,
+    HandlerOutputs<AgentHandlers>,
+    AgentProcedures
+  >(agentRpc, agentHandlers, (run, { context, input, signal }) =>
+    run(context.ports, input, signal),
   ),
 );

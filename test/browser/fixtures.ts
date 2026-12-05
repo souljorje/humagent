@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-import type { OpenOnlyResult, WaitResult } from '@humagent/contracts/wire';
+import type { OpenOnlyResult, WaitResult } from '@humagent/contracts/agent';
 import { expect, type Page, test as base } from '@playwright/test';
 
 import { cliRunner, fixture } from '../fixtures';

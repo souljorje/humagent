@@ -7,25 +7,25 @@ export const HEALTH_PATH = '/health';
 export const APP_NAME = 'humagent';
 export const MAX_PORT = 65535;
 
-const claim = z.strictObject({
+const lockRecord = z.strictObject({
   pid: z.int().check(z.positive()),
 });
 const server = z.object({
-  ...claim.shape,
+  ...lockRecord.shape,
   origin: z.string().check(z.regex(/^http:\/\/127\.0\.0\.1:[0-9]+$/)),
   token: z.string().check(z.minLength(1)),
   version: z.string(),
 });
 export const directoryRecord = z.union([
   server,
-  z.extend(claim, { origin: z.optional(z.never()) }),
+  z.extend(lockRecord, { origin: z.optional(z.never()) }),
 ]);
 export type DirectoryRecord = Infer<typeof directoryRecord>;
 export type ServerRecord = Infer<typeof server>;
 
 export const health = z.object({
   app: z.literal(APP_NAME),
-  pid: claim.shape.pid,
+  pid: lockRecord.shape.pid,
   version: server.shape.version.check(z.minLength(1)),
 });
 export type Health = Infer<typeof health>;

@@ -3,7 +3,7 @@ import type {
   AgentClaim,
   ReviewLifecycle,
 } from '@humagent/contracts/stored';
-import { LIMITS } from '@humagent/shared';
+import { isFinalState, LIMITS } from '@humagent/shared';
 
 import { ensure, INACTIVE_CLAIM } from '#errors';
 
@@ -25,16 +25,20 @@ export function nextAgentClaimId(artifact: Artifact, nonce: string) {
   return `${nextGeneration(artifact)}-${nonce}`;
 }
 
+export function isAgentClaimId(id: string, generation: number) {
+  const prefix = `${generation}-`;
+  return id.startsWith(prefix) && id.length > prefix.length;
+}
+
 function assignAgentClaim(
   artifact: Artifact,
   id: string,
   receiptCount = 0,
 ): Artifact {
   const generation = nextGeneration(artifact);
-  const prefix = `${generation}-`;
   ensure(
-    id.startsWith(prefix) && id.length > prefix.length,
-    `New claim ID ${JSON.stringify(id)} must start with ${prefix} and include a suffix`,
+    isAgentClaimId(id, generation),
+    `New claim ID ${JSON.stringify(id)} must start with ${generation}- and include a suffix`,
     'STALE_CLAIM',
   );
   return {
@@ -127,9 +131,7 @@ export function hasUnfinishedReceipts(artifact: Artifact) {
 export function hasPendingReviews(artifact: Artifact) {
   return artifact.reviews
     .values()
-    .some(
-      ({ state }) => state.kind === 'queued' || state.kind === 'processing',
-    );
+    .some(({ state }) => state.kind !== 'blocked' && !isFinalState(state.kind));
 }
 
 function acquired(

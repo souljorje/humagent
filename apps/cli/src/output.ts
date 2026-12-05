@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 
 import { rpcErrors } from '@humagent/contracts/errors';
-import type { Client } from '@humagent/rpc-client/agent';
+import type { AgentClient } from '@humagent/rpc-client/agent';
 import type { InferClientError } from '@humagent/rpc-client/result';
 import { errorMessage } from '@humagent/shared';
 
@@ -11,7 +11,7 @@ import { cliFlagName } from './presentation';
 const isMachineOutput = (json: boolean) => json || !process.stdout.isTTY;
 
 type WaitConflict = Extract<
-  InferClientError<Client['wait']>,
+  InferClientError<AgentClient['wait']>,
   { code: 'CLAIM_CONFLICT' | 'LISTENER_ACTIVE' }
 >;
 

@@ -1,9 +1,7 @@
-import {
-  OPEN_PATH,
-  type OpenedArtifact,
-  type WatchSnapshot,
-} from '@humagent/contracts/wire';
-import type { Artifact } from '@humagent/core/artifact';
+import type { OpenedArtifact } from '@humagent/contracts/agent';
+import type { WatchSnapshot } from '@humagent/contracts/owner';
+import { OPEN_PATH } from '@humagent/contracts/wire';
+import { type Artifact, sourceIdentity } from '@humagent/core/artifact';
 import { watch } from '@humagent/core/owner';
 import type { ApplicationPorts, OpenPage, Pages } from '@humagent/core/ports';
 import { registerOwnerRpc } from '@humagent/rpc-server/rpc';
@@ -115,7 +113,7 @@ function openedArtifact(
     artifact: artifact.id,
     url: `${page.origin}${OPEN_PATH}${query}#${artifact.sessionKey}`,
     viewing: page.viewing(),
-    source: { kind: artifact.source.kind, value: artifact.source.value },
+    source: sourceIdentity(artifact.source),
     note:
       artifact.source.kind === 'url'
         ? 'Humagent serves the local application on this session origin.'
@@ -126,9 +124,9 @@ function openedArtifact(
 function notifyWatchers(
   state: PageBindings,
   id: string,
-  snapshot: WatchSnapshot,
+  project: () => WatchSnapshot,
 ) {
-  state.pages.get(id)?.page?.notifyWatchers(snapshot);
+  return state.pages.get(id)?.page?.notifyWatchers(project);
 }
 
 function close(state: PageBindings, id: string) {
@@ -164,7 +162,7 @@ export function createPageSessions(
   };
   return {
     open: (artifact) => open(state, application(), artifact),
-    notifyWatchers: (id, snapshot) => notifyWatchers(state, id, snapshot),
+    notifyWatchers: (id, project) => notifyWatchers(state, id, project),
     close: (id) => close(state, id),
     closeAllSessions: () => closeAllSessions(state),
   };

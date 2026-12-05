@@ -1,11 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import {
-  BOOTSTRAP_ID,
-  type JoinBootstrap,
-  JSON_MIME,
-  type OwnerBootstrap,
-} from '@humagent/contracts/wire';
+import type { JoinBootstrap, OwnerBootstrap } from '@humagent/contracts/owner';
+import { BOOTSTRAP_ID, JSON_MIME } from '@humagent/contracts/wire';
 
 import type { DocumentAssets } from '#runtime/assets';
 import { version } from '#runtime/version';

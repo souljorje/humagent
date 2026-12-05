@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 
-import type { WaitResult } from '@humagent/contracts/wire';
+import type { WaitResult } from '@humagent/contracts/agent';
 import { expireArtifacts } from '@humagent/core/cleanup';
 import type {
   ApplicationPorts,

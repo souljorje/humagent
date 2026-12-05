@@ -7,13 +7,12 @@ import {
 import type { Duplex } from 'node:stream';
 
 import { createNodeWebSocket } from '@hono/node-ws';
+import type { WatchMessage, WatchSnapshot } from '@humagent/contracts/owner';
 import {
   HEARTBEAT_INTERVAL_MS,
   OPEN_PATH,
   OWNER_POLICY_CLOSE,
   WATCH_PATH,
-  type WatchMessage,
-  type WatchSnapshot,
 } from '@humagent/contracts/wire';
 import type { Owner } from '@humagent/core/authorization';
 import { ensure } from '@humagent/core/errors';
@@ -49,41 +48,70 @@ const snapshotMessage = (view: WatchSnapshot) =>
 
 const REVISION_POLL_MS = 1000;
 
-/** The page revision tracked by a watch socket. */
-interface Watch {
-  readonly socket: WSContext;
-  readonly page: string;
-  readonly read: NonNullable<PageSource['revision']>;
-  revision: string;
+interface RevisionPoll {
+  readonly read: ReturnType<NonNullable<PageSource['watchRevision']>>;
+  readonly sockets: Map<WSContext, string>;
   timer?: ReturnType<typeof setTimeout>;
 }
 
 async function pollRevision(
-  watches: ReadonlyMap<WSContext, Watch>,
-  watch: Watch,
+  polls: ReadonlyMap<string, RevisionPoll>,
+  page: string,
+  poll: RevisionPoll,
 ) {
-  // A failed read skips one check. It does not close the socket.
-  const revision = await watch.read(watch.page).catch(() => undefined);
-  if (watches.get(watch.socket) !== watch) return;
-  if (
-    revision &&
-    revision !== watch.revision &&
-    watch.socket.readyState === WebSocket.OPEN
-  ) {
-    watch.revision = revision;
-    watch.socket.send(
-      JSON.stringify({ event: 'revision', revision } satisfies WatchMessage),
-    );
+  // Skip a failed read and try again on the next poll.
+  const revision = await poll.read().catch(() => undefined);
+  if (polls.get(page) !== poll) return;
+  if (revision) {
+    let message: string | undefined;
+    for (const [socket, previous] of poll.sockets) {
+      if (revision === previous || socket.readyState !== WebSocket.OPEN)
+        continue;
+      poll.sockets.set(socket, revision);
+      message ??= JSON.stringify({
+        event: 'revision',
+        revision,
+      } satisfies WatchMessage);
+      socket.send(message);
+    }
   }
-  watch.timer = setTimeout(
-    () => pollRevision(watches, watch),
+  poll.timer = setTimeout(
+    () => pollRevision(polls, page, poll),
     REVISION_POLL_MS,
   ).unref();
 }
 
-function unwatch(watches: Map<WSContext, Watch>, socket: WSContext) {
-  clearTimeout(watches.get(socket)?.timer);
-  watches.delete(socket);
+function watchPage(
+  polls: Map<string, RevisionPoll>,
+  page: string,
+  open: NonNullable<PageSource['watchRevision']>,
+  socket: WSContext,
+  revision: string,
+) {
+  const existing = polls.get(page);
+  if (existing) {
+    existing.sockets.set(socket, revision);
+    return;
+  }
+  const poll: RevisionPoll = {
+    read: open(page),
+    sockets: new Map([[socket, revision]]),
+  };
+  polls.set(page, poll);
+  pollRevision(polls, page, poll);
+}
+
+function unwatchPage(
+  polls: Map<string, RevisionPoll>,
+  page: string,
+  socket: WSContext,
+) {
+  const poll = polls.get(page);
+  if (!poll) return;
+  poll.sockets.delete(socket);
+  if (poll.sockets.size) return;
+  clearTimeout(poll.timer);
+  polls.delete(page);
 }
 
 type Upgrade = (...args: ServerEventMap['upgrade']) => void;
@@ -138,6 +166,12 @@ function routeUpgrade(
   }
 }
 
+function isViewing(sockets: ReadonlySet<WSContext>) {
+  return sockets
+    .values()
+    .some((socket) => socket.readyState === WebSocket.OPEN);
+}
+
 function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
   for (const socket of sockets)
     if (socket.readyState === WebSocket.OPEN) socket.send(value);
@@ -146,14 +180,14 @@ function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
 export interface PageServer {
   readonly origin: string;
   viewing(): boolean;
-  notifyWatchers(snapshot: WatchSnapshot): void;
+  notifyWatchers(project: () => WatchSnapshot): WatchSnapshot | undefined;
   close(): Promise<void>;
 }
 
 type WatchEnv = Env & { Variables: { actor: Owner } };
 
 export async function startPageServer(
-  { entryPath, fallback, upgrade, revision: read }: PageSource,
+  { entryPath, fallback, upgrade, watchRevision }: PageSource,
   artifact: string,
   key: string,
   { assets, join }: Assets,
@@ -167,11 +201,7 @@ export async function startPageServer(
   register(app, () => origin);
 
   const sockets = new Set<WSContext>();
-  const watches = new Map<WSContext, Watch>();
-  const forget = (socket: WSContext) => {
-    sockets.delete(socket);
-    unwatch(watches, socket);
-  };
+  const polls = new Map<string, RevisionPoll>();
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({
     app,
   });
@@ -186,29 +216,33 @@ export async function startPageServer(
       c.set('actor', authenticateWatch(c.req.raw, origin, key, artifact));
       await next();
     },
-    upgradeWebSocket(({ req, var: { actor } }) => ({
-      onOpen(_, socket) {
-        if (closing) {
-          socket.close(1001);
-          return;
-        }
-        const value = snapshot(actor);
-        if (!value) {
-          socket.close(OWNER_POLICY_CLOSE);
-          return;
-        }
-        sockets.add(socket);
-        socket.send(snapshotMessage(value));
-        const page = req.query('page');
-        const revision = req.query('revision');
-        if (!read || !page || !revision) return;
-        const watch = { socket, page, read, revision };
-        watches.set(socket, watch);
-        pollRevision(watches, watch);
-      },
-      onClose: (_, socket) => forget(socket),
-      onError: (_, socket) => forget(socket),
-    })),
+    upgradeWebSocket(({ req, var: { actor } }) => {
+      const page = req.query('page');
+      const revision = req.query('revision');
+      const forget = (_: Event, socket: WSContext) => {
+        sockets.delete(socket);
+        if (page) unwatchPage(polls, page, socket);
+      };
+      return {
+        onOpen(_, socket) {
+          if (closing) {
+            socket.close(1001);
+            return;
+          }
+          const value = snapshot(actor);
+          if (!value) {
+            socket.close(OWNER_POLICY_CLOSE);
+            return;
+          }
+          sockets.add(socket);
+          socket.send(snapshotMessage(value));
+          if (watchRevision && page && revision)
+            watchPage(polls, page, watchRevision, socket, revision);
+        },
+        onClose: forget,
+        onError: forget,
+      };
+    }),
   );
   app.get(OPEN_PATH, ({ req }) => {
     const page = req.query('page');
@@ -252,15 +286,18 @@ export async function startPageServer(
 
   return {
     origin,
-    viewing: () =>
-      Array.from(sockets).some(
-        (socket) => socket.readyState === WebSocket.OPEN,
-      ),
-    notifyWatchers: (view) => broadcast(sockets, snapshotMessage(view)),
+    viewing: () => isViewing(sockets),
+    notifyWatchers(project) {
+      if (!isViewing(sockets)) return;
+      const snapshot = project();
+      broadcast(sockets, snapshotMessage(snapshot));
+      return snapshot;
+    },
     close() {
       if (closing) return closing;
       clearInterval(beat);
-      for (const socket of watches.keys()) unwatch(watches, socket);
+      for (const poll of polls.values()) clearTimeout(poll.timer);
+      polls.clear();
       for (const socket of appSockets) socket.destroy();
       for (const socket of wss.clients) socket.close(1001);
       const timeout = setTimeout(() => {

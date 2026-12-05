@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import textEdit from '@humagent/browser/text-edit.json';
-import { MAX_PORT } from '@humagent/contracts/local';
+import { MAX_PORT } from '@humagent/contracts/runtime-discovery';
 import { demoSource, EXAMPLES } from '@humagent/runtime/assets';
 import { createServer } from '@humagent/runtime/server';
 import {
@@ -33,7 +33,7 @@ const portFlag = {
   expected: `an integer from 0 to ${MAX_PORT}`,
 } as const;
 
-export const local = {
+export const standaloneCommands = {
   [SERVER_COMMAND]: {
     description: 'Run the private server in the foreground.',
     flags: [portFlag],
