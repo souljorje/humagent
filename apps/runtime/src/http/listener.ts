@@ -6,7 +6,7 @@ import { OperationError } from '@humagent/core/errors';
 import type { Hono } from 'hono';
 
 import {
-  checkSegments,
+  ensureSafeSegments,
   isReserved,
   type RequestPath,
   requestPath,
@@ -35,7 +35,7 @@ async function respond(
     const target = requestPath(req, origin);
     if (fallback && !isReserved(target.decoded))
       return await fallback(target, origin, req, res);
-    checkSegments(target);
+    ensureSafeSegments(target);
   } catch (error) {
     sendFailure(res, error);
     return;

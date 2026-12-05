@@ -607,7 +607,7 @@ function clickFor(
 }
 
 /** While Shift is held, presses pass through the comment editor to add the element below it. */
-function passThrough(view: Overlay, event: Event) {
+function forward(view: Overlay, event: Event) {
   const shift = event instanceof KeyboardEvent && event.shiftKey;
   view.panel.toggleAttribute(
     'data-pass-through',
@@ -1386,7 +1386,7 @@ export function createOverlay(
   on('input', panel, () => updateComment(view));
   on('keydown', field, (event) => saveEditor(view, event));
   for (const type of ['keydown', 'keyup', 'blur'])
-    window.addEventListener(type, (event) => passThrough(view, event), true);
+    window.addEventListener(type, (event) => forward(view, event), true);
   page.route.watch((destination) => {
     clearSelectionOnRouteChange(view, destination);
     const current = view.open();

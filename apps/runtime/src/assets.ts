@@ -50,7 +50,7 @@ function sheetsOf(
 }
 
 const assetUrl = (file: string) => `${RESERVED_PATH}/${file}`;
-function browserEntry(manifest: Manifest, name: string) {
+function requireBrowserEntry(manifest: Manifest, name: string) {
   const match = Object.entries(manifest).find(
     ([, entry]) => entry.isEntry && entry.name === name,
   );
@@ -76,17 +76,17 @@ export function loadAssets() {
       type: file.endsWith('.css') ? CSS_MIME : SCRIPT_MIME,
     });
   }
-  const main = browserEntry(manifest, BROWSER_ENTRY.main);
+  const main = requireBrowserEntry(manifest, BROWSER_ENTRY.main);
   return {
     assets,
     page: {
-      capture: browserEntry(manifest, BROWSER_ENTRY.capture).script,
+      capture: requireBrowserEntry(manifest, BROWSER_ENTRY.capture).script,
       script: main.script,
       styles: [...new Set(sheetsOf(manifest, main.key, new Set()))].map(
         assetUrl,
       ),
     },
-    join: browserEntry(manifest, BROWSER_ENTRY.join).script,
+    join: requireBrowserEntry(manifest, BROWSER_ENTRY.join).script,
   };
 }
 

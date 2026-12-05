@@ -37,7 +37,7 @@ const JSON_MEDIA_TYPE = new RegExp(
   'i',
 );
 
-function checkHeaders({ headers }: Request) {
+function ensureRpcHeaders({ headers }: Request) {
   if (headers.get(PROTOCOL_HEADER) !== PROTOCOL_VERSION)
     throw new ORPCError('PROTOCOL_MISMATCH', rpcErrors.PROTOCOL_MISMATCH);
   const hint = headers.get('standard-server');
@@ -111,7 +111,7 @@ function registerRpc<E extends Env, A extends Actor>(
           try {
             const { context, decodeInput } = options;
             const actor = context.authorize();
-            checkHeaders(context.request);
+            ensureRpcHeaders(context.request);
             return await next({
               ...options,
               context: { ...context, authorize: () => actor },

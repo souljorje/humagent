@@ -13,7 +13,7 @@ export const minimumRuntime = {
 export const runtimeName = process.versions.bun ? 'bun' : 'node';
 export const runtimeVersion = process.versions.bun ?? process.versions.node;
 
-function meetsMinimum(actual: string, minimum: string) {
+function hasMinimumVersion(actual: string, minimum: string) {
   const [actualCore, prerelease] = actual.split('+', 1)[0]!.split('-', 2);
   const actualParts = actualCore!.split('.').map(Number);
   const minimumParts = minimum.split('.').map(Number);
@@ -28,7 +28,7 @@ function meetsMinimum(actual: string, minimum: string) {
   return prerelease === undefined;
 }
 
-export const runtimeSupported = meetsMinimum(
+export const runtimeSupported = hasMinimumVersion(
   runtimeVersion,
   minimumRuntime[runtimeName],
 );

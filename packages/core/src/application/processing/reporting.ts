@@ -1,13 +1,13 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
-import { agentStatus, getArtifact } from '#application/artifacts/queries';
-import { change } from '#application/commit';
+import { agentStatus, requireArtifact } from '#application/artifacts/queries';
+import { commitArtifact } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
 export function report(
   ports: ApplicationPorts,
   { artifact, ...input }: AgentInput<'report'>,
 ) {
-  const result = change(ports, getArtifact(ports, artifact), {
+  const result = commitArtifact(ports, requireArtifact(ports, artifact), {
     type: 'report',
     ...input,
     responseId: ports.ids.next(),
@@ -20,7 +20,7 @@ export function respond(
   ports: ApplicationPorts,
   { artifact, ...input }: AgentInput<'respond'>,
 ) {
-  const result = change(ports, getArtifact(ports, artifact), {
+  const result = commitArtifact(ports, requireArtifact(ports, artifact), {
     type: 'respond',
     ...input,
     responseId: ports.ids.next(),

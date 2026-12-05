@@ -1,7 +1,7 @@
 import type { OwnerInput } from '@humagent/contracts/capabilities';
 
 import { ownerSnapshot } from '#application/artifacts/queries';
-import { change, updateOwner } from '#application/commit';
+import { commitArtifact, updateOwner } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
 import type { Artifact } from '#artifact';
 
@@ -10,7 +10,7 @@ export function saveDraft(
   original: Artifact,
   input: OwnerInput<'saveDraft'>,
 ) {
-  const { artifact, reviewId } = change(ports, original, {
+  const { artifact, reviewId } = commitArtifact(ports, original, {
     ...input,
     type: 'saveDraft',
     id: ports.ids.next(),

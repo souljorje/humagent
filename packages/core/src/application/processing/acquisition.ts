@@ -6,12 +6,12 @@ import type {
 import type { AgentInput } from '@humagent/contracts/capabilities';
 import { isArtifactId } from '@humagent/shared';
 
-import { getArtifact } from '#application/artifacts/queries';
+import { requireArtifact } from '#application/artifacts/queries';
 import { createBoundArtifact } from '#application/artifacts/source-binding';
 import {
-  change,
-  persistChange,
-  publish,
+  commitArtifact,
+  notifyWatchers,
+  persistArtifactTransition,
   type WriteInput,
 } from '#application/commit';
 import type {
@@ -32,7 +32,7 @@ export interface Wait {
   readonly result: Promise<WaitResult>;
 }
 
-function active(ports: ApplicationPorts, signal: WaitSignal) {
+function isWaitActive(ports: ApplicationPorts, signal: WaitSignal) {
   return !ports.runtime.closing() && !signal.aborted;
 }
 
@@ -45,16 +45,16 @@ export function deliver(
   const waiter = ports.waiters.current(id);
   if (!waiter) return;
   try {
-    const result = persistChange(ports, artifact, {
-      type: 'take',
+    const result = persistArtifactTransition(ports, artifact, {
+      type: 'acquire',
       resume,
     });
     if (result.status === 'delivery') {
       waiter.resolve({ ...result.delivery, artifact: id });
-      publish(ports, result.artifact);
+      notifyWatchers(ports, result.artifact);
     }
   } catch (error) {
-    if (waiter.reject(error)) publish(ports, artifact);
+    if (waiter.reject(error)) notifyWatchers(ports, artifact);
   }
 }
 
@@ -63,14 +63,14 @@ function completeReceipt(
   artifact: Artifact,
   input: Omit<WriteInput<'complete'>, 'retentionMs'>,
 ) {
-  return change(ports, artifact, {
+  return commitArtifact(ports, artifact, {
     ...input,
     type: 'complete',
     retentionMs: ports.completedRetentionMs,
   }).artifact;
 }
 
-function checkExplicitClaim(current: string | undefined, claim?: string) {
+function ensureCurrentClaim(current: string | undefined, claim?: string) {
   ensure(
     claim === undefined || claim === current,
     INACTIVE_CLAIM,
@@ -78,13 +78,13 @@ function checkExplicitClaim(current: string | undefined, claim?: string) {
   );
 }
 
-function checkWait(
+function ensureWaitAllowed(
   ports: ApplicationPorts,
   artifact: Artifact,
   claim?: string,
 ) {
   const current = artifact.claim?.id;
-  checkExplicitClaim(current, claim);
+  ensureCurrentClaim(current, claim);
   if (!current) return;
   const waiting = !!ports.waiters.current(artifact.id);
   if (claim && !waiting) return;
@@ -113,8 +113,8 @@ function afterOpen(
   before: Artifact,
   signal: WaitSignal,
 ) {
-  if (!active(ports, signal)) return;
-  const latest = getArtifact(ports, before.id);
+  if (!isWaitActive(ports, signal)) return;
+  const latest = requireArtifact(ports, before.id);
   ensure(
     before.sessionKey === latest.sessionKey,
     'The source changed. Repeat the wait.',
@@ -130,12 +130,12 @@ async function openOnly(
   signal: WaitSignal,
   target?: SourceTarget,
 ): Promise<Wait> {
-  checkExplicitClaim(artifact.claim?.id, claim);
+  ensureCurrentClaim(artifact.claim?.id, claim);
   const page = await ports.pages.open(artifact);
   const current = afterOpen(ports, artifact, signal);
   if (!current)
     return resultOf({ status: 'interrupted', artifact: artifact.id });
-  checkExplicitClaim(current.claim?.id, claim);
+  ensureCurrentClaim(current.claim?.id, claim);
   const opened = page.opened(target?.entry);
   return { opened, result: Promise.resolve({ ...opened, status: 'opened' }) };
 }
@@ -143,7 +143,7 @@ async function openOnly(
 function interrupt(ports: ApplicationPorts, id: string, waiter: Waiter) {
   if (!waiter.resolve({ status: 'interrupted', artifact: id })) return;
   const artifact = ports.storage.load(id);
-  if (artifact) publish(ports, artifact);
+  if (artifact) notifyWatchers(ports, artifact);
 }
 
 function startListening(
@@ -155,14 +155,14 @@ function startListening(
 ): Wait {
   const { id } = artifact;
   const activeClaim = claim ?? nextAgentClaimId(artifact, ports.ids.next());
-  const { artifact: current } = change(ports, artifact, {
+  const { artifact: current } = commitArtifact(ports, artifact, {
     type: 'claim',
     claim: activeClaim,
   });
   const waiter = ports.waiters.reserve(id, signal, (waiting) =>
     interrupt(ports, id, waiting),
   );
-  publish(ports, current);
+  notifyWatchers(ports, current);
   deliver(ports, current, true);
   return {
     opened: opened && { ...opened, claim: activeClaim },
@@ -178,13 +178,13 @@ async function listen(
   target?: SourceTarget,
 ): Promise<Wait> {
   const claim = input.claim ?? (input.done ? artifact.claim?.id : undefined);
-  if (!input.done) checkWait(ports, artifact, claim);
+  if (!input.done) ensureWaitAllowed(ports, artifact, claim);
 
   const page = await ports.pages.open(artifact);
   const latest = afterOpen(ports, artifact, signal);
   if (!latest)
     return resultOf({ status: 'interrupted', artifact: artifact.id });
-  checkWait(ports, latest, claim);
+  ensureWaitAllowed(ports, latest, claim);
   const opened = page.opened(target?.entry);
   return startListening(ports, latest, claim, signal, opened);
 }
@@ -196,8 +196,8 @@ function waitForArtifact(
   signal: WaitSignal,
   target?: SourceTarget,
 ) {
-  if (!active(ports, signal)) {
-    if (!target) checkExplicitClaim(artifact.claim?.id, input.claim);
+  if (!isWaitActive(ports, signal)) {
+    if (!target) ensureCurrentClaim(artifact.claim?.id, input.claim);
     return resultOf({ status: 'interrupted', artifact: artifact.id });
   }
   const current = input.done
@@ -220,19 +220,19 @@ export async function wait(
   if (isArtifactId(input.source))
     return waitForArtifact(
       ports,
-      getArtifact(ports, input.source),
+      requireArtifact(ports, input.source),
       input,
       signal,
     );
 
   const target = ports.sources.resolve(input.source, input.network);
-  let artifact = ports.storage.findBySource(target.identity);
+  let artifact = ports.storage.readArtifactBySource(target.identity);
   if (!artifact) {
     const binding = await target.bind();
-    ensure(active(ports, signal), 'Wait was interrupted', 'INTERRUPTED');
-    artifact = ports.storage.findBySource(binding.source);
+    ensure(isWaitActive(ports, signal), 'Wait was interrupted', 'INTERRUPTED');
+    artifact = ports.storage.readArtifactBySource(binding.source);
     if (!artifact) {
-      checkExplicitClaim(undefined, input.claim);
+      ensureCurrentClaim(undefined, input.claim);
       ensure(
         !input.done,
         'Receipt is unknown for this source',

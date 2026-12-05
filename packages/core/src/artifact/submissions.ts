@@ -6,7 +6,7 @@ import { ensure } from '#errors';
 import { sendIntent } from './operation-records';
 import { NEW_REVIEW } from './review-lifecycle';
 import type { Artifact, Submission, WriteOf } from './types';
-import { text } from './validate';
+import { requireBoundedText } from './validate';
 
 export function acceptedReview(
   submission: string,
@@ -35,8 +35,8 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
   const { operation, revision, page, instructionId } = write;
   const intent = sendIntent(write);
   const { checked, instructionVersion } = intent;
-  text(revision, 'Revision', LIMITS.key);
-  text(page, 'Page', LIMITS.text);
+  requireBoundedText(revision, 'Revision', LIMITS.key);
+  requireBoundedText(page, 'Page', LIMITS.text);
   const versions = new Map(checked.map(({ id, version }) => [id, version]));
   ensure(
     checked.length === versions.size && checked.length <= LIMITS.pending,
@@ -58,7 +58,7 @@ export function accept(artifact: Artifact, write: WriteOf<'send'>) {
       instructionId && instructionId !== operation,
       'Expected a distinct instruction ID',
     );
-    text(instructionId, 'Instruction ID', LIMITS.key);
+    requireBoundedText(instructionId, 'Instruction ID', LIMITS.key);
     ensureUnusedReviewId(artifact, instructionId);
     reviews.push(
       acceptedReview(operation, {

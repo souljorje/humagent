@@ -1,6 +1,6 @@
 import { ensure } from '#errors';
 
-export function text(
+export function requireBoundedText(
   value: string,
   name: string,
   limit: number,

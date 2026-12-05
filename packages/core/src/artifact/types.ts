@@ -36,7 +36,7 @@ export type WriteRequest =
     } & OwnerInput<'send'>)
   | { readonly type: 'claim'; readonly claim: string }
   | {
-      readonly type: 'take';
+      readonly type: 'acquire';
       readonly resume: boolean;
     }
   | {
@@ -85,7 +85,7 @@ type SpecificOutcomes = {
   confirm: WithArtifact<OwnerOutput<'confirm'>>;
   send: WithArtifact<OwnerOutput<'send'>>;
   reply: WithArtifact<OwnerOutput<'reply'>>;
-  take:
+  acquire:
     | {
         readonly status: 'delivery';
         readonly artifact: Artifact;

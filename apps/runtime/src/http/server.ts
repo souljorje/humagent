@@ -6,7 +6,7 @@ import { registerAgentRpc } from '@humagent/rpc-server/rpc';
 import { Hono } from 'hono';
 
 import { closeRuntime, createRuntime, type Runtime } from '#runtime/runtime';
-import { claimDirectory } from '#runtime/runtime-discovery';
+import { lockDirectory } from '#runtime/runtime-discovery';
 import { version } from '#runtime/version';
 
 import { authenticateAgent } from './auth';
@@ -22,10 +22,10 @@ export async function createServer(options: ServerOptions) {
   const home = path.resolve(options.directory);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const directory = fs.realpathSync(home);
-  const claim = claimDirectory(directory);
+  const lock = lockDirectory(directory);
   let runtime: Runtime | undefined;
   try {
-    const { runtime: state, ports } = createRuntime(directory, claim);
+    const { runtime: state, ports } = createRuntime(directory, lock);
     runtime = state;
     const app = new Hono<Env>().onError(fail).notFound(notFound);
     app.get(HEALTH_PATH, () =>
@@ -40,11 +40,11 @@ export async function createServer(options: ServerOptions) {
     const { server, origin } = await listen(app, options.port);
     state.origin = origin;
     state.listener = server;
-    claim.publish({ origin, token: state.token, version });
+    lock.writeRecord({ origin, token: state.token, version });
     return { origin, close: () => closeRuntime(state) };
   } catch (error) {
     if (runtime) await closeRuntime(runtime);
-    else claim.release();
+    else lock.unlock();
     throw error;
   }
 }

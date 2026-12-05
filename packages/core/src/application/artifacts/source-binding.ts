@@ -1,11 +1,11 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
-import { persistChange } from '#application/commit';
+import { persistArtifactTransition } from '#application/commit';
 import type { ApplicationPorts, SourceBinding } from '#application/ports';
 import { createArtifact } from '#artifact';
 import { ensure } from '#errors';
 
-import { agentStatus, getArtifact } from './queries';
+import { agentStatus, requireArtifact } from './queries';
 
 export function createBoundArtifact(
   ports: ApplicationPorts,
@@ -28,18 +28,18 @@ export async function rebind(
   const binding = await ports.sources
     .resolve(input.source, input.network)
     .bind();
-  const artifact = getArtifact(ports, input.artifact);
-  const bound = ports.storage.findBySource(binding.source);
+  const artifact = requireArtifact(ports, input.artifact);
+  const bound = ports.storage.readArtifactBySource(binding.source);
   ensure(
     !bound || artifact.id === bound.id,
     'Source already belongs to another artifact',
     'INVALID_INPUT',
   );
-  const result = persistChange(ports, artifact, {
+  const result = persistArtifactTransition(ports, artifact, {
     type: 'rebind',
     ...binding,
     sessionKey: ports.ids.credential(),
   });
-  ports.pages.retire(artifact.id);
+  ports.pages.close(artifact.id);
   return agentStatus(ports, result.artifact);
 }

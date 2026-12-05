@@ -10,12 +10,14 @@ export const NEW_REVIEW: ReviewLifecycle = {
   state: { kind: 'queued' },
 };
 
-export function expired({ state }: ReviewLifecycle, at: number) {
+export function isReviewExpired({ state }: ReviewLifecycle, at: number) {
   return state.kind === 'completed' && state.expiresAt <= at;
 }
 
 export function retainedReviews(artifact: Artifact, at: number) {
-  return artifact.reviews.values().filter((review) => !expired(review, at));
+  return artifact.reviews
+    .values()
+    .filter((review) => !isReviewExpired(review, at));
 }
 
 export function requireReview(artifact: Artifact, id: string, at: number) {

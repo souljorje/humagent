@@ -9,13 +9,13 @@ export function writeJson(
 ) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    const fd = fs.openSync(temporary, 'wx', 0o600);
+    const descriptor = fs.openSync(temporary, 'wx', 0o600);
     try {
-      fs.writeFileSync(fd, JSON.stringify(value));
-      fs.fsyncSync(fd);
+      fs.writeFileSync(descriptor, JSON.stringify(value));
+      fs.fsyncSync(descriptor);
       checkTarget?.();
       fs.renameSync(temporary, file);
-      const stat = fs.fstatSync(fd, { bigint: true });
+      const stat = fs.fstatSync(descriptor, { bigint: true });
       const directory = fs.openSync(
         path.dirname(file),
         fs.constants.O_RDONLY | fs.constants.O_DIRECTORY,
@@ -27,7 +27,7 @@ export function writeJson(
       }
       return stat;
     } finally {
-      fs.closeSync(fd);
+      fs.closeSync(descriptor);
     }
   } finally {
     try {

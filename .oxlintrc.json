@@ -528,7 +528,7 @@
                   "!node:*",
                   "!zod/mini",
                   "!@humagent/rpc-client/agent",
-                  "!@humagent/rpc-client/reply",
+                  "!@humagent/rpc-client/result",
                   "!@humagent/runtime/assets",
                   "!@humagent/runtime/control-client",
                   "!@humagent/runtime/runtime-discovery",

@@ -325,7 +325,7 @@ function replyValue<T>(reply: SafeResult<T, OwnerError>) {
   throw reply.error;
 }
 
-function acceptReply<T extends OwnerSnapshot>(
+function acceptResult<T extends OwnerSnapshot>(
   ownerConnection: OwnerConnection,
   result: SafeResult<T, OwnerError>,
 ) {
@@ -339,7 +339,7 @@ function write<T extends OwnerSnapshot>(
   request: Request<T>,
 ) {
   return enqueue(ownerConnection, async () =>
-    acceptReply(
+    acceptResult(
       ownerConnection,
       await performRequest(ownerConnection, request),
     ),
@@ -365,12 +365,12 @@ function writeDraft<T extends OwnerSnapshot>(
     if (current && !current()) return;
     const reply = await performRequest(connection, request);
     if (reply.definedError?.code !== 'STALE_DRAFT')
-      return acceptReply(connection, reply);
+      return acceptResult(connection, reply);
     try {
       const refresh = await performRequest(connection, (options) =>
         safe(connection.client.view({}, options)),
       );
-      acceptReply(connection, refresh);
+      acceptResult(connection, refresh);
     } catch {
       // A failed refresh leaves the next snapshot to the connection.
     }
@@ -394,7 +394,7 @@ function writeIntent<I, T extends OwnerSnapshot, E extends OwnerError>(
     const status = rpcStatus(reply.error);
     if (reply.isSuccess || (status !== undefined && status < 500))
       keep(undefined);
-    return acceptReply(ownerConnection, reply);
+    return acceptResult(ownerConnection, reply);
   });
 }
 

@@ -10,7 +10,7 @@ import { agentView, type Artifact, ownerView, queryView } from '#artifact';
 import { agentState } from '#artifact/projections';
 import { ensure } from '#errors';
 
-export function getArtifact(
+export function requireArtifact(
   { storage }: { readonly storage: Pick<ArtifactStorage, 'load'> },
   id: string,
 ) {
@@ -55,7 +55,7 @@ export function status(
   { artifact }: AgentInput<'status'>,
 ) {
   const { artifacts, errors } = artifact
-    ? { artifacts: [getArtifact(ports, artifact)], errors: [] }
+    ? { artifacts: [requireArtifact(ports, artifact)], errors: [] }
     : ports.storage.scan();
   return {
     artifacts: artifacts.map((artifact) => agentStatus(ports, artifact)),
@@ -67,5 +67,5 @@ export function query(
   ports: ApplicationPorts,
   { artifact, ...filter }: AgentInput<'query'>,
 ) {
-  return queryView(getArtifact(ports, artifact), filter, ports.now());
+  return queryView(requireArtifact(ports, artifact), filter, ports.now());
 }

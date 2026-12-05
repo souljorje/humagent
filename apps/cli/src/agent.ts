@@ -8,14 +8,11 @@ import {
 } from '@humagent/contracts/capabilities';
 import type { OpenedArtifact, WaitResult } from '@humagent/contracts/wire';
 import type { Client } from '@humagent/rpc-client/agent';
-import { safe } from '@humagent/rpc-client/reply';
+import { safe } from '@humagent/rpc-client/result';
 import { MANIFEST } from '@humagent/runtime/assets';
 import { connect, offlineStatus } from '@humagent/runtime/control-client';
-import {
-  readRecord,
-  waitForRelease,
-} from '@humagent/runtime/runtime-discovery';
-import { appUrl, isHtml, isUrl } from '@humagent/runtime/sources';
+import { readRecord, waitForUnlock } from '@humagent/runtime/runtime-discovery';
+import { isHtml, isUrl, requireAppUrl } from '@humagent/runtime/sources';
 import {
   runtimeName,
   runtimeVersion,
@@ -46,7 +43,7 @@ function sourceArgument(value: string, name: string, allowArtifact = false) {
   if (allowArtifact && isArtifactId(value)) return value;
   if (isUrl(value)) {
     try {
-      appUrl(value);
+      requireAppUrl(value);
       return value;
     } catch (error) {
       invalidArgument(
@@ -163,7 +160,7 @@ async function stop(_: AgentInput<'stop'>, { directory }: Options) {
     {},
     { signal: AbortSignal.timeout(5000) },
   );
-  await waitForRelease(directory, connection.record.pid);
+  await waitForUnlock(directory, connection.record.pid);
   await output(result);
 }
 

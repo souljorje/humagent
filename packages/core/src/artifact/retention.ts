@@ -1,9 +1,9 @@
 import type { StoredReview } from '@humagent/contracts/stored';
 
-import { expired, instructionText } from './review-lifecycle';
+import { instructionText, isReviewExpired } from './review-lifecycle';
 import type { Artifact } from './types';
 
-function pruneReviews(
+function removeReviews(
   artifact: Artifact,
   remove: (review: StoredReview) => boolean,
 ) {
@@ -40,11 +40,12 @@ function pruneReviews(
 }
 
 export function expire(artifact: Artifact, at: number) {
-  return pruneReviews(artifact, (review) => expired(review, at)).artifact;
+  return removeReviews(artifact, (review) => isReviewExpired(review, at))
+    .artifact;
 }
 
 export function clean(artifact: Artifact, completedOnly: boolean) {
-  return pruneReviews(
+  return removeReviews(
     artifact,
     ({ state }) =>
       state.kind === 'completed' ||

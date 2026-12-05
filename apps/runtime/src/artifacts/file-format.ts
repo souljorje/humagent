@@ -4,17 +4,17 @@ import {
   artifactFile,
   type ReviewLifecycle,
 } from '@humagent/contracts/stored';
-import { validReceiptReferences } from '@humagent/core/artifact';
+import { hasValidReceiptReferences } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
-import { instructionTool, validateJson } from '@humagent/shared';
+import { ensureValidJson, instructionTool } from '@humagent/shared';
 
-import { object } from '#runtime/http/validation';
+import { ensurePlainObject } from '#runtime/http/validation';
 
-function unique(values: readonly string[]) {
+function hasUniqueIds(values: readonly string[]) {
   return new Set(values).size === values.length;
 }
 
-function validateConversation({ conversation, state }: ReviewLifecycle) {
+function ensureValidConversation({ conversation, state }: ReviewLifecycle) {
   const responses = new Set<string>();
   for (const entry of conversation) {
     if (entry.kind === 'response') {
@@ -28,7 +28,7 @@ function validateConversation({ conversation, state }: ReviewLifecycle) {
   );
 }
 
-function validReviewReferences({ reviews, submissions }: Artifact) {
+function hasValidReviewReferences({ reviews, submissions }: Artifact) {
   const groups = Map.groupBy(reviews, ({ submission }) => submission);
   return (
     submissions.length === groups.size &&
@@ -51,22 +51,28 @@ function validReviewReferences({ reviews, submissions }: Artifact) {
   );
 }
 
-function validateReferences(artifact: Artifact) {
+function ensureValidArtifactReferences(artifact: Artifact) {
   const { drafts, reviews, submissions, operations, claim, claimGeneration } =
     artifact;
-  for (const review of reviews) validateConversation(review);
+  for (const review of reviews) ensureValidConversation(review);
   ensure(
-    unique([...drafts.map(({ id }) => id), ...reviews.map(({ id }) => id)]) &&
-      unique(submissions.map(({ id }) => id)) &&
-      validReviewReferences(artifact) &&
-      unique(operations.map(({ id }) => id)) &&
+    hasUniqueIds([
+      ...drafts.map(({ id }) => id),
+      ...reviews.map(({ id }) => id),
+    ]) &&
+      hasUniqueIds(submissions.map(({ id }) => id)) &&
+      hasValidReviewReferences(artifact) &&
+      hasUniqueIds(operations.map(({ id }) => id)) &&
       (!claim ||
         (claimGeneration > 0 &&
           claim.id.startsWith(`${claimGeneration}-`) &&
           claim.id.length > String(claimGeneration).length + 1)),
     'Invalid stored artifact references',
   );
-  ensure(validReceiptReferences(artifact), 'Invalid stored receipt reference');
+  ensure(
+    hasValidReceiptReferences(artifact),
+    'Invalid stored receipt reference',
+  );
 }
 
 // Review content and local input keep the same depth budget in either collection.
@@ -83,13 +89,13 @@ function reviewRoot(path: readonly (string | number)[]) {
 }
 
 export function readArtifact(file: unknown, id: string): Artifact {
-  object(file, 'Artifact file');
+  ensurePlainObject(file, 'Artifact file');
   ensure(
     Object.getOwnPropertyDescriptor(file, 'format')?.value === ARTIFACT_FORMAT,
     'Unsupported artifact format. Expected format ' + ARTIFACT_FORMAT,
   );
-  validateJson(file, reviewRoot);
-  object(file.artifact, 'Stored artifact');
+  ensureValidJson(file, reviewRoot);
+  ensurePlainObject(file.artifact, 'Stored artifact');
   const parsed = artifactFile.safeParse(file);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -99,6 +105,6 @@ export function readArtifact(file: unknown, id: string): Artifact {
   }
   const { artifact } = parsed.data;
   ensure(artifact.id === id, 'Artifact ID does not match the filename');
-  validateReferences(artifact);
+  ensureValidArtifactReferences(artifact);
   return artifact;
 }

@@ -29,11 +29,11 @@ interface PageBindings {
   readonly assets: Assets;
   readonly pages: Map<string, PageBinding>;
   readonly sessionPorts: Map<string, number>;
-  readonly retired: Set<Promise<void>>;
+  readonly closing: Set<Promise<void>>;
 }
 
 export interface PageSessions extends Pages {
-  close(): Promise<void>;
+  closeAllSessions(): Promise<void>;
 }
 
 /** Save the last port of a session origin. */
@@ -123,26 +123,30 @@ function openedArtifact(
   };
 }
 
-function publish(state: PageBindings, id: string, snapshot: WatchSnapshot) {
-  state.pages.get(id)?.page?.publish(snapshot);
+function notifyWatchers(
+  state: PageBindings,
+  id: string,
+  snapshot: WatchSnapshot,
+) {
+  state.pages.get(id)?.page?.notifyWatchers(snapshot);
 }
 
-function retire(state: PageBindings, id: string) {
+function close(state: PageBindings, id: string) {
   const binding = state.pages.get(id);
   state.pages.delete(id);
   if (state.sessionPorts.delete(id))
     writePorts(state.directory, state.sessionPorts);
   if (!binding) return;
-  const retired = binding.pending.then((page) => page.close());
-  state.retired.add(retired);
-  retired.finally(() => state.retired.delete(retired)).catch(() => {});
+  const closing = binding.pending.then((page) => page.close());
+  state.closing.add(closing);
+  closing.finally(() => state.closing.delete(closing)).catch(() => {});
 }
 
-async function close(state: PageBindings) {
+async function closeAllSessions(state: PageBindings) {
   const pages = Array.from(state.pages.values(), async ({ pending }) =>
     (await pending).close(),
   );
-  await Promise.allSettled([...pages, ...state.retired]);
+  await Promise.allSettled([...pages, ...state.closing]);
 }
 
 export function createPageSessions(
@@ -156,12 +160,12 @@ export function createPageSessions(
     assets: loadAssets(),
     pages: new Map(),
     sessionPorts: readPorts(directory),
-    retired: new Set(),
+    closing: new Set(),
   };
   return {
     open: (artifact) => open(state, application(), artifact),
-    publish: (id, snapshot) => publish(state, id, snapshot),
-    retire: (id) => retire(state, id),
-    close: () => close(state),
+    notifyWatchers: (id, snapshot) => notifyWatchers(state, id, snapshot),
+    close: (id) => close(state, id),
+    closeAllSessions: () => closeAllSessions(state),
   };
 }

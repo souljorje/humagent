@@ -18,7 +18,7 @@ import {
 } from '@humagent/contracts/wire';
 import { ensure, OperationError } from '@humagent/core/errors';
 
-import { appUrl, tryAppUrl } from '#runtime/app-url';
+import { findAppUrl, requireAppUrl } from '#runtime/app-url';
 import type { DocumentAssets } from '#runtime/assets';
 import { INVALID_ORIGIN } from '#runtime/http/auth';
 import {
@@ -29,10 +29,10 @@ import {
 } from '#runtime/http/response';
 
 import {
-  attachesDocument,
   digest,
   FETCH_DESTINATION_HEADER,
   inject,
+  isDocumentRequest,
 } from './documents';
 import type { PageSource } from './sources';
 import { collectDocument } from './upstream';
@@ -67,7 +67,7 @@ interface Application {
   address?: Promise<string>;
 }
 
-function reaches(host: string, port: number) {
+function isReachable(host: string, port: number) {
   return new Promise<boolean>((resolve) => {
     const socket = net.connect({ host, port, timeout: CONNECT_TIMEOUT });
     const settle = (value: boolean) => {
@@ -80,14 +80,16 @@ function reaches(host: string, port: number) {
   });
 }
 
-async function findAddress(port: number) {
+async function resolveUpstreamAddress(port: number) {
   for (const address of ADDRESSES)
-    if (await reaches(address, port)) return address;
+    if (await isReachable(address, port)) return address;
   return ADDRESSES[0]!;
 }
 
 function addressOf(application: Application) {
-  application.address ??= findAddress(Number(application.upstream.port || 80));
+  application.address ??= resolveUpstreamAddress(
+    Number(application.upstream.port || 80),
+  );
   return application.address;
 }
 
@@ -160,7 +162,7 @@ function appHeaders(headers: IncomingHttpHeaders) {
     : forwarded;
 }
 
-interface Reply {
+interface ResponseOptions {
   /** The session origin. */
   readonly origin: string;
   /** The upstream URL of the request. */
@@ -175,10 +177,10 @@ const upstreamFailure = (error: unknown, message: string) =>
     ? error
     : new OperationError('UPSTREAM', message);
 
-/** Keep a redirect on the session origin. `appUrl` applies the loopback rule. */
-function redirectLocation(location: string, { origin, page }: Reply) {
+/** Keep a redirect on the session origin. `requireAppUrl` applies the loopback rule. */
+function redirectLocation(location: string, { origin, page }: ResponseOptions) {
   const redirect = URL.parse(location, page);
-  const target = redirect ? tryAppUrl(redirect.href) : undefined;
+  const target = redirect ? findAppUrl(redirect.href) : undefined;
   ensure(
     redirect && target?.origin === new URL(page).origin,
     'Redirect leaves configured local application',
@@ -190,20 +192,20 @@ function redirectLocation(location: string, { origin, page }: Reply) {
 async function sendResponse(
   res: ServerResponse,
   response: IncomingMessage,
-  reply: Reply,
+  options: ResponseOptions,
   assets: DocumentAssets,
 ) {
   const status = response.statusCode ?? 502;
   const headers = appHeaders(response.headers);
-  if (reply.redirect)
-    headers.location = redirectLocation(String(headers.location), reply);
-  if (reply.inject) {
+  if (options.redirect)
+    headers.location = redirectLocation(String(headers.location), options);
+  if (options.inject) {
     const bytes = await collectDocument(response);
     const type = new MIMEType(response.headers[CONTENT_TYPE_HEADER]!);
     const text = decodeDocument(bytes, type.params.get('charset'));
     const body = inject(
       text,
-      { origin: reply.origin, page: reply.page, revision: digest(bytes) },
+      { origin: options.origin, page: options.page, revision: digest(bytes) },
       assets,
     );
     delete headers[CONTENT_ENCODING_HEADER];
@@ -259,7 +261,7 @@ async function proxyApplication(
   );
   const attach =
     req.method !== 'HEAD' &&
-    attachesDocument(req.headers[FETCH_DESTINATION_HEADER]);
+    isDocumentRequest(req.headers[FETCH_DESTINATION_HEADER]);
   const headers: IncomingHttpHeaders = {
     ...requestHeaders(req, origin, application),
     'accept-encoding': 'identity',
@@ -285,7 +287,7 @@ async function proxyApplication(
     const status = response.statusCode ?? 502;
     const redirect =
       REDIRECTS.has(status) && response.headers.location !== undefined;
-    const reply = {
+    const options = {
       origin,
       page: upstream.origin + route,
       redirect,
@@ -295,7 +297,7 @@ async function proxyApplication(
         !NO_FULL_BODY.has(status) &&
         mediaType(response) === HTML_MIME,
     };
-    sendResponse(res, response, reply, assets).catch((error: unknown) => {
+    sendResponse(res, response, options, assets).catch((error: unknown) => {
       response.destroy();
       sendFailure(
         res,
@@ -424,7 +426,7 @@ export function bindAppSource(
   credentials: readonly string[],
   host: string,
 ): PageSource {
-  const upstream = appUrl(value);
+  const upstream = requireAppUrl(value);
   const application = { upstream, host, credentials };
   return {
     entryPath: upstream.href.slice(upstream.origin.length),

@@ -10,7 +10,7 @@ import type { SourceTarget } from '@humagent/core/ports';
 import { appTarget } from '#runtime/app-url';
 import type { Fallback } from '#runtime/http/listener';
 
-export { appUrl } from '#runtime/app-url';
+export { requireAppUrl } from '#runtime/app-url';
 
 export interface PageSource {
   readonly entryPath: string;
@@ -48,7 +48,7 @@ export function sourceFileError(error: unknown): never {
   }
 }
 
-export function within(root: string, candidate: string) {
+export function isWithinDirectory(root: string, candidate: string) {
   const relative = path.relative(root, candidate);
   return (
     relative !== '..' &&
@@ -57,13 +57,14 @@ export function within(root: string, candidate: string) {
   );
 }
 
-export function sourceRoot(file: string, directory: string) {
+export function requireSourceRoot(file: string, directory: string) {
   ensure(path.isAbsolute(file) && isHtml(file), 'Specify an HTML file');
   const root = path.dirname(path.resolve(file));
   ensure(
     !path.basename(file).startsWith('.') &&
-      !within(root, directory) &&
-      (!within(directory, root) || within(path.join(directory, 'demos'), root)),
+      !isWithinDirectory(root, directory) &&
+      (!isWithinDirectory(directory, root) ||
+        isWithinDirectory(path.join(directory, 'demos'), root)),
     'Use a public source directory outside Humagent private state',
     'FORBIDDEN',
   );
@@ -77,7 +78,7 @@ async function fileSourceOf(
 ): Promise<Artifact['source']> {
   ensure(isHtml(value), 'Specify an HTML file or a localhost app');
   const canonical = await fs.realpath(value).catch(sourceFileError);
-  sourceRoot(canonical, directory);
+  requireSourceRoot(canonical, directory);
   const stat = await fs.stat(canonical).catch(sourceFileError);
   ensure(stat.isFile(), 'Expected an HTML file');
   return { kind: 'file', value: canonical, network };

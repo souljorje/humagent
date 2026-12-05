@@ -29,13 +29,13 @@ function readRecordFile(file: string): DirectoryRecord | null {
     return null;
   }
 }
-/** What a server holds while it owns a state directory. */
-export interface Claim {
-  publish(server: Omit<ServerRecord, 'pid'>): void;
-  release(): void;
+/** The runtime's hold on its private data directory. */
+export interface DirectoryLock {
+  writeRecord(server: Omit<ServerRecord, 'pid'>): void;
+  unlock(): void;
 }
 
-function processExists(pid: number) {
+function isProcessAlive(pid: number) {
   try {
     process.kill(pid, 0);
     return true;
@@ -55,29 +55,29 @@ async function waitWhile(condition: () => boolean, message: string) {
 }
 
 /**
- * Wait until a stopping server has released the state directory.
- * Its reply to `stop` comes before it closes, so a server started at once would find the directory taken.
+ * Wait for the runtime to unlock its data directory.
+ * The Stop result can arrive before the runtime unlocks the directory.
  */
-export async function waitForRelease(directory: string, pid: number) {
+export async function waitForUnlock(directory: string, pid: number) {
   await waitWhile(
-    () => readRecord(directory)?.pid === pid && processExists(pid),
+    () => readRecord(directory)?.pid === pid && isProcessAlive(pid),
     'The server did not stop.',
   );
 }
 
 /** Return a PID only when the record names a process that has exited. */
-function deadOwner(file: string) {
+function findExitedLockPid(file: string) {
   const pid = readRecordFile(file)?.pid;
   if (pid === undefined) return;
   try {
-    if (!processExists(pid)) return pid;
+    if (!isProcessAlive(pid)) return pid;
   } catch {
     // A process we cannot check may still own the directory.
   }
 }
 
 /** Link a complete record into place only if the name is still free. */
-function claimFile(record: string, candidate: string) {
+function linkLockFile(record: string, candidate: string) {
   try {
     fs.linkSync(candidate, record);
     return true;
@@ -87,34 +87,34 @@ function claimFile(record: string, candidate: string) {
   }
 }
 
-/** Keep each dead recovery claim in place until the server record is replaced. */
-function recoverClaim(record: string, candidate: string) {
+/** Keep each stale recovery lock until the runtime replaces the discovery record. */
+function recoverLock(record: string, candidate: string) {
   const message = 'Another server owns this state directory';
-  const stale = deadOwner(record);
+  const stale = findExitedLockPid(record);
   ensure(stale, message, 'SERVER_ACTIVE');
   const recovery = record + '.recovery';
   const previous: string[] = [];
-  let claim = recovery;
-  while (!claimFile(claim, candidate)) {
-    ensure(deadOwner(claim), message, 'SERVER_ACTIVE');
-    previous.push(claim);
-    claim = recovery + '.' + previous.length;
+  let lock = recovery;
+  while (!linkLockFile(lock, candidate)) {
+    ensure(findExitedLockPid(lock), message, 'SERVER_ACTIVE');
+    previous.push(lock);
+    lock = recovery + '.' + previous.length;
   }
   try {
-    ensure(deadOwner(record) === stale, message, 'SERVER_ACTIVE');
+    ensure(findExitedLockPid(record) === stale, message, 'SERVER_ACTIVE');
     fs.renameSync(candidate, record);
     for (const abandoned of previous.reverse())
       fs.rmSync(abandoned, { force: true });
   } finally {
-    fs.rmSync(claim, { force: true });
+    fs.rmSync(lock, { force: true });
   }
 }
 
 /**
- * Claim a state directory before the store opens.
- * Publish the control address after the listener starts.
+ * Lock the data directory before the store opens.
+ * Write the discovery record after the listener starts.
  */
-export function claimDirectory(directory: string): Claim {
+export function lockDirectory(directory: string): DirectoryLock {
   const record = recordFile(directory);
   const candidate = `${record}.${randomUUID()}.tmp`;
   try {
@@ -122,12 +122,12 @@ export function claimDirectory(directory: string): Claim {
       flag: 'wx',
       mode: 0o600,
     });
-    if (!claimFile(record, candidate)) recoverClaim(record, candidate);
+    if (!linkLockFile(record, candidate)) recoverLock(record, candidate);
   } finally {
     fs.rmSync(candidate, { force: true });
   }
   return {
-    publish: (server) => writeJson(record, { pid: process.pid, ...server }),
-    release: () => fs.rmSync(record, { force: true }),
+    writeRecord: (server) => writeJson(record, { pid: process.pid, ...server }),
+    unlock: () => fs.rmSync(record, { force: true }),
   };
 }

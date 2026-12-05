@@ -23,12 +23,12 @@ import {
 import { artifactErrors, requestErrors, rpcErrors } from './errors';
 import type { ReadonlyData } from './infer';
 import {
-  clarificationReply,
+  clarificationResult,
   confirmationResult,
-  confirmReply,
+  confirmResult,
   ownerSnapshot,
-  reviewReply,
-  sendReply,
+  reviewResult,
+  sendResult,
 } from './owner';
 import {
   acceptance,
@@ -257,7 +257,7 @@ const owner = {
       marker: z.optional(marker),
       local: z.optional(checkedJson),
     }),
-    reviewReply,
+    reviewResult,
     'Save a draft in the current session.',
     {
       ...requestErrors,
@@ -274,7 +274,7 @@ const owner = {
       previous: z.optional(draftVersion),
       review: reviewInput,
     }),
-    confirmReply,
+    confirmResult,
     'Save a draft or publish one interaction.',
     {
       ...requestErrors,
@@ -313,7 +313,7 @@ const owner = {
   ),
   send: capability(
     acceptance,
-    sendReply,
+    sendResult,
     'Accept the selected draft versions and applicable instruction.',
     {
       ...requestErrors,
@@ -343,7 +343,7 @@ const owner = {
       block: blockToken,
       text: nonempty(),
     }),
-    clarificationReply,
+    clarificationResult,
     'Answer a human requested action and queue the same review.',
     {
       ...requestErrors,

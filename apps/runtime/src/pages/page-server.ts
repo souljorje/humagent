@@ -23,7 +23,7 @@ import type { WSContext } from 'hono/ws';
 import { ASSET_PREFIX, type Assets } from '#runtime/assets';
 import { authenticateWatch } from '#runtime/http/auth';
 import { closeListener, type Env, listen } from '#runtime/http/listener';
-import { checkEntryPath, isReserved, requestPath } from '#runtime/http/paths';
+import { isReserved, requestPath, requireEntryPath } from '#runtime/http/paths';
 import {
   CONTENT_SECURITY_POLICY_HEADER,
   fail,
@@ -58,7 +58,7 @@ interface Watch {
   timer?: ReturnType<typeof setTimeout>;
 }
 
-async function checkRevision(
+async function pollRevision(
   watches: ReadonlyMap<WSContext, Watch>,
   watch: Watch,
 ) {
@@ -76,7 +76,7 @@ async function checkRevision(
     );
   }
   watch.timer = setTimeout(
-    () => checkRevision(watches, watch),
+    () => pollRevision(watches, watch),
     REVISION_POLL_MS,
   ).unref();
 }
@@ -146,7 +146,7 @@ function broadcast(sockets: ReadonlySet<WSContext>, value: string) {
 export interface PageServer {
   readonly origin: string;
   viewing(): boolean;
-  publish(snapshot: WatchSnapshot): void;
+  notifyWatchers(snapshot: WatchSnapshot): void;
   close(): Promise<void>;
 }
 
@@ -204,7 +204,7 @@ export async function startPageServer(
         if (!read || !page || !revision) return;
         const watch = { socket, page, read, revision };
         watches.set(socket, watch);
-        checkRevision(watches, watch);
+        pollRevision(watches, watch);
       },
       onClose: (_, socket) => forget(socket),
       onError: (_, socket) => forget(socket),
@@ -212,7 +212,7 @@ export async function startPageServer(
   );
   app.get(OPEN_PATH, ({ req }) => {
     const page = req.query('page');
-    const sourcePath = page === undefined ? entryPath : checkEntryPath(page);
+    const sourcePath = page === undefined ? entryPath : requireEntryPath(page);
     return new Response(joinDocument(sourcePath, join), {
       headers: noStore(HTML_UTF8, {
         [CONTENT_SECURITY_POLICY_HEADER]: JOIN_POLICY,
@@ -256,7 +256,7 @@ export async function startPageServer(
       Array.from(sockets).some(
         (socket) => socket.readyState === WebSocket.OPEN,
       ),
-    publish: (view) => broadcast(sockets, snapshotMessage(view)),
+    notifyWatchers: (view) => broadcast(sockets, snapshotMessage(view)),
     close() {
       if (closing) return closing;
       clearInterval(beat);

@@ -18,18 +18,19 @@ import { ensure } from '#errors';
 import { reply } from './clarification';
 import {
   ensureOperationTime,
-  matchesReplay,
+  ensureReplayIntent,
+  findReplayDetail,
   priorOperation,
-  pruneOperations,
   type RecordFor,
   recordOperation,
+  removeExpiredOperationRecords,
 } from './operation-records';
 import { deliveryView } from './projections';
-import { claim, release, take } from './receipts';
+import { acquire, claim, release } from './receipts';
 import { complete, report, respond } from './reporting';
 import { clean, expire } from './retention';
 import { retainedReviews } from './review-lifecycle';
-import { equalJson, orderChanges, readReview } from './reviews';
+import { isEqualJson, orderChanges, readReview } from './reviews';
 import {
   accept,
   acceptedReview,
@@ -45,7 +46,7 @@ import type {
   WriteOf,
   WriteRequest,
 } from './types';
-import { text } from './validate';
+import { requireBoundedText } from './validate';
 import { withdraw } from './withdrawal';
 
 type DraftInput = Omit<DraftReview, 'content' | 'draftVersion'> & {
@@ -80,7 +81,7 @@ export function createArtifact({
 
 const DRAFT_LIMIT_REACHED = 'Draft limit reached';
 
-function checkDraft(
+function ensureCurrentDraft(
   draft: DraftReview | undefined,
   expected: OwnerInput<'removeDraft'> | undefined,
 ) {
@@ -154,13 +155,13 @@ function saveDraft(
             draft.content.context.source.value === artifact.source.value &&
             draft.content.context.source.kind === artifact.source.kind,
         );
-  checkDraft(previous, write.previous);
-  if (key !== undefined) text(key, 'Review key', LIMITS.key);
+  ensureCurrentDraft(previous, write.previous);
+  if (key !== undefined) requireBoundedText(key, 'Review key', LIMITS.key);
   const review = captureReview(artifact, write.review, write.at);
   if (marker !== undefined)
     ensure(review.targets.length, 'A marker requires a target');
   if (!previous) {
-    text(write.id, 'Review ID', LIMITS.key);
+    requireBoundedText(write.id, 'Review ID', LIMITS.key);
     ensureUnusedReviewId(artifact, write.id);
     ensure(
       drafts.length < LIMITS.pending,
@@ -186,7 +187,7 @@ function saveDraft(
   };
 }
 
-function capture({ tool, targets, context, relatedTo }: ReviewInput) {
+function reviewCapture({ tool, targets, context, relatedTo }: ReviewInput) {
   return { tool, targets, context: ownerContext(context), relatedTo };
 }
 
@@ -268,7 +269,7 @@ function editReview(draft: DraftReview, input: ReviewInput, version: number) {
     'STALE_DRAFT',
   );
   ensure(
-    equalJson(capture(draft.content), capture(input)),
+    isEqualJson(reviewCapture(draft.content), reviewCapture(input)),
     'Confirmation changed the captured targets or context',
     'STALE_DRAFT',
   );
@@ -296,9 +297,10 @@ function repeatSafe<W extends OperationWrite, O>(
     const prior = priorOperation(artifact, write.operation, write.at);
     if (prior === OPERATION_EXPIRED) return { artifact, status: prior };
     if (!prior) return run(artifact, write);
-    return matchesReplay(artifact, prior, write)
-      ? acknowledge(artifact, prior)
-      : { artifact, status: ALREADY_PROCESSED };
+    const replay = findReplayDetail(artifact, prior, write.at);
+    if (!replay) return { artifact, status: ALREADY_PROCESSED };
+    ensureReplayIntent(replay, write);
+    return acknowledge(artifact, replay.record);
   };
 }
 
@@ -356,21 +358,21 @@ function acceptReply(
   };
 }
 
-function updated(artifact: Artifact) {
+function updatedArtifact(artifact: Artifact) {
   return { status: 'updated', artifact } as const;
 }
 
 type Transitions = {
   [K in Write['type']]: {
     readonly run: Transition<WriteOf<K>, OutcomeOf<K>>;
-    readonly pruneWhenUnchanged?: boolean;
+    readonly removeExpiredWhenUnchanged?: boolean;
   };
 };
 
 const transitions: Transitions = {
   rebind: {
     run: (artifact, { source, title, sessionKey }) =>
-      updated({ ...artifact, source, title, sessionKey }),
+      updatedArtifact({ ...artifact, source, title, sessionKey }),
   },
   send: {
     run: repeatSafe(send, (artifact, { submission }) => ({
@@ -388,10 +390,12 @@ const transitions: Transitions = {
       block,
     })),
   },
-  claim: { run: (artifact, write) => updated(claim(artifact, write.claim)) },
-  take: {
+  claim: {
+    run: (artifact, write) => updatedArtifact(claim(artifact, write.claim)),
+  },
+  acquire: {
     run(artifact, write) {
-      const next = take(artifact, write.resume);
+      const next = acquire(artifact, write.resume);
       return next.receipt
         ? {
             status: 'delivery',
@@ -401,15 +405,25 @@ const transitions: Transitions = {
         : { status: 'waiting', artifact: next.artifact };
     },
   },
-  complete: { run: (artifact, write) => updated(complete(artifact, write)) },
-  report: { run: (artifact, write) => updated(report(artifact, write)) },
-  respond: { run: (artifact, write) => updated(respond(artifact, write)) },
-  withdraw: { run: (artifact, write) => updated(withdraw(artifact, write)) },
-  expire: {
-    run: (artifact, write) => updated(expire(artifact, write.at)),
-    pruneWhenUnchanged: true,
+  complete: {
+    run: (artifact, write) => updatedArtifact(complete(artifact, write)),
   },
-  release: { run: (artifact, write) => updated(release(artifact, write)) },
+  report: {
+    run: (artifact, write) => updatedArtifact(report(artifact, write)),
+  },
+  respond: {
+    run: (artifact, write) => updatedArtifact(respond(artifact, write)),
+  },
+  withdraw: {
+    run: (artifact, write) => updatedArtifact(withdraw(artifact, write)),
+  },
+  expire: {
+    run: (artifact, write) => updatedArtifact(expire(artifact, write.at)),
+    removeExpiredWhenUnchanged: true,
+  },
+  release: {
+    run: (artifact, write) => updatedArtifact(release(artifact, write)),
+  },
   clean: {
     run: (artifact, write) => ({
       status: 'cleaned',
@@ -420,8 +434,8 @@ const transitions: Transitions = {
   removeDraft: {
     run(artifact, write) {
       const draft = artifact.drafts.find(({ id }) => id === write.id);
-      checkDraft(draft, write);
-      return updated({
+      ensureCurrentDraft(draft, write);
+      return updatedArtifact({
         ...artifact,
         drafts: artifact.drafts.filter((review) => review !== draft),
       });
@@ -434,13 +448,13 @@ const transitions: Transitions = {
         'Instruction changed while it was open',
         'STALE_DRAFT',
       );
-      const instruction = text(
+      const instruction = requireBoundedText(
         write.instruction,
         'Instruction',
         LIMITS.instruction,
         true,
       );
-      return updated({
+      return updatedArtifact({
         ...artifact,
         instruction,
         instructionVersion: artifact.instructionVersion + 1,
@@ -453,10 +467,11 @@ function decide<K extends Write['type']>(
   artifact: Artifact,
   write: WriteOf<K> & { readonly type: K },
 ): OutcomeOf<K> {
-  const { run, pruneWhenUnchanged } = transitions[write.type];
+  const { run, removeExpiredWhenUnchanged } = transitions[write.type];
   const result = run(artifact, write);
-  if (result.artifact === artifact && !pruneWhenUnchanged) return result;
-  const next = pruneOperations(result.artifact, write.at);
+  if (result.artifact === artifact && !removeExpiredWhenUnchanged)
+    return result;
+  const next = removeExpiredOperationRecords(result.artifact, write.at);
   if (next === artifact) return result;
   return { ...result, artifact: { ...next, version: artifact.version + 1 } };
 }

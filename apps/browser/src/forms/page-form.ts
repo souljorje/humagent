@@ -131,7 +131,7 @@ function isReset(record: FormRecord | undefined, form?: HTMLFormElement) {
 }
 
 /** The key of a page form, its record, and its saved answers. */
-function lookupForm(binding: Binding, form: HTMLFormElement) {
+function findForm(binding: Binding, form: HTMLFormElement) {
   const key = formKey(form)!;
   const record = binding.records.get(key);
   const saved = isReset(record) ? undefined : binding.saved?.get(key);
@@ -158,7 +158,7 @@ function editedNames(record: FormRecord) {
 
 function restoreInitial(binding: Binding) {
   for (const form of forms()) {
-    const { key, record, saved } = lookupForm(binding, form);
+    const { key, record, saved } = findForm(binding, form);
     // The last read came from another form element, so this one needs its answers.
     if (record?.recent && record.form !== form)
       restore(form, record.recent, record);
@@ -205,7 +205,7 @@ function reconcileMutations(
 ) {
   const created = newForms(records);
   for (const form of forms()) {
-    const { key, record, saved } = lookupForm(binding, form);
+    const { key, record, saved } = findForm(binding, form);
     const available = record?.recent ?? saved;
     if (!available) continue;
     const reading = !!record?.read && record.form === form;

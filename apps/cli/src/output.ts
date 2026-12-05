@@ -2,13 +2,13 @@ import { realpath } from 'node:fs/promises';
 
 import { rpcErrors } from '@humagent/contracts/errors';
 import type { Client } from '@humagent/rpc-client/agent';
-import type { InferClientError } from '@humagent/rpc-client/reply';
+import type { InferClientError } from '@humagent/rpc-client/result';
 import { errorMessage } from '@humagent/shared';
 
 import { END_OF_OPTIONS, flagArgument, globalOptions } from './options';
 import { cliFlagName } from './presentation';
 
-const machineOutput = (json: boolean) => json || !process.stdout.isTTY;
+const isMachineOutput = (json: boolean) => json || !process.stdout.isTTY;
 
 type WaitConflict = Extract<
   InferClientError<Client['wait']>,
@@ -60,7 +60,7 @@ async function conflictDetails(
 /** Print text in a terminal and JSON when the caller requests machine output. */
 export async function output(value: unknown, text?: string, json = false) {
   const line =
-    text === undefined || machineOutput(json)
+    text === undefined || isMachineOutput(json)
       ? JSON.stringify(value, null, 2)
       : text;
   await new Promise<void>((resolve) =>
@@ -74,7 +74,7 @@ async function printFailure(
   details?: object,
   recovery?: Awaited<ReturnType<typeof conflictDetails>>,
 ) {
-  if (machineOutput(json)) {
+  if (isMachineOutput(json)) {
     await output({ error: { ...details, ...recovery, code, message } });
     return;
   }

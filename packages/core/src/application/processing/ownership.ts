@@ -1,7 +1,7 @@
 import type { AgentInput } from '@humagent/contracts/capabilities';
 
-import { agentStatus, getArtifact } from '#application/artifacts/queries';
-import { persistChange, publish } from '#application/commit';
+import { agentStatus, requireArtifact } from '#application/artifacts/queries';
+import { notifyWatchers, persistArtifactTransition } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
 
 function releaseAgentClaim(
@@ -12,9 +12,9 @@ function releaseAgentClaim(
     to,
   }: AgentInput<'release'> & Partial<Pick<AgentInput<'transfer'>, 'to'>>,
 ) {
-  const { artifact: next } = persistChange(
+  const { artifact: next } = persistArtifactTransition(
     ports,
-    getArtifact(ports, artifact),
+    requireArtifact(ports, artifact),
     {
       type: 'release',
       claim,
@@ -22,7 +22,7 @@ function releaseAgentClaim(
     },
   );
   ports.waiters.current(artifact)?.resolve({ status: 'interrupted', artifact });
-  publish(ports, next);
+  notifyWatchers(ports, next);
   return agentStatus(ports, next);
 }
 

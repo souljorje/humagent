@@ -35,19 +35,20 @@ The control origin mounts the agent router and checks the control token. Each se
 | `packages/contracts/` | Defines stored, review, owner, and agent schemas and RPC errors. |
 | `packages/contracts/src/capabilities.ts` | Defines the capability table with input and output schemas, descriptions, and error declarations. |
 | `packages/core/src/artifact/` | Selects each write from the table in `transitions.ts` and builds views in `projections.ts`. Defines decisions in `reporting.ts`, `withdrawal.ts`, and `clarification.ts`. |
-| `packages/core/src/artifact/operation-records.ts` | Records accepted writes, checks replays, and prunes expired operation records. |
-| `packages/core/src/application/` | Owns the actor entry points and ports. Commits writes in `commit.ts` and stops the runtime in `runtime-control.ts`. |
+| `packages/core/src/artifact/operation-records.ts` | Records accepted writes and removes expired operation records. Finds retained detail and checks replay intent. |
+| `packages/core/src/application/` | Owns the actor entry points and ports. `commitArtifact` saves each changed artifact and notifies watchers. `runtime-control.ts` stops the runtime. |
 | `packages/core/src/application/feedback/` | Coordinates drafts, confirmation, publication, clarification, and withdrawal. |
 | `packages/core/src/application/processing/` | Coordinates acquisition, reporting, and processing ownership. |
 | `packages/core/src/application/artifacts/` | Manages source binding and cleanup. Builds status results and owner and watch snapshots in `queries.ts`. |
 | `packages/rpc-client/` | Binds the owner and agent clients to an origin and credential through the oRPC Fetch link. |
+| `packages/rpc-client/src/result.ts` | Exposes RPC result helpers and normalizes errors from malformed responses. |
 | `packages/rpc-server/` | Derives the owner and agent routers from application entries. Mounts each router through the oRPC Fetch handler on Hono. |
 | `apps/runtime/src/http/` | Starts the main server, binds loopback listeners, checks credentials, and maps failures to HTTP responses. |
-| `apps/runtime/src/runtime.ts` | Connects the application ports to runtime adapters and shuts down the runtime. |
-| `apps/runtime/src/runtime-discovery.ts` | Claims the data directory and maintains the runtime discovery record. |
+| `apps/runtime/src/runtime.ts` | Connects the application ports to runtime adapters and stops the runtime. |
+| `apps/runtime/src/runtime-discovery.ts` | Locks the data directory and writes the runtime discovery record. |
 | `apps/runtime/src/control-client.ts` | Connects to the runtime or reads status from storage when the runtime is stopped. |
 | `apps/runtime/src/settings.ts` | Reads runtime settings from the environment. |
-| `apps/runtime/src/pages/` | Implements Pages. Binds session origins, publishes watch snapshots, and retires sessions. Serves files or proxies local apps. Injects the browser client. |
+| `apps/runtime/src/pages/` | Implements Pages. Binds session origins, notifies watchers, and closes sessions. Serves files or proxies local apps. Injects the browser client. |
 | `apps/runtime/src/artifacts/` | Implements the artifact store and validates the artifact file format in `file-format.ts`. |
 | `apps/runtime/src/storage.ts` | Writes JSON files atomically. |
 | `apps/runtime/src/pages/session-ports.ts` | Reads and writes saved session ports. |
@@ -121,7 +122,7 @@ Every capability except Stop also declares `NOT_FOUND` and `CORRUPT_ARTIFACT`.
 The runtime expires Completed detail at its retention deadline. Replay of Send, Confirm, or Reply returns `replayed` with its acknowledgment when retained detail matches.
 Missing, superseded, or expired detail returns `already-processed`. Changed retained detail returns `OPERATION_CONFLICT`.
 
-**Operation deadline.** A UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The deadline is the ID timestamp plus seven days, inclusive. After the deadline, a write, replay, or lookup returns `expired`. Each accepted operation stores its acceptance time and a reference to its detail. Committed writes and startup and periodic maintenance prune operation records after their deadlines. Retention of Completed reviews does not change the operation deadline.
+**Operation deadline.** A UUIDv7 operation ID can be at most 60 seconds ahead of the runtime clock. A later timestamp returns `INVALID_INPUT`. The deadline is the ID timestamp plus seven days, inclusive. After the deadline, a write, replay, or lookup returns `expired`. Each accepted operation stores its acceptance time and a reference to its detail. Committed writes, startup, and periodic maintenance remove operation records after their deadlines. Retention of Completed reviews does not change the operation deadline.
 
 See [retention and cleanup](reference.md#server-and-storage).
 

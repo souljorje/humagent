@@ -90,7 +90,7 @@ export function cloneJson<T>(value: T): T {
   return visit(value, { path: [], ancestors: new Set(), clone: true }, 0) as T;
 }
 
-export function validateJson(
+export function ensureValidJson(
   value: unknown,
   depthRoot?: (path: JsonPath) => boolean,
 ) {

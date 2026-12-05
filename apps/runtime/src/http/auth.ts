@@ -12,7 +12,7 @@ import { ensure } from '@humagent/core/errors';
 export const INVALID_ORIGIN = 'Invalid origin';
 const UNAUTHORIZED = 'Unauthorized';
 
-function equal(a: string | null, b: string) {
+function isEqualSecret(a: string | null, b: string) {
   return (
     a !== null &&
     Buffer.byteLength(a) === Buffer.byteLength(b) &&
@@ -20,13 +20,13 @@ function equal(a: string | null, b: string) {
   );
 }
 
-function checkOrigin(request: Request, origin: string) {
+function ensureSameOrigin(request: Request, origin: string) {
   const from = request.headers.get('origin');
   ensure(from === null || from === origin, INVALID_ORIGIN, 'FORBIDDEN');
 }
 
-function checkCredential(received: string | null, expected: string) {
-  ensure(equal(received, expected), UNAUTHORIZED, 'UNAUTHORIZED');
+function ensureMatchingCredential(received: string | null, expected: string) {
+  ensure(isEqualSecret(received, expected), UNAUTHORIZED, 'UNAUTHORIZED');
 }
 
 export function authenticateAgent(
@@ -34,8 +34,11 @@ export function authenticateAgent(
   origin: string,
   token: string,
 ): Agent {
-  checkOrigin(request, origin);
-  checkCredential(request.headers.get('authorization'), `Bearer ${token}`);
+  ensureSameOrigin(request, origin);
+  ensureMatchingCredential(
+    request.headers.get('authorization'),
+    `Bearer ${token}`,
+  );
   return { role: 'agent' };
 }
 
@@ -45,8 +48,8 @@ export function authenticateOwner(
   artifact: string,
   key: string,
 ): Owner {
-  checkOrigin(request, origin);
-  checkCredential(request.headers.get(OWNER_KEY_HEADER), key);
+  ensureSameOrigin(request, origin);
+  ensureMatchingCredential(request.headers.get(OWNER_KEY_HEADER), key);
   return { role: 'owner', artifact, key };
 }
 
@@ -65,7 +68,7 @@ export function authenticateWatch(
   ensure(
     protocol === WATCH_PROTOCOL &&
       !rest.length &&
-      equal(credential ?? null, WATCH_KEY_PREFIX + key),
+      isEqualSecret(credential ?? null, WATCH_KEY_PREFIX + key),
     UNAUTHORIZED,
     'UNAUTHORIZED',
   );

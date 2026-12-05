@@ -15,7 +15,7 @@ import {
   WATCH_PATH,
   WATCH_PROTOCOL,
 } from '@humagent/contracts/wire';
-import { ORPCError } from '@humagent/rpc-client/reply';
+import { ORPCError } from '@humagent/rpc-client/result';
 import { createOperationId } from '@humagent/shared/operation-id';
 
 import {

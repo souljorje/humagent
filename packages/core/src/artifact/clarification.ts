@@ -5,7 +5,7 @@ import { ensure } from '#errors';
 
 import { requireReview, updateReviews } from './review-lifecycle';
 import type { Artifact, WriteOf } from './types';
-import { text } from './validate';
+import { requireBoundedText } from './validate';
 
 export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
   const { review, block, at } = write;
@@ -22,7 +22,7 @@ export function reply(artifact: Artifact, write: WriteOf<'reply'>) {
     kind: 'clarification',
     block,
     at,
-    text: text(write.text, 'Clarification', LIMITS.comment),
+    text: requireBoundedText(write.text, 'Clarification', LIMITS.comment),
   };
   return updateReviews(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,

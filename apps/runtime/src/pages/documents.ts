@@ -18,7 +18,7 @@ export const documentLimitMessage = (subject: string) =>
 export const digest = (value: Uint8Array) =>
   createHash('sha256').update(value).digest('hex');
 
-export const attachesDocument = (destination: string | string[] | undefined) =>
+export const isDocumentRequest = (destination: string | string[] | undefined) =>
   destination === undefined ||
   destination === 'document' ||
   destination === 'iframe';

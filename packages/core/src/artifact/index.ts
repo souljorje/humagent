@@ -6,5 +6,5 @@ export {
   hasPendingReviews,
   hasUnfinishedReceipts,
   nextAgentClaimId,
-  validReceiptReferences,
+  hasValidReceiptReferences,
 } from './receipts';

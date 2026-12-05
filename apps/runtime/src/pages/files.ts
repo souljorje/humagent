@@ -8,7 +8,7 @@ import type { Artifact } from '@humagent/core/artifact';
 import { ensure } from '@humagent/core/errors';
 
 import type { DocumentAssets } from '#runtime/assets';
-import { checkSegments } from '#runtime/http/paths';
+import { ensureSafeSegments } from '#runtime/http/paths';
 import {
   CONTENT_LENGTH_HEADER,
   CONTENT_SECURITY_POLICY_HEADER,
@@ -20,20 +20,20 @@ import {
 } from '#runtime/http/response';
 
 import {
-  attachesDocument,
   digest,
   DOCUMENT_LIMIT,
   documentLimitMessage,
   FETCH_DESTINATION_HEADER,
   inject,
+  isDocumentRequest,
   sourcePolicy,
 } from './documents';
 import {
   isHtml,
+  isWithinDirectory,
   type PageSource,
+  requireSourceRoot,
   sourceFileError,
-  sourceRoot,
-  within,
 } from './sources';
 
 const TOO_LARGE = documentLimitMessage('Asset');
@@ -58,7 +58,7 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain',
 };
 
-async function safeFile(root: string, decoded: string) {
+async function requireSharedFile(root: string, decoded: string) {
   ensure(
     !decoded.split('/').some((part) => part.startsWith('.')),
     'Hidden files are forbidden',
@@ -69,7 +69,7 @@ async function safeFile(root: string, decoded: string) {
     .catch(sourceFileError);
   ensure(
     file !== root &&
-      within(root, file) &&
+      isWithinDirectory(root, file) &&
       !path
         .relative(root, file)
         .split(path.sep)
@@ -83,7 +83,7 @@ async function safeFile(root: string, decoded: string) {
 /** Hash an HTML page under the root, as its bootstrap does. */
 async function fileRevision(root: string, page: string) {
   const relative = path.relative(root, page).split(path.sep).join('/');
-  const file = await safeFile(root, '/' + relative);
+  const file = await requireSharedFile(root, '/' + relative);
   const stat = await fs.stat(file);
   if (!isHtml(file) || !stat.isFile() || stat.size > DOCUMENT_LIMIT) return;
   return digest(await fs.readFile(file));
@@ -99,7 +99,7 @@ async function serveFile(
   res: ServerResponse,
 ) {
   if (req.method !== 'GET' && req.method !== 'HEAD') notFound();
-  const file = await safeFile(root, decoded);
+  const file = await requireSharedFile(root, decoded);
   const type = MIME[path.extname(file).toLowerCase()];
   ensure(type, 'This file type is not shared', 'FORBIDDEN');
   const stat = await fs.stat(file).catch(sourceFileError);
@@ -112,7 +112,7 @@ async function serveFile(
   ensure(!bytes || bytes.length <= DOCUMENT_LIMIT, TOO_LARGE, 'TOO_LARGE');
   const body =
     bytes &&
-    attachesDocument(req.headers[FETCH_DESTINATION_HEADER]) &&
+    isDocumentRequest(req.headers[FETCH_DESTINATION_HEADER]) &&
     isHtml(file)
       ? inject(
           bytes.toString('utf8'),
@@ -142,13 +142,13 @@ export function bindFileSource(
   assets: DocumentAssets,
 ): PageSource {
   // A saved receipt can outlive its file. Validate its root before binding.
-  const root = sourceRoot(value, directory);
+  const root = requireSourceRoot(value, directory);
   const name = path.basename(value);
   const entry = '/' + name;
   return {
     entryPath: '/' + encodeURIComponent(name),
     fallback: (target, origin, req, res) => {
-      checkSegments(target);
+      ensureSafeSegments(target);
       return serveFile(
         root,
         target.decoded === '/' ? entry : target.decoded,

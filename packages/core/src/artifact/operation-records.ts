@@ -8,21 +8,24 @@ import {
   ownerContext,
 } from '@humagent/shared';
 import {
+  isOperationExpired,
   OPERATION_EXPIRED,
   OPERATION_FUTURE_MS,
-  operationExpired,
   operationTime,
 } from '@humagent/shared/operation-id';
 
 import { ensure } from '#errors';
 
 import { retainedReviews } from './review-lifecycle';
-import { equalJson } from './reviews';
+import { isEqualJson } from './reviews';
 import type { Artifact, OperationWrite, WriteOf } from './types';
 
-export function pruneOperations(artifact: Artifact, at: number): Artifact {
+export function removeExpiredOperationRecords(
+  artifact: Artifact,
+  at: number,
+): Artifact {
   const operations = artifact.operations.filter(
-    ({ id }) => !operationExpired(id, at),
+    ({ id }) => !isOperationExpired(id, at),
   );
   return operations.length === artifact.operations.length
     ? artifact
@@ -40,12 +43,12 @@ export function sendIntent({ checked, instructionVersion }: WriteOf<'send'>) {
   return { kind: 'send', checked, instructionVersion } as const;
 }
 
-function sameConfirmation(
+function isSameConfirmation(
   { changes, tool, targets, summary, context, data, relatedTo }: ReviewContent,
   input: ReviewInput,
   editing: boolean,
 ) {
-  return equalJson(
+  return isEqualJson(
     {
       tool,
       targets,
@@ -76,7 +79,7 @@ export function priorOperation(
   operation: string,
   at: number,
 ) {
-  if (operationExpired(operation, at)) return OPERATION_EXPIRED;
+  if (isOperationExpired(operation, at)) return OPERATION_EXPIRED;
   return artifact.operations.find(({ id }) => id === operation);
 }
 
@@ -103,30 +106,22 @@ export type RecordFor<W extends OperationWrite> = Extract<
   { kind: W['type'] }
 >;
 
-export function matchesReplay<W extends OperationWrite>(
+export function findReplayDetail(
   artifact: Artifact,
   record: OperationRecord,
-  write: W,
-): record is RecordFor<W> {
-  const retained = retainedReviews(artifact, write.at);
+  at: number,
+) {
+  const retained = retainedReviews(artifact, at);
   switch (record.kind) {
     case 'send': {
       const { submission } = record;
       const accepted = artifact.submissions.find(({ id }) => id === submission);
       if (
-        !accepted ||
-        !retained.some((review) => review.submission === submission)
+        accepted &&
+        retained.some((review) => review.submission === submission)
       )
-        return false;
-      ensure(
-        write.type === 'send' &&
-          accepted.revision === write.revision &&
-          accepted.page === write.page &&
-          equalJson(accepted.intent, sendIntent(write)),
-        CONFLICT,
-        'OPERATION_CONFLICT',
-      );
-      return true;
+        return { kind: record.kind, record, detail: accepted } as const;
+      return;
     }
     case 'confirm': {
       const { intent } = record;
@@ -145,17 +140,9 @@ export function matchesReplay<W extends OperationWrite>(
             (intent === 'save-draft' || review.submission === record.id) &&
             matches(review),
         );
-      if (!review) return false;
-      ensure(
-        write.type === 'confirm' &&
-          write.intent === intent &&
-          id === (write.previous?.id ?? record.id) &&
-          version === (write.previous?.version ?? 0) + 1 &&
-          sameConfirmation(review.content, write.review, !!write.previous),
-        CONFLICT,
-        'OPERATION_CONFLICT',
-      );
-      return true;
+      if (review)
+        return { kind: record.kind, record, detail: review.content } as const;
+      return;
     }
     case 'reply': {
       const { review, block } = record;
@@ -163,7 +150,48 @@ export function matchesReplay<W extends OperationWrite>(
       const detail = accepted?.conversation.find(
         (entry) => entry.kind === 'clarification' && entry.block === block,
       );
-      if (!detail) return false;
+      if (detail) return { kind: record.kind, record, detail } as const;
+      return;
+    }
+  }
+}
+
+type ReplayDetail = NonNullable<ReturnType<typeof findReplayDetail>>;
+
+export function ensureReplayIntent<W extends OperationWrite>(
+  replay: ReplayDetail,
+  write: W,
+): asserts replay is ReplayDetail & { readonly record: RecordFor<W> } {
+  const { kind, record, detail } = replay;
+  switch (kind) {
+    case 'send':
+      ensure(
+        write.type === 'send' &&
+          detail.revision === write.revision &&
+          detail.page === write.page &&
+          isEqualJson(detail.intent, sendIntent(write)),
+        CONFLICT,
+        'OPERATION_CONFLICT',
+      );
+      return;
+    case 'confirm': {
+      const {
+        intent,
+        review: { id, version },
+      } = record;
+      ensure(
+        write.type === 'confirm' &&
+          write.intent === intent &&
+          id === (write.previous?.id ?? record.id) &&
+          version === (write.previous?.version ?? 0) + 1 &&
+          isSameConfirmation(detail, write.review, !!write.previous),
+        CONFLICT,
+        'OPERATION_CONFLICT',
+      );
+      return;
+    }
+    case 'reply': {
+      const { review, block } = record;
       ensure(
         write.type === 'reply' &&
           write.review === review &&
@@ -172,7 +200,6 @@ export function matchesReplay<W extends OperationWrite>(
         CONFLICT,
         'OPERATION_CONFLICT',
       );
-      return true;
     }
   }
 }

@@ -54,12 +54,12 @@ export function receiptId(artifact: string, claim: string, number: number) {
   return `${artifact}:${claim}:${number}`;
 }
 
-export function receiptOf(artifact: Artifact, id: string) {
+export function requireReceipt(artifact: Artifact, id: string) {
   const { claim } = artifact;
   const number = Number(id.slice(id.lastIndexOf(':') + 1));
   ensure(
     claim &&
-      issued(number, claim.receiptCount) &&
+      isIssuedReceipt(number, claim.receiptCount) &&
       id === receiptId(artifact.id, claim.id, number),
     'Receipt is unknown or superseded for this artifact',
     'STALE_RECEIPT',
@@ -67,7 +67,7 @@ export function receiptOf(artifact: Artifact, id: string) {
   return { claim: claim.id, receipt: number };
 }
 
-function issued(number: number, count: number) {
+function isIssuedReceipt(number: number, count: number) {
   return Number.isSafeInteger(number) && number > 0 && number <= count;
 }
 
@@ -76,14 +76,14 @@ export function acquisitionOf({ state }: ReviewLifecycle) {
     return state.acquisition;
 }
 
-export function sameAcquisition(
+export function isSameAcquisition(
   current: Acquisition | undefined,
   { claim, receipt }: Acquisition,
 ) {
   return current?.claim === claim && current.receipt === receipt;
 }
 
-export function validReceiptReferences(artifact: Artifact) {
+export function hasValidReceiptReferences(artifact: Artifact) {
   const { claim } = artifact;
   const counts = new Map<number, number>();
   for (const review of artifact.reviews) {
@@ -96,7 +96,7 @@ export function validReceiptReferences(artifact: Artifact) {
       !claim ||
       acquisition.claim !== claim.id ||
       acquiredBy !== claim.id ||
-      !issued(receipt, claim.receiptCount) ||
+      !isIssuedReceipt(receipt, claim.receiptCount) ||
       size > LIMITS.feedbackPerReceipt ||
       (state.kind === 'blocked' && state.humanRequired)
     )
@@ -116,7 +116,7 @@ export function processingReviews(
       ({ state }) =>
         state.kind === 'processing' &&
         (acquisition === undefined ||
-          sameAcquisition(state.acquisition, acquisition)),
+          isSameAcquisition(state.acquisition, acquisition)),
     );
 }
 
@@ -155,7 +155,7 @@ function processingReceipts(artifact: Artifact) {
   ].sort((a, b) => a - b);
 }
 
-function relinquish(
+function releaseAcquisition(
   lifecycle: ReviewLifecycle,
   replacement: string | undefined,
   receipts: ReadonlyMap<number, number>,
@@ -191,14 +191,14 @@ export function release(
     .filter((review) => acquisitionOf(review) !== undefined)
     .map(({ id }) => id);
   const next = updateReviews(artifact, ids, (lifecycle) =>
-    relinquish(lifecycle, replacement, receipts),
+    releaseAcquisition(lifecycle, replacement, receipts),
   );
   return replacement === undefined
     ? { ...next, claim: undefined }
     : assignAgentClaim(next, replacement, receipts.size);
 }
 
-export function take(artifact: Artifact, resume: boolean) {
+export function acquire(artifact: Artifact, resume: boolean) {
   const claim = artifact.claim;
   ensure(claim, 'No active agent claim', 'STALE_CLAIM');
   const queued = artifact.reviews

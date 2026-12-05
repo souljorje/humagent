@@ -5,16 +5,19 @@ import { ensure } from '#errors';
 
 import {
   acquisitionOf,
+  isSameAcquisition,
   processingReviews,
-  receiptOf,
   requireAgentClaim,
-  sameAcquisition,
+  requireReceipt,
 } from './receipts';
 import { requireReview, updateReviews } from './review-lifecycle';
 import type { Artifact, WriteOf } from './types';
-import { text } from './validate';
+import { requireBoundedText } from './validate';
 
-function completion({ at, retentionMs }: WriteOf<'complete' | 'report'>) {
+function createCompletedState({
+  at,
+  retentionMs,
+}: WriteOf<'complete' | 'report'>) {
   const expiresAt = at + retentionMs;
   ensure(
     Number.isSafeInteger(expiresAt),
@@ -25,13 +28,13 @@ function completion({ at, retentionMs }: WriteOf<'complete' | 'report'>) {
 
 export function complete(artifact: Artifact, write: WriteOf<'complete'>) {
   if (write.claim !== undefined) requireAgentClaim(artifact, write.claim);
-  const acquisition = receiptOf(artifact, write.receipt);
+  const acquisition = requireReceipt(artifact, write.receipt);
   return updateReviews(
     artifact,
     processingReviews(artifact, acquisition).map(({ id }) => id),
     (lifecycle) => ({
       ...lifecycle,
-      state: completion(write),
+      state: createCompletedState(write),
     }),
   );
 }
@@ -45,7 +48,7 @@ function responseEntry(
     id: responseId,
     claim,
     at,
-    text: text(responseText, 'Response text', LIMITS.comment),
+    text: requireBoundedText(responseText, 'Response text', LIMITS.comment),
   };
 }
 
@@ -53,7 +56,7 @@ export function respond(artifact: Artifact, write: WriteOf<'respond'>) {
   requireAgentClaim(artifact, write.claim);
   const entry = requireReview(artifact, write.review, write.at);
   ensure(
-    entry.acquiredBy === write.claim || externalBlock(entry),
+    entry.acquiredBy === write.claim || hasExternalBlock(entry),
     'Agent claim has not acquired this review and it has no external block',
     'STALE_RECEIPT',
   );
@@ -66,7 +69,7 @@ export function respond(artifact: Artifact, write: WriteOf<'respond'>) {
   }));
 }
 
-function externalBlock({ state }: ReviewLifecycle) {
+function hasExternalBlock({ state }: ReviewLifecycle) {
   return state.kind === 'blocked' && !state.humanRequired;
 }
 
@@ -106,7 +109,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
   const receipt =
     write.receipt === undefined
       ? undefined
-      : receiptOf(artifact, write.receipt);
+      : requireReceipt(artifact, write.receipt);
   const acquisition = acquisitionOf(entry);
   if (receipt)
     ensure(
@@ -115,7 +118,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
       'STALE_ACTION',
     );
   ensure(
-    receipt ? sameAcquisition(acquisition, receipt) : externalBlock(entry),
+    receipt ? isSameAcquisition(acquisition, receipt) : hasExternalBlock(entry),
     'Report requires a receipt for the current acquisition or an external block',
     'STALE_RECEIPT',
   );
@@ -129,7 +132,7 @@ export function report(artifact: Artifact, write: WriteOf<'report'>) {
           ...(action === 'external' && acquisition ? { acquisition } : {}),
         }
       : state === 'completed'
-        ? completion(write)
+        ? createCompletedState(write)
         : { kind: state, at };
   return updateReviews(artifact, [entry.id], (lifecycle) => ({
     ...lifecycle,

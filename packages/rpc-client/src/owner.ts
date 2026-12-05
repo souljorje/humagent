@@ -11,7 +11,7 @@ export {
   rpcStatus,
   safe,
   type SafeResult,
-} from './reply';
+} from './result';
 
 export type OwnerClient = RpcClient['owner'];
 

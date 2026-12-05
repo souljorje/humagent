@@ -3,8 +3,8 @@ import type { OwnerSnapshot } from '@humagent/contracts/owner';
 
 import { clearCompleted } from '#application/artifacts/cleanup';
 import {
-  getArtifact,
   ownerSnapshot,
+  requireArtifact,
   watchSnapshot,
 } from '#application/artifacts/queries';
 import { reply } from '#application/feedback/clarification';
@@ -22,8 +22,8 @@ import { ensure } from '#errors';
 import type { Owner } from './authorization';
 import type { ApplicationPorts } from './ports';
 
-function ownerArtifact(ports: ApplicationPorts, actor: Owner) {
-  const artifact = getArtifact(ports, actor.artifact);
+function requireOwnerArtifact(ports: ApplicationPorts, actor: Owner) {
+  const artifact = requireArtifact(ports, actor.artifact);
   ensure(
     artifact.sessionKey === actor.key,
     'This source binding has changed',
@@ -36,7 +36,7 @@ function scoped<I, O>(
   run: (ports: ApplicationPorts, artifact: Artifact, input: I) => O,
 ) {
   return (ports: ApplicationPorts, actor: Owner, input: I) =>
-    run(ports, ownerArtifact(ports, actor), input);
+    run(ports, requireOwnerArtifact(ports, actor), input);
 }
 
 export const owner = {

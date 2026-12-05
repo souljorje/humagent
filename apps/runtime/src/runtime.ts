@@ -14,7 +14,7 @@ import { openStore } from './artifacts/store';
 import { closeListener } from './http/listener';
 import { createPageSessions, type PageSessions } from './pages/sessions';
 import { resolveSource } from './pages/sources';
-import type { Claim } from './runtime-discovery';
+import type { DirectoryLock } from './runtime-discovery';
 import { completedRetentionMs } from './settings';
 
 const EXPIRY_INTERVAL = 60_000;
@@ -26,7 +26,7 @@ type Registration = Waiter & {
 export interface Runtime {
   readonly directory: string;
   readonly token: string;
-  readonly claim: Claim;
+  readonly lock: DirectoryLock;
   readonly store: ArtifactStorage;
   readonly pages: PageSessions;
   readonly waiting: Map<string, Registration>;
@@ -36,7 +36,7 @@ export interface Runtime {
   closing?: Promise<void>;
 }
 
-function release(
+function removeWaiter(
   runtime: Runtime,
   id: string,
   waiter: Registration,
@@ -59,12 +59,12 @@ function reserve(
     result: pending.promise,
     onAbort: () => onAbort(waiter),
     resolve(result) {
-      if (!release(runtime, id, waiter, signal)) return false;
+      if (!removeWaiter(runtime, id, waiter, signal)) return false;
       pending.resolve(result);
       return true;
     },
     reject(error) {
-      if (!release(runtime, id, waiter, signal)) return false;
+      if (!removeWaiter(runtime, id, waiter, signal)) return false;
       pending.reject(error);
       return true;
     },
@@ -96,7 +96,7 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
     runtime: {
       closing: () => !!runtime.closing,
       stop: () => {
-        // Let the stop reply leave before closing the listener.
+        // Let the Stop result leave before closing the listener.
         setTimeout(() => closeRuntime(runtime), 25);
       },
     },
@@ -104,7 +104,7 @@ function applicationPorts(runtime: Runtime): ApplicationPorts {
   return ports;
 }
 
-export function createRuntime(directory: string, claim: Claim) {
+export function createRuntime(directory: string, lock: DirectoryLock) {
   const token = randomBytes(32).toString('hex');
   const pages = createPageSessions(
     directory,
@@ -113,7 +113,7 @@ export function createRuntime(directory: string, claim: Claim) {
   );
   const runtime: Runtime = {
     directory,
-    claim,
+    lock,
     token,
     store: openStore(directory),
     pages,
@@ -132,29 +132,29 @@ export function createRuntime(directory: string, claim: Claim) {
   return { runtime, ports };
 }
 
-async function shutDown(runtime: Runtime) {
+async function stop(runtime: Runtime) {
   clearInterval(runtime.expiry);
   for (const waiter of runtime.waiting.values()) waiter.onAbort();
   try {
-    const pages = runtime.pages.close();
+    const pages = runtime.pages.closeAllSessions();
     const listener = runtime.listener;
-    const stop =
+    const timeout =
       listener && setTimeout(() => listener.closeAllConnections(), 1000);
-    stop?.unref();
+    timeout?.unref();
     try {
       await Promise.allSettled([
         pages,
         ...(listener ? [closeListener(listener)] : []),
       ]);
     } finally {
-      clearTimeout(stop);
+      clearTimeout(timeout);
     }
   } finally {
-    runtime.claim.release();
+    runtime.lock.unlock();
   }
 }
 
 export function closeRuntime(runtime: Runtime) {
-  runtime.closing ??= shutDown(runtime);
+  runtime.closing ??= stop(runtime);
   return runtime.closing;
 }

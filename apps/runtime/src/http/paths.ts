@@ -34,7 +34,7 @@ function parsePath(route: string): RequestPath {
 }
 
 /** Refuse segments that could leave a served directory. The app proxy skips this check. */
-export function checkSegments({ route, decoded }: RequestPath) {
+export function ensureSafeSegments({ route, decoded }: RequestPath) {
   ensure(
     !/%(?:2f|5c)/i.test(route.split('?')[0]!) &&
       !decoded.includes('\\') &&
@@ -49,7 +49,7 @@ export const isReserved = (path: string) =>
   path === RESERVED_PATH || path.startsWith(RESERVED_PATH + '/');
 
 /** Check a path that the app proxy may open. The fixed host and port confine it. */
-export function checkEntryPath(route: string) {
+export function requireEntryPath(route: string) {
   const { decoded } = parsePath(route);
   ensure(!isReserved(decoded), 'This path is reserved', 'FORBIDDEN');
   return route;

@@ -9,7 +9,7 @@ import {
 import { createORPCClient, createORPCErrorFromJson } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 
-import { replyError } from './reply';
+import { normalizeResultError } from './result';
 
 export function rpcClient(
   origin: string,
@@ -42,7 +42,7 @@ export function rpcClient(
           try {
             return await next();
           } catch (error) {
-            throw replyError(error);
+            throw normalizeResultError(error);
           }
         },
       ],

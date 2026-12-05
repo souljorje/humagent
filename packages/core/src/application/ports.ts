@@ -14,7 +14,7 @@ export interface ArtifactStorage {
     readonly artifacts: readonly Artifact[];
     readonly errors: readonly ArtifactReadError[];
   };
-  findBySource(identity: SourceIdentity): Artifact | undefined;
+  readArtifactBySource(identity: SourceIdentity): Artifact | undefined;
   save(artifact: Artifact, expectedVersion: number | undefined): void;
 }
 
@@ -66,8 +66,8 @@ export interface Sources {
 
 export interface Pages {
   open(artifact: Artifact): Promise<OpenPage>;
-  publish(id: string, snapshot: WatchSnapshot): void;
-  retire(id: string): void;
+  notifyWatchers(id: string, snapshot: WatchSnapshot): void;
+  close(id: string): void;
 }
 
 interface Ids {

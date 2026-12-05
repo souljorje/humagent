@@ -1,7 +1,7 @@
 import type { OwnerInput, OwnerOutput } from '@humagent/contracts/capabilities';
 
 import { ownerSnapshot } from '#application/artifacts/queries';
-import { change } from '#application/commit';
+import { commitArtifact } from '#application/commit';
 import type { ApplicationPorts } from '#application/ports';
 import { deliver } from '#application/processing/acquisition';
 import {
@@ -25,7 +25,7 @@ export function confirm(
   original: Artifact,
   input: OwnerInput<'confirm'>,
 ): OwnerOutput<'confirm'> {
-  const { artifact, ...outcome } = change(ports, original, {
+  const { artifact, ...outcome } = commitArtifact(ports, original, {
     ...input,
     type: 'confirm',
   });

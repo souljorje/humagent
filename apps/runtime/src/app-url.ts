@@ -1,6 +1,6 @@
 import { ensure } from '@humagent/core/errors';
 
-import { checkEntryPath, hasControlCharacter } from './http/paths';
+import { hasControlCharacter, requireEntryPath } from './http/paths';
 
 const LOOPBACK =
   /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?=[/?#]|$)/i;
@@ -14,7 +14,7 @@ function parseAppUrl(value: string) {
     'Specify an HTTP address on localhost, 127.0.0.1, or [::1] without credentials',
   );
   const route = value.slice(authority.length).split('#')[0]!;
-  checkEntryPath(route.startsWith('/') ? route : '/' + route);
+  requireEntryPath(route.startsWith('/') ? route : '/' + route);
   const host = url.host;
   url.hash = '';
   // `localhost` reaches an app on either loopback address.
@@ -23,12 +23,12 @@ function parseAppUrl(value: string) {
 }
 
 /** Apply the loopback rule, with `localhost` for each loopback name. */
-export const appUrl = (value: string) => parseAppUrl(value).url;
+export const requireAppUrl = (value: string) => parseAppUrl(value).url;
 
 /** Apply the loopback rule. Return nothing when the value breaks it. */
-export function tryAppUrl(value: string): URL | undefined {
+export function findAppUrl(value: string): URL | undefined {
   try {
-    return appUrl(value);
+    return requireAppUrl(value);
   } catch {
     return undefined;
   }

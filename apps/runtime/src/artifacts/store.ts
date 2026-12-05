@@ -38,7 +38,7 @@ function fileStat(file: string) {
   return fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
 }
 
-function sameStat(a: fs.BigIntStats, b: fs.BigIntStats) {
+function isSameFileStat(a: fs.BigIntStats, b: fs.BigIntStats) {
   return (
     a.dev === b.dev &&
     a.ino === b.ino &&
@@ -48,14 +48,14 @@ function sameStat(a: fs.BigIntStats, b: fs.BigIntStats) {
   );
 }
 
-function hasDirectory({ directory, cache }: Reader) {
+function readDirectoryStat({ directory, cache }: Reader) {
   const entry = fileStat(directory);
-  if (!entry) {
-    cache.clear();
-    return false;
-  }
-  ensure(entry.isDirectory(), EXPECTED_DIRECTORY);
-  return true;
+  if (!entry) cache.clear();
+  return entry;
+}
+
+function ensureArtifactDirectory(entry: fs.BigIntStats | undefined): void {
+  ensure(entry?.isDirectory(), EXPECTED_DIRECTORY);
 }
 
 function readError(id: string, file: string, error: unknown): ReadResult {
@@ -76,28 +76,29 @@ function read({ directory, cache }: Reader, id: string) {
     ensure(isArtifactId(id), 'Invalid artifact filename');
     const stat = fileStat(file);
     const cached = cache.get(id);
-    if (stat && cached && sameStat(stat, cached.stat)) return cached.result;
+    if (stat && cached && isSameFileStat(stat, cached.stat))
+      return cached.result;
     cache.delete(id);
     if (!stat) return;
     ensure(stat.isFile(), 'Expected an artifact file');
-    const fd = fs.openSync(
+    const descriptor = fs.openSync(
       file,
       fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
     );
     try {
       ensure(
-        sameStat(stat, fs.fstatSync(fd, { bigint: true })),
+        isSameFileStat(stat, fs.fstatSync(descriptor, { bigint: true })),
         CHANGED_DURING_READ,
       );
-      const json = fs.readFileSync(fd, 'utf8');
+      const json = fs.readFileSync(descriptor, 'utf8');
       const latest = fileStat(file);
       if (!latest) return;
-      ensure(sameStat(stat, latest), CHANGED_DURING_READ);
+      ensure(isSameFileStat(stat, latest), CHANGED_DURING_READ);
       const result = parse(id, file, json);
       cache.set(id, { stat, result });
       return result;
     } finally {
-      fs.closeSync(fd);
+      fs.closeSync(descriptor);
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
@@ -115,7 +116,10 @@ function unreadable({ id, path, reason }: ArtifactReadError) {
 
 function load(reader: Reader, id: string) {
   ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
-  const result = hasDirectory(reader) ? read(reader, id) : undefined;
+  const entry = readDirectoryStat(reader);
+  if (!entry) return;
+  ensureArtifactDirectory(entry);
+  const result = read(reader, id);
   if (result?.error) throw unreadable(result.error);
   return result?.artifact;
 }
@@ -123,7 +127,9 @@ function load(reader: Reader, id: string) {
 function scan(reader: Reader) {
   const artifacts: Artifact[] = [];
   const errors: ArtifactReadError[] = [];
-  if (!hasDirectory(reader)) return { artifacts, errors };
+  const entry = readDirectoryStat(reader);
+  if (!entry) return { artifacts, errors };
+  ensureArtifactDirectory(entry);
   const names = new Set(fs.readdirSync(reader.directory));
   for (const id of reader.cache.keys())
     if (!names.has(id + FILE_EXTENSION)) reader.cache.delete(id);
@@ -149,13 +155,13 @@ function changed(id: string, file: string) {
   );
 }
 
-function findBySource(reader: Reader, { kind, value }: SourceIdentity) {
+function readArtifactBySource(reader: Reader, { kind, value }: SourceIdentity) {
   return scan(reader).artifacts.find(
     ({ source }) => source.kind === kind && source.value === value,
   );
 }
 
-function checkCurrent(
+function ensureCurrentArtifactVersion(
   reader: Reader,
   id: string,
   expectedVersion: number | undefined,
@@ -185,12 +191,12 @@ function save(
 ) {
   const { id } = artifact;
   ensure(isArtifactId(id), INVALID_ARTIFACT_ID);
-  ensure(hasDirectory(reader), EXPECTED_DIRECTORY);
+  ensureArtifactDirectory(readDirectoryStat(reader));
   const file = artifactFile(reader.directory, id);
   const stat = writeJson(
     file,
     { format: ARTIFACT_FORMAT, artifact } satisfies ArtifactFile,
-    () => checkCurrent(reader, id, expectedVersion),
+    () => ensureCurrentArtifactVersion(reader, id, expectedVersion),
   );
   reader.cache.set(id, { stat, result: { artifact } });
 }
@@ -199,11 +205,12 @@ export function openStore(home: string): ArtifactStorage {
   const directory = artifactDirectory(home);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const reader: Reader = { directory, cache: new Map() };
-  hasDirectory(reader);
+  const entry = readDirectoryStat(reader);
+  if (entry) ensureArtifactDirectory(entry);
   return {
     load: (id) => load(reader, id),
     scan: () => scan(reader),
-    findBySource: (identity) => findBySource(reader, identity),
+    readArtifactBySource: (identity) => readArtifactBySource(reader, identity),
     save: (artifact, expectedVersion) =>
       save(reader, artifact, expectedVersion),
   };

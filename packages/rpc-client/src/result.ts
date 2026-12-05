@@ -14,7 +14,7 @@ export function rpcStatus(error: unknown) {
   if (response instanceof ResponseError) return response.response.status;
 }
 
-export function replyError(error: unknown) {
+export function normalizeResultError(error: unknown) {
   if (error instanceof MalformedResponseError) {
     const { status } = error.response;
     return Object.assign(new OperationError('HTTP_ERROR', `HTTP ${status}`), {

@@ -3,8 +3,8 @@ import { apply, type Artifact, type WriteRequest } from '#artifact';
 
 import type { ApplicationPorts } from './ports';
 
-export function publish(ports: ApplicationPorts, artifact: Artifact) {
-  ports.pages.publish(artifact.id, watchSnapshot(ports, artifact));
+export function notifyWatchers(ports: ApplicationPorts, artifact: Artifact) {
+  ports.pages.notifyWatchers(artifact.id, watchSnapshot(ports, artifact));
 }
 
 export type WriteInput<T extends WriteRequest['type']> = Omit<
@@ -12,7 +12,7 @@ export type WriteInput<T extends WriteRequest['type']> = Omit<
   'type'
 >;
 
-export function persistChange<const I extends WriteRequest>(
+export function persistArtifactTransition<const I extends WriteRequest>(
   ports: ApplicationPorts,
   artifact: Artifact,
   input: I,
@@ -23,13 +23,13 @@ export function persistChange<const I extends WriteRequest>(
   return result;
 }
 
-export function change<const I extends WriteRequest>(
+export function commitArtifact<const I extends WriteRequest>(
   ports: ApplicationPorts,
   artifact: Artifact,
   input: I,
 ) {
-  const result = persistChange(ports, artifact, input);
-  if (result.artifact !== artifact) publish(ports, result.artifact);
+  const result = persistArtifactTransition(ports, artifact, input);
+  if (result.artifact !== artifact) notifyWatchers(ports, result.artifact);
   return result;
 }
 
@@ -41,5 +41,5 @@ export function updateOwner(
     { type: 'removeDraft' | 'setInstruction' | 'withdraw' | 'clean' }
   >,
 ) {
-  return ownerSnapshot(ports, change(ports, artifact, write).artifact);
+  return ownerSnapshot(ports, commitArtifact(ports, artifact, write).artifact);
 }

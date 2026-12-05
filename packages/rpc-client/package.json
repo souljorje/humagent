@@ -6,7 +6,7 @@
   "exports": {
     "./agent": "./src/agent.ts",
     "./owner": "./src/owner.ts",
-    "./reply": "./src/reply.ts"
+    "./result": "./src/result.ts"
   },
   "dependencies": {
     "@humagent/contracts": "workspace:*",
